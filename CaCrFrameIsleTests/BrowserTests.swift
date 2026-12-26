@@ -54,6 +54,47 @@ struct BrowserTests {
         }
     }
 
+    @MainActor @Test func largeFiltersDiscardSupersededSnapshots() async throws {
+        let folder = FileManager.default.temporaryDirectory
+        let items = (1...10_000).map {
+            MediaItem(url: folder.appending(path: "旅行照片-IMG_\($0).jpg"), kind: .photo, folderAccess: nil)
+        }
+        let browser = BrowserModel()
+        let library = MediaLibrary(id: UUID(), items: items, folder: folder)
+        browser.display(library)
+        browser.query = "IMG"
+        let first = try #require(browser.filterTask)
+        browser.query = " IMG "
+        #expect(browser.filterTask == first)
+        browser.query = "照片-IMG_9"
+        #expect(first.isCancelled)
+        browser.select(items[9998].id)
+        await browser.filterTask?.value
+        #expect(browser.visible.count == 1111)
+        #expect(browser.selected?.id == items[9998].id)
+
+        browser.query = "9999"
+        let stale = try #require(browser.filterTask)
+        browser.display(MediaLibrary(id: library.id, items: Array(items.prefix(9000)), folder: folder))
+        await browser.filterTask?.value
+        await stale.value
+        #expect(stale.isCancelled && browser.visible.isEmpty)
+        #expect(browser.selected == nil)
+        browser.clearFilters()
+        #expect(browser.filterTask == nil && browser.visible.count == 9000)
+        browser.query = "9999"
+        let abandoned = try #require(browser.filterTask)
+        browser.clearFilters()
+        await abandoned.value
+        #expect(browser.selected?.id == items.first?.id && browser.visible.count == 9000)
+        browser.kind = .movie
+        let replaced = try #require(browser.filterTask)
+        browser.display(MediaLibrary(id: UUID(), items: [items[0]], folder: nil))
+        await replaced.value
+        #expect(replaced.isCancelled && browser.visible.count == 1)
+        #expect(browser.kind == nil && browser.selected?.id == items.first?.id)
+    }
+
     @Test func largeFolderSortCanStopDuringComparison() throws {
         let folder = FileManager.default.temporaryDirectory
         var items = (1...10_000).reversed().map {

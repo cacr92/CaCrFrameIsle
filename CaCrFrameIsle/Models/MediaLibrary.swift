@@ -190,14 +190,36 @@ final class BrowserModel {
     private(set) var library: MediaLibrary?
     private(set) var visible: [MediaItem] = []
     private(set) var index: Int?
-    private struct Filter: Equatable {
+    private struct Filter: Equatable, Sendable {
         var query = ""
         var kind: MediaKind?
+
+        var normalized: Self {
+            Self(query: query.trimmingCharacters(in: .whitespacesAndNewlines), kind: kind)
+        }
+
+        func matches(_ item: MediaItem) -> Bool {
+            (kind == nil || kind == item.kind) && (query.isEmpty || item.name.localizedStandardContains(query))
+        }
+
+        // 在非主执行器上处理大列表，连续输入时及时放弃旧结果。
+        func matching(_ items: [MediaItem]) async -> [MediaItem] {
+            var result: [MediaItem] = []
+            for item in items {
+                if Task.isCancelled { break }
+                if matches(item) { result.append(item) }
+            }
+            return result
+        }
     }
+
+    @ObservationIgnored private(set) var filterTask: Task<Void, Never>?
+
+    deinit { filterTask?.cancel() }
 
     private var filter = Filter() {
         didSet {
-            if filter != oldValue { refilter() }
+            if filter.normalized != oldValue.normalized { refilter() }
         }
     }
 
@@ -269,19 +291,25 @@ final class BrowserModel {
                 openError = result.folder == nil ? "请选择可读取的图片或视频。" : "这个文件夹的当前层级没有可浏览的图片或视频。"
                 return
             }
-            if pending.refreshing != nil {
-                library = result
-                refilter(keepNeighbors: true)
-            } else {
-                library = nil
-                clearFilters()
-                library = result
-                visible = result.items
-                index = 0
-            }
+            display(result)
             openError = nil
         } catch {
             if !Task.isCancelled && request?.id == pending.id { openError = error.localizedDescription }
+        }
+    }
+
+    func display(_ result: MediaLibrary) {
+        if library?.id == result.id {
+            library = result
+            refilter(keepNeighbors: true)
+        } else {
+            filterTask?.cancel()
+            filterTask = nil
+            library = nil
+            clearFilters()
+            library = result
+            visible = result.items
+            index = visible.indices.first
         }
     }
 
@@ -299,13 +327,31 @@ final class BrowserModel {
     }
 
     private func refilter(keepNeighbors: Bool = false) {
+        // 刷新沿用目录 ID，每次重筛仍须取消旧任务，不能只按目录与搜索词判断。
+        filterTask?.cancel()
+        filterTask = nil
+        guard let library else { return }
+        let criteria = filter.normalized
+        if criteria == Filter() {
+            apply(library.items, keepNeighbors: keepNeighbors)
+        } else if library.items.count < 1024 {
+            apply(library.items.filter(criteria.matches), keepNeighbors: keepNeighbors)
+        } else {
+            filterTask = Task { [weak self] in
+                let matches = await criteria.matching(library.items)
+                guard !Task.isCancelled, let self, self.library?.id == library.id,
+                    filter.normalized == criteria
+                else { return }
+                filterTask = nil
+                apply(matches, keepNeighbors: keepNeighbors)
+            }
+        }
+    }
+
+    private func apply(_ matches: [MediaItem], keepNeighbors: Bool) {
         let old = visible
         let previous = selected?.id
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        visible =
-            library?.items.filter {
-                (kind == nil || kind == $0.kind) && (term.isEmpty || $0.name.localizedStandardContains(term))
-            } ?? []
+        visible = matches
         if let match = visible.firstIndex(where: { $0.id == previous }) {
             index = match
         } else if keepNeighbors, let current = index, !visible.isEmpty {
