@@ -1,4 +1,5 @@
 import AVKit
+import QuickLookThumbnailing
 import SwiftUI
 import Testing
 
@@ -23,6 +24,40 @@ struct ViewerTests {
         #expect(host.fittingSize.width >= 720)
         #expect(!browser.isPicking)
         #expect(browser.selected == nil)
+    }
+
+    @Test func thumbnailCancellationUsesOriginalRequest() async throws {
+        let url = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let key = ThumbnailRequest(url: url, scale: 2)
+        #expect(key != ThumbnailRequest(url: url, scale: 1))
+        #expect(key != ThumbnailRequest(url: url, scale: 2, size: CGSize(width: 40, height: 40)))
+        var started: QLThumbnailGenerator.Request?
+        var cancelled: QLThumbnailGenerator.Request?
+        weak var access: MediaFile?
+        let task = Task {
+            let source = MediaFile(url)
+            access = source
+            return await key.load(access: source) { request in
+                started = request
+                try? await Task.sleep(for: .seconds(5))
+                return nil
+            } cancel: { request in
+                cancelled = request
+            }
+        }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while started == nil && ContinuousClock.now < deadline { await Task.yield() }
+        #expect(started?.scale == 2)
+        #expect(started?.size == key.size)
+        #expect(access != nil)
+        task.cancel()
+        let image = await task.value
+        while cancelled == nil && ContinuousClock.now < deadline { await Task.yield() }
+        #expect(started === cancelled)
+        #expect(image == nil)
+        #expect(access == nil)
     }
 
     @Test func videoViewAttachesAndDetachesPlayer() throws {

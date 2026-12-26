@@ -76,15 +76,50 @@ struct MediaSidebar: View {
     }
 }
 
+struct ThumbnailRequest: Equatable, Sendable {
+    let url: URL
+    let scale: CGFloat
+    var size = CGSize(width: 80, height: 80)
+
+    @MainActor
+    func load(
+        access: MediaFile,
+        generate: @MainActor (QLThumbnailGenerator.Request) async -> CGImage? = { request in
+            await withCheckedContinuation { continuation in
+                QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { result, _ in
+                    continuation.resume(returning: result?.cgImage)
+                }
+            }
+        },
+        cancel: @escaping @MainActor (QLThumbnailGenerator.Request) -> Void = {
+            QLThumbnailGenerator.shared.cancel($0)
+        }
+    ) async -> CGImage? {
+        defer { withExtendedLifetime(access) {} }
+        let request = QLThumbnailGenerator.Request(
+            fileAt: url, size: size, scale: scale, representationTypes: .thumbnail)
+        // 生成和取消均在主执行器上提交，Quick Look 异步生成图像。
+        let stop: @MainActor @Sendable () -> Void = { cancel(request) }
+        return await withTaskCancellationHandler {
+            guard !Task.isCancelled else { return nil }
+            let result = await generate(request)
+            return Task.isCancelled ? nil : result
+        } onCancel: {
+            Task { @MainActor in stop() }
+        }
+    }
+}
+
 private struct Thumbnail: View {
     let item: MediaItem
     @Environment(\.displayScale) private var scale
-    @State private var preview: NSImage?
+    @State private var preview: CGImage?
 
     var body: some View {
+        let request = ThumbnailRequest(url: item.url, scale: scale)
         ZStack {
             if let preview {
-                Image(nsImage: preview).resizable().scaledToFill()
+                Image(decorative: preview, scale: scale).resizable().scaledToFill()
             } else {
                 Image(systemName: item.kind == .movie ? "film" : "photo")
                     .foregroundStyle(.secondary)
@@ -94,16 +129,9 @@ private struct Thumbnail: View {
         .background(.quaternary.opacity(0.5))
         .clipShape(RoundedRectangle(cornerRadius: 5))
         .accessibilityHidden(true)
-        .task(id: item.id) {
-            preview = nil
-            let access = item.folderAccess ?? MediaFile(item.url)
-            defer { withExtendedLifetime(access) {} }
-            let request = QLThumbnailGenerator.Request(
-                fileAt: item.url, size: CGSize(width: 80, height: 80), scale: scale,
-                representationTypes: .thumbnail
-            )
-            let result = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request)
-            if !Task.isCancelled { preview = result?.nsImage }
+        .task(id: request) {
+            let result = await request.load(access: item.folderAccess ?? MediaFile(item.url))
+            if !Task.isCancelled { preview = result }
         }
     }
 }
