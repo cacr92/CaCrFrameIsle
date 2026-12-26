@@ -6,7 +6,7 @@ struct MediaPreview: View {
     @Binding var showInfo: Bool
     @State private var file: MediaFile?
     @State private var image: CGImage?
-    @State private var player: AVPlayer?
+    @State private var movie = MoviePlayback()
     @State private var details: MediaFile.Details?
     @State private var failed = false
     @State private var controls = PhotoControls()
@@ -17,9 +17,9 @@ struct MediaPreview: View {
                 if let image {
                     PhotoView(image: image, controls: controls)
                         .accessibilityLabel(item.name)
-                } else if let player {
+                } else if let player = movie.player {
                     MoviePlayerView(player: player)
-                } else if failed {
+                } else if failed || movie.failed {
                     ContentUnavailableView(
                         "无法预览", systemImage: "exclamationmark.triangle",
                         description: Text("请确认文件可读，且格式受系统支持。"))
@@ -74,8 +74,7 @@ struct MediaPreview: View {
         }
         .task { await load() }
         .onDisappear {
-            player?.pause()
-            player = nil
+            movie.stop()
             file = nil
         }
     }
@@ -85,11 +84,12 @@ struct MediaPreview: View {
         do {
             let result = try await source.loadPreview()
             try Task.checkCancellation()
-            file = source
             details = result.details
             switch result.preview {
-            case .photo(let photo): image = photo
-            case .movie(let asset): player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+            case .photo(let photo):
+                file = source
+                image = photo
+            case .movie(let asset): movie.prepare(asset, source: source, folder: item.folderAccess)
             }
         } catch {
             if !Task.isCancelled { failed = true }

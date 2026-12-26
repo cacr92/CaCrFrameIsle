@@ -36,6 +36,74 @@ struct ViewerTests {
         #expect(view.player == nil)
     }
 
+    @Test func movieFailureBelongsOnlyToCurrentItem() async throws {
+        let folder = try #require(
+            Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
+        let url = folder.appending(path: "02-video.mp4")
+        let movie = MoviePlayback()
+        movie.prepare(AVURLAsset(url: url), source: MediaFile(url), folder: nil)
+        let first = try #require(movie.player?.currentItem)
+        let center = NotificationCenter.default
+        center.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: first)
+        movie.prepare(AVURLAsset(url: url), source: MediaFile(url), folder: nil)
+        let second = try #require(movie.player?.currentItem)
+        movie.player?.pause()
+        center.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: second)
+        await Task.yield()
+        #expect(!movie.failed)
+        #expect(movie.player?.currentItem === second)
+        center.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: second)
+        center.post(name: AVPlayerItem.failedToPlayToEndTimeNotification, object: second)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !movie.failed && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(movie.failed)
+        #expect(movie.player == nil)
+        movie.stop()
+        movie.stop()
+        movie.prepare(AVURLAsset(url: url), source: MediaFile(url), folder: nil)
+        #expect(!movie.failed)
+        movie.stop()
+    }
+
+    @Test func corruptMovieFailsDuringPlayerPreparation() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("broken".utf8).write(to: url)
+        let movie = MoviePlayback()
+        movie.prepare(AVURLAsset(url: url), source: MediaFile(url), folder: nil)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !movie.failed && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(movie.failed)
+        #expect(movie.player == nil)
+    }
+
+    @Test func detachedPlayerRetainsAccessUntilReleased() async throws {
+        let folder = try #require(
+            Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
+        let url = folder.appending(path: "02-video.mp4")
+        weak var grant: MediaFile?
+        weak var file: MediaFile?
+        weak var oldPlayer: AVPlayer?
+        let movie = MoviePlayback()
+        do {
+            let access = MediaFile(folder)
+            let source = MediaFile(url)
+            grant = access
+            file = source
+            movie.prepare(AVURLAsset(url: url), source: source, folder: access)
+            let original = try #require(movie.player)
+            oldPlayer = original
+            movie.stop()
+            #expect(original.currentItem == nil)
+            #expect(grant != nil && file != nil)
+        }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while oldPlayer != nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(oldPlayer == nil)
+        #expect(grant == nil)
+        #expect(file == nil)
+    }
+
     @Test func folderPhotoVideoAndInspector() async throws {
         let folder = try #require(
             Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
