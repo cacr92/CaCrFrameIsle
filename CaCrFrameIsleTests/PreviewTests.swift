@@ -10,6 +10,47 @@ struct PreviewTests {
             Bundle(for: TestBundle.self).url(forResource: name, withExtension: nil, subdirectory: "Fixtures"))
     }
 
+    @Test func rapidChangesOnlyDecodeTheLatestWaitingPhoto() async throws {
+        let decoder = PhotoDecoder()
+        let gate = AsyncStream<Void>.makeStream()
+        let started = AsyncStream<Void>.makeStream()
+        let first = Task {
+            try await decoder.run {
+                started.continuation.yield()
+                for await _ in gate.stream { break }
+                return 1
+            }
+        }
+        var events = started.stream.makeAsyncIterator()
+        _ = await events.next()
+        defer { gate.continuation.finish() }
+        func waitForPending() async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while await !decoder.hasWaiter && ContinuousClock.now < deadline { await Task.yield() }
+            let waiting = await decoder.hasWaiter
+            try #require(waiting)
+        }
+        let obsolete = Task {
+            try await decoder.run {
+                Issue.record("已替换的图片不应进入解码")
+                return 2
+            }
+        }
+        try await waitForPending()
+        let latest = Task { try await decoder.run { 3 } }
+        await #expect(throws: CancellationError.self) { try await obsolete.value }
+        let other = try await PhotoDecoder().run { 4 }
+        #expect(other == 4)
+        let movie = try await MediaFile(fixture("02-video.mp4")).loadPreview(decoder: decoder)
+        #expect(movie.details.width == 160)
+        first.cancel()
+        gate.continuation.finish()
+        await #expect(throws: CancellationError.self) { try await first.value }
+        let result = try await latest.value
+        #expect(result == 3)
+        #expect(await !decoder.hasWaiter)
+    }
+
     @Test func videoDurationAndSize() async throws {
         let video = try fixture("02-video.mp4")
         let result = try await MediaFile(video).loadPreview()

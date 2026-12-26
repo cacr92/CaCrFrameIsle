@@ -2,6 +2,44 @@ import AVFoundation
 import ImageIO
 import UniformTypeIdentifiers
 
+/// 每个窗口只允许一张图片正在解码。等待中的请求可被下一次选择替换。
+actor PhotoDecoder {
+    private var current: UUID?
+    private var waiting: (id: UUID, permit: CheckedContinuation<Void, Error>)?
+    var hasWaiter: Bool { waiting != nil }
+
+    func run<Value: Sendable>(_ decode: @Sendable () async throws -> Value) async throws -> Value {
+        try Task.checkCancellation()
+        let id = UUID()
+        if current != nil {
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { permit in
+                    waiting?.permit.resume(throwing: CancellationError())
+                    waiting = (id, permit)
+                }
+            } onCancel: {
+                Task { await self.cancel(id) }
+            }
+        }
+        current = id
+        defer {
+            current = waiting?.id
+            waiting?.permit.resume()
+            waiting = nil
+        }
+        try Task.checkCancellation()
+        let result = try await decode()
+        try Task.checkCancellation()
+        return result
+    }
+
+    private func cancel(_ id: UUID) {
+        guard waiting?.id == id else { return }
+        waiting?.permit.resume(throwing: CancellationError())
+        waiting = nil
+    }
+}
+
 /// Keeps the sandbox grant alive through decoding and video playback.
 final class MediaFile: Sendable {
     let url: URL
@@ -98,10 +136,13 @@ final class MediaFile: Sendable {
         }
     }
 
-    func loadPreview() async throws -> (preview: Preview, details: Details) {
+    typealias Loaded = (preview: Preview, details: Details)
+
+    func loadPreview(decoder: PhotoDecoder = PhotoDecoder()) async throws -> Loaded {
         try Task.checkCancellation()
         let values = try url.resourceValues(forKeys: [.contentTypeKey, .fileSizeKey, .contentModificationDateKey])
         var details = Details(bytes: Int64(values.fileSize ?? 0), modified: values.contentModificationDate)
+        try Task.checkCancellation()
         let type = values.contentType ?? UTType(filenameExtension: url.pathExtension)
         if type?.conforms(to: .movie) == true {
             let asset = AVURLAsset(url: url)
@@ -118,6 +159,12 @@ final class MediaFile: Sendable {
             return (.movie(asset), details)
         }
 
+        let metadata = details
+        return try await decoder.run { try self.decodePhoto(metadata) }
+    }
+
+    private func decodePhoto(_ metadata: Details) throws -> Loaded {
+        var details = metadata
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -127,15 +174,19 @@ final class MediaFile: Sendable {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
             CGImageSourceGetCount(source) > 0
         else { throw CocoaError(.fileReadCorruptFile) }
+        try Task.checkCancellation()
         let index = CGImageSourceGetPrimaryImageIndex(source)
         guard (0..<CGImageSourceGetCount(source)).contains(index),
             let info = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
             let width = info[kCGImagePropertyPixelWidth] as? Int,
             let height = info[kCGImagePropertyPixelHeight] as? Int,
-            width > 0, height > 0,
-            let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary)
+            width > 0, height > 0
+        else { throw CocoaError(.fileReadCorruptFile) }
+        try Task.checkCancellation()
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary)
         else { throw CocoaError(.fileReadCorruptFile) }
 
+        try Task.checkCancellation()
         let orientation = info[kCGImagePropertyOrientation] as? Int ?? 1
         let rotated = (5...8).contains(orientation)
         details.width = rotated ? height : width

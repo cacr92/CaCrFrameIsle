@@ -74,6 +74,7 @@ struct ContentView: View {
 }
 
 private struct MediaBrowser: View {
+    @State private var decoder = PhotoDecoder()
     @Bindable var browser: BrowserModel
 
     var body: some View {
@@ -83,7 +84,7 @@ private struct MediaBrowser: View {
         } detail: {
             Group {
                 if let item = browser.selected {
-                    MediaPreview(item: item, showInfo: $browser.showInfo)
+                    MediaPreview(item: item, decoder: decoder, showInfo: $browser.showInfo)
                         .id(item.id)
                 } else {
                     ContentUnavailableView(

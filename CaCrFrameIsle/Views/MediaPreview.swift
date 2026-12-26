@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MediaPreview: View {
     let item: MediaItem
+    let decoder: PhotoDecoder
     @Binding var showInfo: Bool
     @State private var file: MediaFile?
     @State private var image: CGImage?
@@ -82,7 +83,7 @@ struct MediaPreview: View {
     private func load() async {
         let source = MediaFile(item.url)
         do {
-            let result = try await source.loadPreview()
+            let result = try await source.loadPreview(decoder: decoder)
             try Task.checkCancellation()
             details = result.details
             switch result.preview {
@@ -91,6 +92,8 @@ struct MediaPreview: View {
                 image = photo
             case .movie(let asset): movie.prepare(asset, source: source, folder: item.folderAccess)
             }
+        } catch is CancellationError {
+            return
         } catch {
             if !Task.isCancelled { failed = true }
         }
