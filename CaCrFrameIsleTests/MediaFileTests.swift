@@ -50,6 +50,39 @@ struct MediaFileTests {
         #expect(sensitivity(-1, speed: 1.5) == nil)
     }
 
+    @Test(arguments: [UTType.heic, .tiff])
+    func containerPreviewAndDetailsUseTheSamePrimaryImage(_ type: UTType) async throws {
+        let suffix = try #require(type.preferredFilenameExtension)
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).\(suffix)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let output = try #require(
+            CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 2, nil))
+        for width in [64, 128] {
+            let context = try #require(
+                CGContext(
+                    data: nil, width: width, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            let image = try #require(context.makeImage())
+            let properties = [kCGImagePropertyPrimaryImage: width == 128]
+            CGImageDestinationAddImage(output, image, properties as CFDictionary)
+        }
+        try #require(CGImageDestinationFinalize(output))
+        let source = try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
+        try #require(CGImageSourceGetCount(source) == 2)
+        let expectedIndex = type == .heic ? 1 : 0
+        try #require(CGImageSourceGetPrimaryImageIndex(source) == expectedIndex)
+        let result = try await MediaFile(url).loadPreview()
+        guard case let .photo(preview) = result.preview else {
+            Issue.record("多图文件应生成静态预览")
+            return
+        }
+        // ImageIO 可缩小 HEIF 主图。两幅图的宽高比分别为 1 和 2，可以独立确认选图与原始尺寸。
+        let ratio = expectedIndex + 1
+        #expect(preview.width == ratio * preview.height)
+        #expect(result.details.width == ratio * 64)
+        #expect(result.details.height == 64)
+    }
+
     @Test(arguments: [48, 8192])
     func rotatedPhotoReportsDisplayedDimensions(_ sourceWidth: Int) async throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).jpg")

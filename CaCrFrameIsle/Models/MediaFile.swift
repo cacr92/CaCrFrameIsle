@@ -125,10 +125,15 @@ final class MediaFile: Sendable {
             kCGImageSourceShouldCacheImmediately: true,
         ]
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-            let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            CGImageSourceGetCount(source) > 0
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let index = CGImageSourceGetPrimaryImageIndex(source)
+        guard (0..<CGImageSourceGetCount(source)).contains(index),
+            let info = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
             let width = info[kCGImagePropertyPixelWidth] as? Int,
             let height = info[kCGImagePropertyPixelHeight] as? Int,
-            let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+            width > 0, height > 0,
+            let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary)
         else { throw CocoaError(.fileReadCorruptFile) }
 
         let orientation = info[kCGImagePropertyOrientation] as? Int ?? 1
