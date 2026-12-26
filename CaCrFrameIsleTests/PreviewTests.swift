@@ -76,6 +76,43 @@ struct PreviewTests {
         #expect(details.time == "1:01:01")
     }
 
+    @MainActor @Test func doubleClickPreservesZoomAnchorAndReturnsToFit() async throws {
+        let result = try await MediaFile(fixture("01-photo.png")).loadPreview()
+        guard case .photo(let image) = result.preview else {
+            Issue.record("缺少图片")
+            return
+        }
+        let view = PhotoScrollView(frame: CGRect(x: 0, y: 0, width: 64, height: 64))
+        view.show(image)
+        view.show(image)
+        view.layoutSubtreeIfNeeded()
+        let clicks = view.documentView?.gestureRecognizers.compactMap { $0 as? NSClickGestureRecognizer }
+        #expect(clicks?.filter { $0.numberOfClicksRequired == 2 }.count == 1)
+        let fit = view.magnification
+        let anchor = CGPoint(x: 32, y: 28)
+        let position = view.convert(anchor, from: view.contentView)
+        view.toggleZoom(at: CGPoint(x: -2, y: -2))
+        #expect(view.magnification == fit)
+        view.toggleZoom(at: anchor)
+        #expect(view.magnification == 1)
+        let zoomed = view.convert(anchor, from: view.contentView)
+        #expect(abs(position.x - zoomed.x) <= 1)
+        #expect(abs(position.y - zoomed.y) <= 1)
+        view.zoom(by: 2, at: anchor)
+        let enlarged = view.convert(anchor, from: view.contentView)
+        #expect(abs(position.x - enlarged.x) <= 1)
+        #expect(abs(position.y - enlarged.y) <= 1)
+        view.toggleZoom(at: anchor)
+        #expect(view.magnification == fit)
+        view.rotate()
+        view.toggleZoom(at: CGPoint(x: 1, y: 1))
+        #expect(view.magnification == 1)
+        view.zoom(by: .nan)
+        #expect(view.magnification == 1)
+        view.zoom(by: 0.0001)
+        #expect(view.magnification == view.minMagnification)
+    }
+
     @MainActor @Test func imageZoomAndFitAreBounded() async throws {
         let url = try fixture("01-photo.png")
         let before = try Data(contentsOf: url)
@@ -87,6 +124,10 @@ struct PreviewTests {
         let view = PhotoScrollView(frame: CGRect(x: 0, y: 0, width: 256, height: 384))
         view.show(image)
         view.layoutSubtreeIfNeeded()
+        #expect(view.magnification == 1)
+        view.toggleZoom(at: CGPoint(x: 30, y: 30))
+        #expect(view.magnification == 2)
+        view.toggleZoom(at: CGPoint(x: 30, y: 30))
         #expect(view.magnification == 1)
         view.fit()
         #expect(view.magnification == 2)

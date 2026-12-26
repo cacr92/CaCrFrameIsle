@@ -46,6 +46,11 @@ final class PhotoScrollView: NSScrollView {
     private var fittedSize = CGSize.zero
 
     func show(_ image: CGImage) {
+        if source == nil {
+            let click = NSClickGestureRecognizer(target: self, action: #selector(doubleClick(_:)))
+            click.numberOfClicksRequired = 2
+            photo.addGestureRecognizer(click)
+        }
         source = image
         sizing = .automatic
         turns = 0
@@ -112,17 +117,47 @@ final class PhotoScrollView: NSScrollView {
         let size = photo.frame.size
         guard size.width > 0, size.height > 0, bounds.width > 0, bounds.height > 0 else { return }
         let fitScale = min(bounds.width / size.width, bounds.height / size.height)
-        let nativeScale = 1 / (window?.backingScaleFactor ?? 1)
         let scale = sizing == .automatic ? min(nativeScale, fitScale) : fitScale
         magnification = min(maxMagnification, max(minMagnification, scale))
         contentView.scroll(to: contentView.constrainBoundsRect(contentView.bounds).origin)
     }
 
-    func zoom(by factor: CGFloat) {
-        sizing = .manual
+    private var nativeScale: CGFloat { 1 / (window?.backingScaleFactor ?? 1) }
+
+    private var fitExceedsNative: Bool {
+        bounds.width > photo.frame.width * nativeScale && bounds.height > photo.frame.height * nativeScale
+    }
+
+    @objc private func doubleClick(_ click: NSClickGestureRecognizer) {
+        toggleZoom(at: click.location(in: contentView))
+    }
+
+    override func smartMagnify(with event: NSEvent) {
+        toggleZoom(at: contentView.convert(event.locationInWindow, from: nil))
+    }
+
+    func toggleZoom(at point: CGPoint) {
+        guard photo.frame.contains(point), contentView.bounds.contains(point) else { return }
+        if sizing == .manual {
+            fit()
+        } else if sizing == .fit && magnification > nativeScale {
+            sizing = .automatic
+            resizePhoto()
+        } else if sizing == .automatic && fitExceedsNative {
+            fit()
+        } else {
+            zoom(by: magnification < nativeScale ? nativeScale / magnification : 2, at: point)
+        }
+    }
+
+    func zoom(by factor: CGFloat, at point: CGPoint? = nil) {
+        guard factor.isFinite, factor > 0 else { return }
         let rect = contentView.bounds
+        guard rect.width > 0, rect.height > 0 else { return }
+        sizing = .manual
+        let anchor = point ?? CGPoint(x: rect.midX, y: rect.midY)
         let scale = min(maxMagnification, max(minMagnification, magnification * factor))
-        setMagnification(scale, centeredAt: CGPoint(x: rect.midX, y: rect.midY))
+        setMagnification(scale, centeredAt: anchor)
     }
 
     override func magnify(with event: NSEvent) {
