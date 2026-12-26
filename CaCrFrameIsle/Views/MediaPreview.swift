@@ -12,6 +12,7 @@ struct MediaPreview: View {
     @State private var failed = false
     @State private var unavailable: MediaFile.CloudError?
     @State private var controls = PhotoControls()
+    @State private var showCheckerboard = false
     @State private var loadedLimit = 0
     @Environment(\.displayScale) private var displayScale
 
@@ -35,9 +36,12 @@ struct MediaPreview: View {
                                 ? "请在访达中下载后重新打开文件。" : "请在访达中下载后刷新文件夹。"))
                 } else if let image {
                     let limit = controls.pixelLimit
-                    PhotoView(image: image, controls: controls, originalSize: originalSize)
-                        .accessibilityLabel(item.name)
-                        .task(id: limit) { await upgrade(to: limit) }
+                    PhotoView(
+                        image: image, controls: controls, originalSize: originalSize,
+                        showCheckerboard: showCheckerboard && details?.hasAlpha == true
+                    )
+                    .accessibilityLabel(item.name)
+                    .task(id: limit) { await upgrade(to: limit) }
                 } else if let player = movie.player {
                     MoviePlayerView(player: player)
                 } else if failed || movie.failed {
@@ -103,6 +107,12 @@ struct MediaPreview: View {
                     Button("向右旋转", systemImage: "rotate.right") { controls.scroll?.rotate() }
                         .keyboardShortcut("r")
                         .accessibilityIdentifier("rotate")
+                    if details?.hasAlpha == true {
+                        Toggle("透明区域棋盘格", systemImage: "checkerboard.rectangle", isOn: $showCheckerboard)
+                            .toggleStyle(.button)
+                            .help("显示或隐藏透明区域的棋盘格")
+                            .accessibilityIdentifier("transparencyGrid")
+                    }
                 }
             }
         }

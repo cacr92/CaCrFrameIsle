@@ -253,6 +253,62 @@ struct PreviewTests {
 }
 
 extension PreviewTests {
+    @MainActor @Test func checkerboardOnlyChangesTransparentPreviewPixels() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(
+            CGContext(
+                data: nil, width: 48, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+                space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+        context.fill(CGRect(x: 16, y: 8, width: 16, height: 16))
+        let original = try #require(context.makeImage())
+        let output = try #require(CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(output, original, nil)
+        try #require(CGImageDestinationFinalize(output))
+        let bytes = try Data(contentsOf: url)
+        let loaded = try await MediaFile(url).loadPreview()
+        try #require(loaded.details.hasAlpha == true)
+        guard case .photo(let image) = loaded.preview else {
+            Issue.record("缺少透明预览")
+            return
+        }
+        let view = PhotoScrollView(frame: CGRect(x: 0, y: 0, width: 96, height: 64))
+        view.show(image)
+        view.rotate()
+        view.zoom(by: 2)
+        let scale = view.magnification
+        let offset = view.contentView.bounds.origin
+        let pixel = { @MainActor (column: Int, row: Int) in try self.pixel(in: view, column, row) }
+        let transparent = try pixel(4, 4)
+        let opaque = try pixel(16, 24)
+        #expect(opaque.alphaComponent == 1 && opaque.redComponent > opaque.greenComponent + 0.5)
+        #expect(!view.showCheckerboard && transparent.alphaComponent == 0)
+        view.showCheckerboard = true
+        let left = try pixel(4, 4)
+        let right = try pixel(12, 4)
+        let center = try pixel(16, 24)
+        #expect(left.alphaComponent == 1 && abs(left.redComponent - right.redComponent) > 0.1)
+        #expect(center == opaque)
+        view.showCheckerboard = false
+        let restored = try pixel(4, 4)
+        #expect(try pixel(16, 24) == opaque)
+        #expect(restored.alphaComponent == 0 && view.source === image)
+        #expect(view.magnification == scale && view.contentView.bounds.origin == offset)
+        #expect(view.documentView?.frame.size == CGSize(width: 32, height: 48))
+        #expect(try Data(contentsOf: url) == bytes)
+        #expect(view.window == nil)
+    }
+
+    @MainActor private func pixel(in view: PhotoScrollView, _ column: Int, _ row: Int) throws -> NSColor {
+        let photo = try #require((view.documentView as? NSImageView)?.image)
+        let bitmap = try #require(photo.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let pixels = NSBitmapImageRep(cgImage: bitmap)
+        let color = try #require(pixels.colorAt(x: column * bitmap.width / 32, y: row * bitmap.height / 48))
+        return try #require(color.usingColorSpace(.sRGB))
+    }
+
     @MainActor @Test func repeatedThumbnailsRespectVersionsAndBudget() async throws {
         let url = try fixture("01-photo.png")
         let item = MediaItem(url: url, kind: .photo, folderAccess: nil)

@@ -10,16 +10,19 @@ struct PhotoView: NSViewRepresentable {
     let image: CGImage
     let controls: PhotoControls
     let originalSize: CGSize?
+    var showCheckerboard = false
 
     func makeNSView(context: Context) -> PhotoScrollView {
         let scroll = PhotoScrollView()
         controls.scroll = scroll
         scroll.controls = controls
+        scroll.showCheckerboard = showCheckerboard
         scroll.show(image, originalSize: originalSize)
         return scroll
     }
 
     func updateNSView(_ scroll: PhotoScrollView, context: Context) {
+        scroll.showCheckerboard = showCheckerboard
         if scroll.source !== image { scroll.upgrade(image) }
     }
 
@@ -51,6 +54,25 @@ final class PhotoScrollView: NSScrollView {
     weak var controls: PhotoControls?
     private var canvas = CGSize.zero
     private var requested = 0
+    var showCheckerboard = false {
+        didSet {
+            if oldValue != showCheckerboard { updateImage(reset: false) }
+        }
+    }
+
+    private static let checkerboard: CGImage? = {
+        guard
+            let context = CGContext(
+                data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        else { return nil }
+        context.setFillColor(gray: 0.88, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+        context.setFillColor(gray: 0.65, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        context.fill(CGRect(x: 8, y: 8, width: 8, height: 8))
+        return context.makeImage()
+    }()
 
     func show(_ image: CGImage, originalSize: CGSize? = nil) {
         // 不随解码档位改变文档坐标。旋转、锚点及滚动范围都以同一张画布为准。
@@ -96,10 +118,15 @@ final class PhotoScrollView: NSScrollView {
         let original = canvas
         let size = turns.isMultiple(of: 2) ? original : CGSize(width: original.height, height: original.width)
         let angle = -CGFloat(turns) * .pi / 2
+        let tile = showCheckerboard ? Self.checkerboard : nil
         // Draw from the original decoded preview on every turn, without resampling or writing to disk.
         photo.image = NSImage(size: size, flipped: false) { _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             context.saveGState()
+            if let tile {
+                context.clip(to: CGRect(origin: .zero, size: size))
+                context.draw(tile, in: CGRect(x: 0, y: 0, width: 16, height: 16), byTiling: true)
+            }
             context.translateBy(x: size.width / 2, y: size.height / 2)
             context.rotate(by: angle)
             context.draw(
