@@ -8,3 +8,8 @@ xcuserdata/
 DerivedData/
 build/
 .codegraph/
+dist/
+*.p12
+*.pfx
+*.key
+*.pem

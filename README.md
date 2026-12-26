@@ -1,56 +1,127 @@
 <p align="center">
-  <img src="CaCrFrameIsle/Resources/Assets.xcassets/AppIcon.appiconset/icon_256x256.png" alt="CaCrFrameIsle" width="128">
+  <img src="CaCrFrameIsle/Resources/Assets.xcassets/AppIcon.appiconset/icon_256x256.png" alt="CaCrFrameIsle 白底应用图标" width="120">
 </p>
 
-# CaCrFrameIsle
+<h1 align="center">CaCrFrameIsle</h1>
 
-原生 macOS 图片与视频浏览工具。用 Swift 6 和 SwiftUI 开发，支持 macOS 14 及以上版本。
+<p align="center">
+  在同一个窗口翻看图片和视频，原文件保持不变。<br>
+  macOS 14 及以上 · Apple 芯片与 Intel · Swift 6 · GPL-3.0
+</p>
 
-## 浏览媒体
+<p align="center">
+  <a href="#本机安装">本机安装</a> ·
+  <a href="#浏览与快捷键">浏览与快捷键</a> ·
+  <a href="#开发与测试">开发与测试</a> ·
+  <a href="#常见问题">常见问题</a> ·
+  <a href="CHANGELOG.md">变更记录</a>
+</p>
 
-从欢迎窗口选择文件或文件夹。左侧显示图片和视频缩略图，可以搜索文件名、筛选类型。右侧可以缩放或旋转图片、播放视频、查看文件信息，也可以在访达中定位原文件。
+## 本机安装
 
-| 快捷键 | 操作 |
-| --- | --- |
-| ⌘O / ⇧⌘O | 打开文件或文件夹 |
-| ⌘← / ⌘→ | 上一个或下一个文件 |
-| ⌘− / ⌘= | 缩小或放大图片 |
-| ⌘0 / ⌘R | 适应窗口或向右旋转 |
-| ⌘I | 显示或收起文件信息 |
-| ⌘N | 新建独立窗口 |
+已有本机生成的 `CaCrFrameIsle-<版本>.dmg` 时，双击挂载，把 **CaCrFrameIsle** 拖到「应用程序」，弹出磁盘映像后从「应用程序」启动。更新前先退出旧版。
 
-图片默认按窗口缩小，小图不会自动放大。预览长边最多 4096 像素，信息面板显示原图尺寸和可读取的拍摄参数。视频使用系统播放器，支持暂停、跳转和全屏。格式支持取决于系统解码器。
+### 从源码构建
 
-应用使用只读沙盒权限，旋转仅改变预览。打开文件夹只列出当前层级，忽略隐藏文件、子目录和符号链接。当前版本不建持久图库，不改写或删除文件。
-
-## 构建和测试
-
-应用只依赖 Apple 系统框架。用支持 Swift 6 的 Xcode 打开 `CaCrFrameIsle.xcodeproj`，选择 `CaCrFrameIsle`，按 ⌘R 运行或 ⌘U 测试。工程默认使用本机临时签名。
-
-在已安装 Xcode 和 Homebrew 的 Mac 上，首次开发可运行以下命令。
+在装有完整 Xcode 和 Homebrew 的 Mac 上，进入仓库根目录执行以下命令。开发工具需要支持 Swift 6、Swift Testing、测试枚举和 `xcresulttool get test-results`。
 
 ```sh
-make setup
-make check
+make setup           # 安装 Brewfile 里的开发工具
+make check           # 静态检查、全部测试和通用 Release 构建
+make setup-signing   # 首次打包时创建本项目的本机签名身份
+make install         # 生成 DMG，从镜像安装并验证
 ```
 
-| 命令 | 作用 |
+只需要安装包时，最后一步改用 `make package`。两个命令都会生成以下文件。
+
+| 文件 | 用途 |
 | --- | --- |
-| `make run` | 构建并启动本地 Debug 应用 |
-| `make generate` | 根据 project.yml 重新生成 Xcode 工程 |
-| `make format` | 用 Xcode 自带的 swift-format 格式化 Swift 代码 |
-| `make lint` | 检查格式、SwiftLint、ShellCheck、actionlint、工程配置与共享 Scheme |
-| `make unit` / `make ui` | 分别运行单元测试与进程内界面组件测试 |
-| `make test` | 运行全部测试并检查应用行覆盖率至少为 80% |
-| `make asan` / `make tsan` | 单独运行地址或线程消毒器检查 |
-| `make release` | 构建并验证 arm64 和 x86_64 通用应用 |
-| `make check` | 顺序运行 lint、test、release |
+| `dist/CaCrFrameIsle-<版本>.dmg` | 内含已签名应用和指向「应用程序」的快捷方式 |
+| `dist/CaCrFrameIsle-<版本>.dmg.sha256` | 用于核对同名镜像的文件内容 |
 
-所有自动化测试都在单元测试目标内运行。界面组件测试使用隐藏视图和专用样本，不模拟键鼠，不需要授权输入法、辅助功能、屏幕录制或个人图库访问。
+```sh
+(cd dist && shasum -a 256 -c "CaCrFrameIsle-$(../script/version.sh).dmg.sha256")
+make verify-installed
+```
 
-报告位于 `.build/reports/`。修改目录结构或目标配置后，请把 `project.yml` 和重新生成的工程一起提交。
+默认安装到 `/Applications`。也可以在已有且可写的目录中安装，例如 `make install INSTALL_DIR="$HOME/Applications"`，复核时给 `make verify-installed` 传入相同目录。安装脚本会检查旧版的签名和标识，拒绝覆盖符号链接或正在运行的目标应用。
 
-Debug 和 Release 共用 [Config/Version.xcconfig](Config/Version.xcconfig) 中的 `MARKETING_VERSION`。调整应用版本只需修改这个值，无需重新生成工程。普通推送和 PR 不启动 GitHub Actions。`main` 上的版本文件发生变更时，工作流比较整次推送前后的版本号，只有值变化才运行 `make check`。
+### 签名范围
+
+日常开发、测试和 `make release` 使用 Xcode 临时签名，不需要创建证书。打包时只对 Release 副本重新签名，使用登录钥匙串中的 `CaCrFrameIsle Self-Signed`。再次运行 `make setup-signing` 会复用已有身份。脚本清理临时密钥和导入文件，不更改系统信任设置。
+
+本机自签名包未做 Apple 公证。面向其他 Mac 公开分发前，请按 [Apple 的分发与公证说明](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/) 单独处理 Developer ID 签名和公证。
+
+## 浏览与快捷键
+
+第一次使用可以打开仓库的 [Fixtures](Fixtures) 文件夹，依次切到图片、视频，再切回图片。点「文件信息」可查看大小、尺寸、修改时间、视频时长或图片拍摄参数。
+
+| 操作 | 快捷键 |
+| --- | --- |
+| 打开单个或多个文件 / 打开文件夹 | ⌘O / ⇧⌘O |
+| 上一个 / 下一个 | ⌘← / ⌘→ |
+| 缩小 / 放大图片 | ⌘− / ⌘= |
+| 适应窗口 / 向右旋转图片 | ⌘0 / ⌘R |
+| 展开或收起文件信息 | ⌘I |
+| 新建独立窗口 | ⌘N |
+
+- 打开文件夹时，侧栏按系统自然顺序排列当前层级的媒体，跳过隐藏文件、子目录和符号链接。多选文件时保留传入顺序，重复路径只显示一次。
+- 文件名搜索和「图片 / 视频」筛选可以叠加。只要原文件仍在结果里，就保持选中。清空筛选可回到完整列表。每个窗口的列表和选择相互独立。
+- 小图默认不放大。可用触控板捏合或工具栏缩放，旋转只影响预览。视频由系统播放器提供暂停、跳转和全屏控制。
+- 在侧栏右键点选「在访达中显示」，或使用信息面板里的同名按钮，可以定位原文件。
+
+### 文件与隐私
+
+应用在沙盒内只读访问你选择的文件和文件夹，不维护持久图库，不改写、移动或删除原文件。Release 的[权限清单](Config/CaCrFrameIsle.entitlements)只包含应用沙盒与用户所选文件只读权限。浏览本地文件无需辅助功能、输入监控、录屏或照片图库权限。
+
+## 开发与测试
+
+应用运行时只依赖 Apple 系统框架。打开 `CaCrFrameIsle.xcodeproj` 并选择 `CaCrFrameIsle`，按 ⌘R 运行或 ⌘U 测试。命令行入口由 [Makefile](Makefile) 维护。
+
+| 命令 | 用途 |
+| --- | --- |
+| `make run` | 构建并启动当前工作树中的 Debug 应用 |
+| `make generate` | 用 XcodeGen 根据 [project.yml](project.yml) 生成工程和共享 Scheme |
+| `make format` / `make lint` | 格式化 Swift 源码，或检查格式、SwiftLint、ShellCheck、actionlint、plist 和工程一致性 |
+| `make unit` / `make ui` | 分别运行模型与预览测试、进程内界面组件测试 |
+| `make test` | 运行全部测试，核对用例清单，检查应用行覆盖率至少为 80% |
+| `make tsan` / `make asan` | 分别检查数据竞争、内存访问错误，两个命令顺序执行 |
+| `make release` | 校验 arm64 和 x86_64 的实际签名权限、强化运行时、应用标识、图标和版本 |
+| `make check` | 依次执行 `lint`、`test` 和 `release`，不安装应用 |
+
+### 测试分工
+
+| 范围 | 对应测试 |
+| --- | --- |
+| 目录扫描、同名文件、多窗口筛选与导航、取消、过期请求、目录访问对象释放 | [BrowserTests](CaCrFrameIsleTests/BrowserTests.swift) |
+| 图片方向、原图尺寸、大图降采样、拍摄参数、损坏媒体 | [MediaFileTests](CaCrFrameIsleTests/MediaFileTests.swift) |
+| 视频轨尺寸与时长、缩放边界、旋转前后原文件字节 | [PreviewTests](CaCrFrameIsleTests/PreviewTests.swift) |
+| 欢迎页布局、图片与视频切换、信息面板、播放器绑定与解绑 | [ViewerTests](CaCrFrameIsleTests/ViewerTests.swift) |
+
+所有用例都在 Swift Testing 单元测试目标内运行。组件测试直接操作进程内视图和隐藏窗口，只读取测试样本与临时文件，不模拟键鼠、切换输入法或操作剪贴板。系统文件面板、真实快捷键、触控板手势、访达联动和全屏播放仍需手动验收。
+
+[检查脚本](script/check.sh)将日志、`.xcresult`、测试清单、用例结果和覆盖率写入 `.build/reports/`。遇到失败可先查看对应的 `<模式>.log`，再用 Xcode 打开同名 `.xcresult`。清单与实际完成的用例不一致、范围内有禁用或跳过的用例、参数化用例失败时，检查都会报错。
+
+### 工程与版本
+
+- [App](CaCrFrameIsle/App) 管理窗口和菜单，[Models](CaCrFrameIsle/Models) 管理目录、选中项与媒体读取，[Views](CaCrFrameIsle/Views) 负责侧栏、预览和信息面板。
+- 修改目标、目录或构建配置后运行 `make generate`，核对并同步提交工程、共享 Scheme 的变更。
+- Debug、Release 和 DMG 文件名都取自 [Config/Version.xcconfig](Config/Version.xcconfig) 的 `MARKETING_VERSION`。只改版本无需重新生成工程。[变更记录](CHANGELOG.md) 独立维护。
+- [GitHub Actions](.github/workflows/ci.yml) 只监听 `main` 上版本文件的推送。比较整次推送前后的版本值，只有值变化才运行 `make check`。普通推送、PR 和标签不会触发工作流。
+
+## 常见问题
+
+**为什么打开文件夹后仍显示原来的列表？**
+
+当前层级没有可读媒体或读取失败时，应用保留原列表。可直接打开包含图片或视频的子目录。若侧栏提示没有匹配结果，点「清除筛选」。
+
+**为什么预览比原图小，或没有拍摄信息？**
+
+图片按方向解码，预览长边最多 4096 像素。信息面板显示原图按方向换算后的尺寸。文件没有可读拍摄参数时，面板会隐藏对应分组。视频能否播放取决于系统解码器。
+
+**钥匙串里有证书，为什么仍然不能打包？**
+
+签名需要对应的私钥。在「钥匙串访问」中检查登录钥匙串里的「我的证书」，确认本项目身份唯一、未过期且包含私钥。只有同名证书时脚本会停止，避免覆盖原有身份。
 
 ## GitHub 项目调研
 

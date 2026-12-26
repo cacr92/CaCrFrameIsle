@@ -105,14 +105,15 @@ final class BrowserModel {
     }
 
     func load(_ pending: OpenRequest) async {
-        guard request?.id == pending.id, !Task.isCancelled else { return }
-        isLoading = true
+        guard request?.id == pending.id else { return }
         defer {
             if request?.id == pending.id {
                 isLoading = false
                 request = nil
             }
         }
+        guard !Task.isCancelled else { return }
+        isLoading = true
         do {
             let result = try await MediaLibrary.read(pending.urls)
             guard request?.id == pending.id, !Task.isCancelled else { return }

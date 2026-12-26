@@ -5,6 +5,8 @@ struct ContentView: View {
     @Bindable var browser: BrowserModel
 
     var body: some View {
+        // 任务可能延后启动，必须使用与任务标识对应的请求。
+        let request = browser.request
         Group {
             if browser.library == nil {
                 welcome
@@ -24,8 +26,8 @@ struct ContentView: View {
             case .failure(let error): browser.openError = error.localizedDescription
             }
         }
-        .task(id: browser.request?.id) {
-            if let request = browser.request { await browser.load(request) }
+        .task(id: request?.id) {
+            if let request { await browser.load(request) }
         }
         .overlay {
             if browser.isLoading {

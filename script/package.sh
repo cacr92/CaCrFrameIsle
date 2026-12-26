@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+mode=${1:-package}
+case "$mode" in
+    package|install) ;;
+    *) echo '用法为 make package 或 make install' >&2; exit 2 ;;
+esac
+
+name=CaCrFrameIsle
+identity=$(./script/signing.sh id)
+dmg="$name-$(./script/version.sh).dmg"
+mkdir -p dist
+work=$(mktemp -d "$PWD/dist/.package.XXXXXXXX")
+mount=
+stage="$work/source"
+mounted=false
+
+cleanup() {
+    if [[ "$mounted" == true ]] && ! diskutil eject "$mount" >/dev/null; then
+        echo "未能卸载 $mount，已保留临时目录。" >&2
+        return 1
+    fi
+    if [[ -n "$mount" && -d "$mount" ]]; then rmdir "$mount"; fi
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+
+# 保留 Xcode 缓存中的临时签名产物，打包只操作副本。
+mkdir "$stage"
+ditto ".build/Build/Products/Release/$name.app" "$stage/$name.app"
+codesign --force --sign "$identity" --options runtime --timestamp=none \
+    --preserve-metadata=identifier,entitlements "$stage/$name.app"
+./script/verify-app.sh "$stage/$name.app" "$identity"
+ln -s /Applications "$stage/Applications"
+
+# 在系统临时目录预建空挂载点，避免依赖外置工作卷上自动创建的目录。
+mount=$(mktemp -d "${TMPDIR:-/tmp}/CaCrFrameIsle.mount.XXXXXXXX")
+if diskutil image create from --help >/dev/null 2>&1; then
+    diskutil image create from --format UDZO --volumeName "$name" "$stage" "$work/$dmg"
+    hdiutil verify "$work/$dmg" >/dev/null
+    diskutil image attach --readOnly --nobrowse --mountPoint "$mount" "$work/$dmg"
+else
+    hdiutil create -srcfolder "$stage" -volname "$name" -format UDZO "$work/$dmg"
+    hdiutil attach -readonly -nobrowse -noautoopen -verify -mountpoint "$mount" "$work/$dmg"
+fi
+mounted=true
+[[ "$(readlink "$mount/Applications")" == /Applications ]] || { echo '缺少应用程序快捷方式。' >&2; exit 1; }
+./script/verify-app.sh "$mount/$name.app" "$identity"
+(cd "$work" && shasum -a 256 "$dmg" > "$dmg.sha256")
+mv -f "$work/$dmg" "$work/$dmg.sha256" dist/
+echo "已生成 dist/$dmg 和 dist/$dmg.sha256"
+
+if [[ "$mode" == install ]]; then
+    ./script/install.sh "$mount/$name.app"
+fi

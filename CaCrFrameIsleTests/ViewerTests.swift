@@ -18,6 +18,17 @@ struct ViewerTests {
         #expect(browser.selected == nil)
     }
 
+    @Test func videoViewAttachesAndDetachesPlayer() throws {
+        let player = AVPlayer()
+        let host = NSHostingView(rootView: MoviePlayerView(player: player))
+        host.frame = NSRect(x: 0, y: 0, width: 640, height: 360)
+        host.layoutSubtreeIfNeeded()
+        let view = try #require(descendant(AVPlayerView.self, in: host))
+        #expect(view.player === player)
+        MoviePlayerView.dismantleNSView(view, coordinator: ())
+        #expect(view.player == nil)
+    }
+
     @Test func folderPhotoVideoAndInspector() async throws {
         let folder = try #require(
             Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
@@ -33,7 +44,13 @@ struct ViewerTests {
             styleMask: [.titled, .resizable], backing: .buffered, defer: false
         )
         window.contentView = host
-        defer { window.contentView = nil }
+        defer {
+            window.contentView = nil
+            #expect(host.window == nil)
+            #expect(!window.isVisible)
+            #expect(!window.isKeyWindow)
+            #expect(!window.isMainWindow)
+        }
         let photo = try await rendered(PhotoScrollView.self, in: host)
         #expect(!browser.canMove(by: -1))
         let original = photo.magnification
@@ -52,12 +69,11 @@ struct ViewerTests {
         browser.showInfo = false
         browser.move(by: -1)
         _ = try await rendered(PhotoScrollView.self, in: host)
+        #expect(movie.player == nil)
         browser.query = "video"
         #expect(browser.visible.count == 1)
         #expect(browser.selected?.kind == .movie)
         #expect(!browser.canMove(by: -1))
-        #expect(!window.isVisible)
-        #expect(!window.isKeyWindow)
     }
 
     private func rendered<T: NSView>(_ type: T.Type, in host: NSView) async throws -> T {

@@ -8,10 +8,10 @@ reports="$PWD/.build/reports"
 mkdir -p "$reports"
 options=(-project "$name.xcodeproj" -scheme "$name" -derivedDataPath "$PWD/.build")
 
-# Keep the test runner inside the application. UI automation can switch the user's input source.
+# 界面自动化可能切换用户输入法。只允许进程内控件测试和专用样本。
 if grep -En 'bundle\.ui-testing|\.xctest/(XCUI|UITest)' project.yml "$name.xcodeproj/project.pbxproj" ||
-   grep -rEn --include='*.swift' 'XCUI(Application|Element|Device|Automation)|\.type(Key|Text)\(|CGEvent|AXIsProcessTrusted|addGlobalMonitorForEvents|requestAccess\(|CGRequestScreenCaptureAccess' "${name}Tests"; then
-    echo 'Tests must use in-process views and fixtures without system input or consent requests.' >&2
+   grep -rEn --include='*.swift' 'XCUI(Application|Element|Device|Automation)|\.type(Key|Text)\(|CGEvent|AXIsProcessTrusted|addGlobalMonitorForEvents|requestAccess\(|CGRequestScreenCaptureAccess|NSPasteboard|SCShareableContent|requestAuthorization\(' "${name}Tests"; then
+    echo '请使用进程内视图和测试样本，禁止模拟输入、操作剪贴板或请求系统权限。' >&2
     exit 1
 fi
 
@@ -24,7 +24,7 @@ check_project() {
     (cd "$copy" && xcodegen generate --quiet)
     for file in project.pbxproj "xcshareddata/xcschemes/$name.xcscheme"; do
         diff -u "$name.xcodeproj/$file" "$copy/$name.xcodeproj/$file" || {
-            echo 'Xcode project differs from project.yml. Run make generate.' >&2
+            echo 'Xcode 工程与 project.yml 不一致，请运行 make generate。' >&2
             exit 1
         }
     done
@@ -41,19 +41,7 @@ run_build() {
 
 check_release() {
     run_build -configuration Release -destination 'generic/platform=macOS' build
-    local app="$PWD/.build/Build/Products/Release/$name.app"
-    codesign --verify --strict --verbose "$app"
-    local architectures
-    architectures=$(lipo -archs "$app/Contents/MacOS/$name")
-    for arch in arm64 x86_64; do
-        grep -qw "$arch" <<<"$architectures" || { echo "Missing $arch in $architectures" >&2; return 1; }
-    done
-    test -s "$app/Contents/Resources/AppIcon.icns"
-    local expected actual
-    expected=$(./script/version.sh)
-    actual=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
-    [[ "$actual" == "$expected" ]] || { echo "Expected $expected, built $actual" >&2; return 1; }
-    echo "Release $actual · arm64 + x86_64"
+    ./script/verify-app.sh "$PWD/.build/Build/Products/Release/$name.app"
 }
 
 case "$mode" in
@@ -64,18 +52,30 @@ case "$mode" in
     asan) options+=(-only-testing:"${name}Tests" -enableAddressSanitizer YES) ;;
     tsan) options+=(-only-testing:"${name}Tests" -enableThreadSanitizer YES) ;;
     test) options+=(-only-testing:"${name}Tests" -enableCodeCoverage YES) ;;
-    *) echo 'Usage: check.sh project|unit|ui|test|asan|tsan|release' >&2; exit 2 ;;
+    *) echo '请选择 project、unit、ui、test、asan、tsan 或 release。' >&2; exit 2 ;;
 esac
 
 result="$reports/$mode.xcresult"
 rm -rf -- "$result"
-rm -f -- "$reports/$mode.json"
+plan="$reports/$mode-plan.json"
+cases="$reports/$mode-cases.json"
+rm -f -- "$reports/$mode.json" "$plan" "$cases"
 if [[ "$mode" == test ]]; then rm -f -- "$reports/coverage.json"; fi
-run_build -configuration Debug -destination "platform=macOS,arch=$(uname -m)" \
-    -parallel-testing-enabled NO -resultBundlePath "$result" test
+options+=(-configuration Debug -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO)
+run_build -resultBundlePath "$result" test
+if grep -E '✘ (Suite|Test)|Restarting after unexpected exit' "$reports/$mode.log"; then
+    echo 'Swift Testing 报告了失败或意外重启，请检查本轮日志。' >&2
+    exit 1
+fi
 xcrun xcresulttool get test-results summary --path "$result" > "$reports/$mode.json"
-jq '{passedTests,failedTests,skippedTests,totalTestCount}' "$reports/$mode.json"
-jq -e '.passedTests > 0 and .failedTests == 0 and .skippedTests == 0' "$reports/$mode.json" >/dev/null
+xcrun xcresulttool get test-results tests --path "$result" > "$cases"
+if ! xcodebuild "${options[@]}" test-without-building -enumerate-tests -test-enumeration-style flat \
+    -test-enumeration-format json -test-enumeration-output-path "$plan" >>"$reports/$mode.log" 2>&1; then
+    tail -n 30 "$reports/$mode.log" >&2
+    exit 1
+fi
+jq -ne --arg mode "$mode" --arg bundle "${name}Tests" --slurpfile plan "$plan" --slurpfile summary "$reports/$mode.json" \
+    --slurpfile results "$cases" -f script/verify-tests.jq
 
 if [[ "$mode" == test ]]; then
     xcrun xccov view --report --json "$result" > "$reports/coverage.json"
@@ -84,7 +84,7 @@ if [[ "$mode" == test ]]; then
         {name,coveredLines,executableLines,lineCoverage},
         (.executableLines > 0 and .lineCoverage >= 0.80)
     ' "$reports/coverage.json" || {
-        echo 'Missing coverage or app line coverage below 80%.' >&2
+        echo '缺少覆盖率数据或应用行覆盖率低于 80%。' >&2
         exit 1
     }
 fi

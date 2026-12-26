@@ -1,17 +1,17 @@
-import AVKit
+import Foundation
 import ImageIO
-import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 @testable import CaCrFrameIsle
 
 struct MediaFileTests {
-    @Test func rotatedPhotoReportsDisplayedDimensions() async throws {
+    @Test(arguments: [48, 8192])
+    func rotatedPhotoReportsDisplayedDimensions(_ sourceWidth: Int) async throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).jpg")
         defer { try? FileManager.default.removeItem(at: url) }
         let context = try #require(
             CGContext(
-                data: nil, width: 48, height: 32,
+                data: nil, width: sourceWidth, height: 32,
                 bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         let image = try #require(context.makeImage())
@@ -41,9 +41,9 @@ struct MediaFileTests {
         let width = result.details.width
         let height = result.details.height
         #expect(width == 32)
-        #expect(height == 48)
-        #expect(preview.width == width)
-        #expect(preview.height == height)
+        #expect(height == sourceWidth)
+        #expect(preview.height == min(4096, sourceWidth))
+        #expect(preview.width == 32 * preview.height / sourceWidth)
         #expect(result.details.hasCaptureInfo)
         #expect(result.details.camera == "Test camera")
         #expect(result.details.captured == "2025:01:02 03:04:05")
@@ -63,21 +63,5 @@ struct MediaFileTests {
         await #expect(throws: Error.self) {
             _ = try await MediaFile(url).loadPreview()
         }
-    }
-
-    @MainActor @Test func videoViewAttachesPlayer() throws {
-        let player = AVPlayer()
-        let host = NSHostingView(rootView: MoviePlayerView(player: player))
-        host.frame = NSRect(x: 0, y: 0, width: 640, height: 360)
-        host.layoutSubtreeIfNeeded()
-        func findPlayer(in view: NSView) -> AVPlayerView? {
-            if let playerView = view as? AVPlayerView { return playerView }
-            for child in view.subviews {
-                if let result = findPlayer(in: child) { return result }
-            }
-            return nil
-        }
-        let view = try #require(findPlayer(in: host))
-        #expect(view.player === player)
     }
 }

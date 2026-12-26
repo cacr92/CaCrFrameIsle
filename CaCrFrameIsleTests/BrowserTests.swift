@@ -74,6 +74,93 @@ struct BrowserTests {
         #expect(browser.index == 1)
     }
 
+    @MainActor @Test func windowsKeepIndependentSelectionsForSameNamedFiles() async throws {
+        let first = try TestFolder(names: ["same.png"])
+        defer { try? first.remove() }
+        let second = try TestFolder(names: ["same.png"])
+        defer { try? second.remove() }
+        let urls = [first, second].map { $0.url.appending(path: "same.png") }
+        let left = BrowserModel()
+        let right = BrowserModel()
+        for browser in [left, right] {
+            browser.open(urls)
+            let request = try #require(browser.request)
+            await browser.load(request)
+        }
+
+        left.select(urls[1])
+        left.query = "same"
+        right.kind = .movie
+        #expect(right.selected == nil)
+        #expect(left.selected?.url == urls[1])
+        #expect(left.visible.count == 2)
+        right.kind = nil
+        #expect(right.selected?.url == urls[0])
+        #expect(right.query.isEmpty)
+        #expect(left.kind == nil)
+    }
+
+    @MainActor @Test func folderAccessLivesAsLongAsTheLastItem() async throws {
+        let folder = try TestFolder(names: ["one.png", "two.png"])
+        defer { try? folder.remove() }
+        let browser = BrowserModel()
+        browser.open([folder.url])
+        let request = try #require(browser.request)
+        await browser.load(request)
+        var retainedItem = browser.selected
+        weak var access: MediaFile?
+        access = retainedItem?.folderAccess
+        try #require(access != nil)
+        #expect(browser.visible.last?.folderAccess === access)
+
+        browser.open([folder.url.appending(path: "two.png")])
+        let replacement = try #require(browser.request)
+        await browser.load(replacement)
+        #expect(browser.selected?.folderAccess == nil)
+        #expect(access != nil)
+        retainedItem = nil
+        #expect(access == nil)
+    }
+
+    @MainActor @Test func cancellingBeforeLoadClearsOnlyThePendingRequest() async throws {
+        let folder = try TestFolder(names: ["one.png", "two.png"])
+        defer { try? folder.remove() }
+        let browser = BrowserModel()
+        browser.open([folder.url])
+        let initial = try #require(browser.request)
+        await browser.load(initial)
+        browser.query = "two"
+        browser.open([folder.url.appending(path: "one.png")])
+        let pending = try #require(browser.request)
+        let load = Task { @MainActor in await browser.load(pending) }
+        load.cancel()
+        await load.value
+        #expect(browser.request == nil)
+        #expect(!browser.isLoading)
+        #expect(browser.openError == nil)
+        #expect(browser.selected?.name == "two.png")
+        #expect(browser.query == "two")
+    }
+
+    @MainActor @Test func cancelledTaskCannotClearANewerQueuedRequest() async throws {
+        let folder = try TestFolder(names: ["one.png", "two.png"])
+        defer { try? folder.remove() }
+        let browser = BrowserModel()
+        browser.open([folder.url.appending(path: "one.png")])
+        let first = try #require(browser.request)
+        let load = Task { @MainActor in await browser.load(first) }
+        load.cancel()
+        browser.open([folder.url.appending(path: "two.png")])
+        let second = try #require(browser.request)
+
+        await load.value
+        try #require(browser.request?.id == second.id)
+        await browser.load(second)
+        #expect(browser.selected?.name == "two.png")
+        #expect(browser.request == nil)
+        #expect(!browser.isLoading)
+    }
+
     @MainActor @Test func oldRequestsAndEmptyFoldersCannotReplaceCurrentFiles() async throws {
         let valid = try TestFolder(names: ["one.png"])
         let empty = try TestFolder(names: [])

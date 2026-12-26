@@ -33,6 +33,10 @@ targets:
         ENABLE_APP_SANDBOX: YES
         ENABLE_USER_SELECTED_FILES: readonly
         ENABLE_HARDENED_RUNTIME: YES
+      configs:
+        Release:
+          CODE_SIGN_ENTITLEMENTS: Config/CaCrFrameIsle.entitlements
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
   CaCrFrameIsleTests:
     type: bundle.unit-test
     platform: macOS

@@ -1,4 +1,4 @@
-.PHONY: setup generate run format lint unit ui test asan tsan release check
+.PHONY: setup setup-signing generate run format lint unit ui test asan tsan release check package install verify-installed
 
 SWIFT_DIRS := CaCrFrameIsle CaCrFrameIsleTests
 
@@ -8,6 +8,9 @@ setup:
 	xcodegen --version
 	swiftlint version
 	xcrun swift-format --version
+
+setup-signing:
+	./script/signing.sh setup
 
 generate:
 	xcodegen generate
@@ -23,7 +26,7 @@ lint:
 	swiftlint lint --quiet --strict
 	shellcheck script/*.sh
 	actionlint
-	plutil -lint CaCrFrameIsle/Resources/Info.plist CaCrFrameIsle.xcodeproj/project.pbxproj
+	plutil -lint CaCrFrameIsle/Resources/Info.plist Config/CaCrFrameIsle.entitlements CaCrFrameIsle.xcodeproj/project.pbxproj
 	./script/check.sh project
 
 unit ui test asan tsan release:
@@ -33,3 +36,9 @@ check:
 	$(MAKE) lint
 	$(MAKE) test
 	$(MAKE) release
+
+package install: release
+	./script/package.sh $@
+
+verify-installed:
+	./script/verify-app.sh "$${INSTALL_DIR:-/Applications}/CaCrFrameIsle.app" "$$(./script/signing.sh id)"
