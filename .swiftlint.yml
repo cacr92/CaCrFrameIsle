@@ -1,0 +1,19 @@
+included:
+  - CaCrFrameIsle
+  - CaCrFrameIsleTests
+opt_in_rules:
+  - empty_count
+  - fatal_error_message
+  - force_unwrapping
+  - unused_optional_binding
+  - unneeded_parentheses_in_closure_argument
+  - unowned_variable_capture
+  - weak_delegate
+line_length:
+  warning: 125
+  error: 145
+identifier_name:
+  excluded: [id]
+
+trailing_comma:
+  mandatory_comma: true

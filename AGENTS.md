@@ -1,0 +1,57 @@
+# CaCrFrameIsle 项目规则
+
+本文件是唯一维护的项目规则。其他助手入口只写一行 `@AGENTS.md`。协作、文档、提交说明和面向用户的提示使用简体中文，产品名固定为 CaCrFrameIsle。保留已确认的白底图标和 GPL-3.0 许可。版本以 `project.yml` 为准，按用户指示调整。
+
+## 开始工作
+
+1. 先查 Git 状态、分支、远端和 worktree。并行任务使用隔离工作树。保留用户及其他任务的改动，提交前逐项核对差异，使用中文提交信息。
+2. 仅在仓库根目录已有 `.codegraph/` 时，先用 `codegraph_explore` 或 `codegraph explore` 定位源码和调用链，再读文件或搜索。没有索引时直接查源码，不主动建索引。
+3. 查下方 Skills 表，按当前任务选用最相关的技能。先读对应的 SKILL.md。技能缺失时使用项目现有工具和官方文档，不在公开仓库写入本机目录、令牌、账号或用户样本。
+4. 优先使用 Apple 系统框架及有维护的成熟库。先检查现有实现、最低系统要求、沙盒行为、许可证和必要性。类似产品的交互参考见 [README](README.md)，借鉴前核对原始项目，不直接搬运其代码和素材。
+
+## 测试不请求系统权限
+
+- 曾有界面测试模拟快捷键和文本输入，运行时出现 testmanagerd 请求启用第三方输入法的弹窗。测试通过也可能打扰用户。禁止将此类测试重新接入本地、Xcode Scheme、脚本或 CI。
+- 只用 Swift Testing 单元测试目标。界面测试用 NSHostingView 与不可见、非主窗口的 NSWindow，直接调用模型和控件接口。参见 [ViewerTests](CaCrFrameIsleTests/ViewerTests.swift)。测试后解除视图关联，确认窗口未显示、未取得键盘焦点。
+- 不启动跨进程 UI 测试 Runner，不模拟键鼠输入，不切换输入法，不操作剪贴板、屏幕、系统设置或授权弹窗。测试不得请求输入监控、辅助功能、录屏、相册、文件夹、麦克风、摄像头等系统权限。遇到弹窗停止触发路径，检查测试日志并修正测试，不代点允许、不关闭系统保护、不重置用户权限。
+- 只读取测试包的 Fixtures 和本次测试创建的临时文件，结束后清理。用模型输入覆盖筛选、导航、错误和取消。系统文件面板、真实快捷键、触控板手势等需单列手动验收，不能用组件测试代替验收结论。
+
+## 媒体浏览经验
+
+- 每个窗口独立管理选中项、过滤条件和异步请求。按 URL 保持选中项，处理零结果、首尾边界、同名不同路径和过期任务。打开空目录或失败时保留原列表。扫描当前层级，跳过隐藏文件、符号链接和子目录，文件名按系统自然顺序排列。
+- 沙盒只读取用户明确选择的文件和目录。目录授权覆盖扫描、缩略图与预览生命周期，视频授权持续到播放器释放。按成功获取的次数配对释放。不要为修复文件不可读而扩大权限。
+- 缩略图用 Quick Look。图片预览用 ImageIO 按方向降采样，尺寸来自原图，预览长边上限见 MediaFile。小图默认不放大，适应窗口和捏合用 NSScrollView。旋转只改显示，验证源文件字节不变。没有拍摄参数时隐藏空分组。
+- 在本机曾遇到 SwiftUI 视频组件初始化崩溃，崩溃栈进入 AVKit 的 SwiftUI 适配层。保留直接引用 AVPlayerView 的窄桥接，检查可播放性、视频轨、旋转尺寸和有限时长。切换或关闭时暂停并解绑播放器。改动这里须覆盖图片到视频再回图片、损坏文件和快速切换。
+- 保持 Swift 6 并发检查，视图与窗口状态由主执行器维护。目录扫描和图片解码放在界面更新路径之外。仅在任务未取消且请求仍有效时更新视图。
+
+## 验证与交付
+
+- 工程由 XcodeGen 生成。改动目标、目录或构建配置后运行 `make generate`，核对并同步提交 project.yml、工程和共享 Scheme。不要只改生成文件。缺工具时用 `make setup`，具体命令见 Makefile。
+- 修复缺陷时补回归样本。模型先跑 `make unit`，组件先跑 `make ui`，交付前跑 `make check`。并发与内存相关改动分开跑 `make tsan` 和 `make asan`。以本轮日志、xcresult 和 xccov 为准。检查没有漏跑、失败或跳过，应用行覆盖率门槛由 script/check.sh 维护，不能通过删测试或降低门槛掩盖问题。
+- Release 构建曾因 lipo 多架构校验参数不兼容而误报。读取架构清单逐个核对 arm64 和 x86_64，同时验证图标、签名和版本。区分本机构建、真实交互、跨机器验证、公证与正式发布。
+- 如需推送，检查远端是否前进，只推本任务提交。核对本地与远端 SHA、工作区状态和 GitHub Actions 实际结果。在报告中区分通过、未覆盖与受阻项，不以覆盖率或测试通过承诺零缺陷。
+
+## Skills 索引
+
+以下为本项目可用的任务入口。名称按本机技能目录记录，插件技能带前缀。使用前核对当前会话是否提供。按需选择，不要求安装或全量运行。技能自带的发布、系统授权或外部写入步骤不构成用户授权。
+
+| 任务 | 优先匹配的 Skills |
+| --- | --- |
+| Swift 语言、值类型、并发与取消 | `write-swift`、`swift-concurrency` |
+| SwiftUI 状态、布局、API 审阅 | `swiftui-specialist`、`swiftui-expert-skill`、`swiftui-pro` |
+| 桌面场景、菜单、侧栏、检查器 | `build-macos-apps:swiftui-patterns`、`build-macos-apps:view-refactor` |
+| AppKit 控件、播放器、滚动视图 | `build-macos-apps:appkit-interop` |
+| 多窗口、窗口大小与恢复 | `build-macos-apps:window-management`、`app-resizability` |
+| 原生设计、系统材质与新 SDK 兼容 | `macos-design-guidelines`、`apple-design`、`build-macos-apps:liquid-glass`、`swiftui-whats-new-27`。新 API 要保留最低系统版本回退 |
+| 动态字号、对比度、VoiceOver 语义 | `accessibility-dynamic-type-specialist`、`accessibility-sufficient-contrast-specialist`、`accessibility-voiceover-specialist`。使用静态检查和进程内断言 |
+| 启动调试与脱敏日志 | `build-macos-apps:build-run-debug`、`build-macos-apps:telemetry` |
+| 测试设计、迁移与失败定位 | `swift-testing-pro`、`modernize-tests`、`tdd`、`build-macos-apps:test-triage`、`diagnosing-bugs` |
+| 大目录、耗时、内存和卡顿 | `swiftui-performance-audit`、`xctrace`。仅分析本应用和专用样本，自动化不得发起提权或授权请求 |
+| 签名、沙盒、归档、公证 | `build-macos-apps:signing-entitlements`、`build-macos-apps:packaging-notarization` |
+| 独立 Swift Package 或工具模块 | `build-macos-apps:swiftpm-macos`。主应用仍使用 Xcode 工程 |
+| 后续快捷指令与 App Intents | `app-intents-specialist`、`app-intents-whats-new-27`，仅在有该功能需求时使用 |
+| 产品研究、交互设计、图标与原型 | `product-design:index`、`product-design:research`、`product-design:audit`、`product-design:ideate`、`prototype`、`imagegen` |
+| 领域建模、架构、精简改动 | `domain-modeling`、`codebase-design`、`improve-codebase-architecture`、`andrej-karpathy-skills:karpathy-guidelines` |
+| 代码审查、PR、CI 排错 | `code-review`、`github-pr-review`、`gh-address-comments`、`gh-fix-ci`、`pr`、`triage` |
+| 权限设计、依赖告警和修复验证 | `security-threat-model`、`codex-security:assess-patch-risk`、`codex-security:propose-security-hardening`、`codex-security:resolve-dependency-alert`、`codex-security:verify-fix` |
+| 提交、版本记录、中文文档与复盘 | `source-command-commit`、`changelog-generator`、`humanizer-cn`、`perfect-docs`、`retro`、`writing-for-agents` |
