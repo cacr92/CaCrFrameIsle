@@ -48,7 +48,9 @@ make check
 
 所有自动化测试都在单元测试目标内运行。界面组件测试使用隐藏视图和专用样本，不模拟键鼠，不需要授权输入法、辅助功能、屏幕录制或个人图库访问。
 
-报告位于 `.build/reports/`。GitHub Actions 在推送 main 和提交拉取请求时执行相同检查。修改目录结构或目标配置后，请把 `project.yml` 和重新生成的工程一起提交。
+报告位于 `.build/reports/`。修改目录结构或目标配置后，请把 `project.yml` 和重新生成的工程一起提交。
+
+Debug 和 Release 共用 [Config/Version.xcconfig](Config/Version.xcconfig) 中的 `MARKETING_VERSION`。调整应用版本只需修改这个值，无需重新生成工程。普通推送和 PR 不启动 GitHub Actions。`main` 上的版本文件发生变更时，工作流比较整次推送前后的版本号，只有值变化才运行 `make check`。
 
 ## GitHub 项目调研
 
