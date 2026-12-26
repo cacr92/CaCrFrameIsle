@@ -23,12 +23,44 @@ struct MediaFileTests {
                 kCGImagePropertyExifFocalLength: invalid,
                 kCGImagePropertyExifISOSpeedRatings: [invalid],
             ]
-            details.readCapture([kCGImagePropertyExifDictionary: exif])
+            details.readImageProperties([kCGImagePropertyExifDictionary: exif])
             #expect(!details.hasCaptureInfo)
             #expect(details.exposureText == nil)
         }
         details.exposure = .leastNonzeroMagnitude
         #expect(details.exposureText?.hasPrefix("1/") == false)
+    }
+
+    @Test func colorMetadataIsOptionalAndIndependentOfCapture() {
+        var details = MediaFile.Details(bytes: 0)
+        details.readImageProperties([
+            kCGImagePropertyDepth: 16, kCGImagePropertyColorModel: " RGB ",
+            kCGImagePropertyProfileName: " Display P3 ", kCGImagePropertyHasAlpha: false,
+        ])
+        #expect(details.bitDepth == 16 && details.colorModel == "RGB")
+        #expect(details.profile == "Display P3" && details.hasAlpha == false)
+        #expect(!details.hasCaptureInfo)
+        details.readImageProperties([kCGImagePropertyDepth: 0, kCGImagePropertyProfileName: " "])
+        #expect(details.profile == nil && details.colorModel == nil)
+        #expect(details.bitDepth == nil && details.hasAlpha == nil)
+    }
+
+    @Test func formatAndAlphaComeFromTheSource() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).jpg")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let context = try #require(
+            CGContext(
+                data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let image = try #require(context.makeImage())
+        let output = try #require(
+            CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(output, image, nil)
+        try #require(CGImageDestinationFinalize(output))
+        let details = try await MediaFile(url).loadPreview(maxPixel: 16).details
+        #expect(details.imageType == .png)
+        #expect(details.bitDepth == 8 && details.colorModel == "RGB")
+        #expect(details.hasAlpha == true && !details.hasCaptureInfo)
     }
 
     @Test func extendedSensitivityPreservesOrdinaryRatings() {
@@ -37,7 +69,7 @@ struct MediaFileTests {
             exif[kCGImagePropertyExifISOSpeedRatings] = rating
             exif[kCGImagePropertyExifISOSpeed] = speed
             var details = MediaFile.Details(bytes: 1)
-            details.readCapture([kCGImagePropertyExifDictionary: exif])
+            details.readImageProperties([kCGImagePropertyExifDictionary: exif])
             return details.iso
         }
         #expect(sensitivity(nil) == nil)

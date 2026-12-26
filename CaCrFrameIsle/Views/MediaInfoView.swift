@@ -8,10 +8,20 @@ struct MediaInfoView: View {
         Form {
             Section("文件信息") {
                 Text(item.name).font(.headline).textSelection(.enabled)
-                LabeledContent("格式", value: item.url.pathExtension.uppercased())
+                if let type = details?.imageType {
+                    LabeledContent("图像格式", value: type.preferredFilenameExtension?.uppercased() ?? type.identifier)
+                } else if !item.url.pathExtension.isEmpty {
+                    LabeledContent("扩展名", value: item.url.pathExtension.uppercased())
+                }
                 if let details {
                     LabeledContent("大小", value: details.size)
                     if let dimensions = details.dimensions { LabeledContent("尺寸", value: dimensions) }
+                    if let depth = details.bitDepth { LabeledContent("每通道位深", value: "\(depth) 位") }
+                    if let model = details.colorModel { LabeledContent("颜色模型", value: model) }
+                    if let profile = details.profile { LabeledContent("色彩描述文件", value: profile) }
+                    if let alpha = details.hasAlpha {
+                        LabeledContent("Alpha 通道", value: alpha ? "有" : "无")
+                    }
                     if let duration = details.time { LabeledContent("时长", value: duration) }
                     if let modified = details.modified {
                         LabeledContent("修改时间", value: modified.formatted(date: .numeric, time: .shortened))

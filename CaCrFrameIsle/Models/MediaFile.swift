@@ -65,6 +65,11 @@ final class MediaFile: Sendable {
         var width: Int?
         var height: Int?
         var duration: TimeInterval?
+        var imageType: UTType?
+        var bitDepth: Int?
+        var colorModel: String?
+        var profile: String?
+        var hasAlpha: Bool?
         var camera: String?
         var lens: String?
         var captured: String?
@@ -83,7 +88,7 @@ final class MediaFile: Sendable {
             return "\(exposure.formatted(.number.precision(.significantDigits(1...5)))) s"
         }
 
-        mutating func readCapture(_ info: [CFString: Any]) {
+        mutating func readImageProperties(_ info: [CFString: Any]) {
             let tiff = info[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
             let exif = info[kCGImagePropertyExifDictionary] as? [CFString: Any]
             func text(_ value: Any?) -> String? {
@@ -98,6 +103,10 @@ final class MediaFile: Sendable {
                 guard let result = number?.doubleValue, result.isFinite, result > 0 else { return nil }
                 return result
             }
+            bitDepth = (info[kCGImagePropertyDepth] as? Int).flatMap { $0 > 0 ? $0 : nil }
+            colorModel = text(info[kCGImagePropertyColorModel])
+            profile = text(info[kCGImagePropertyProfileName])
+            hasAlpha = info[kCGImagePropertyHasAlpha] as? Bool
             camera = text(tiff?[kCGImagePropertyTIFFModel])
             lens = text(exif?[kCGImagePropertyExifLensModel])
             captured = text(exif?[kCGImagePropertyExifDateTimeOriginal])
@@ -227,7 +236,10 @@ final class MediaFile: Sendable {
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary)
         else { throw CocoaError(.fileReadCorruptFile) }
         try Task.checkCancellation()
-        details.readCapture(info)
+        if let identifier = CGImageSourceGetType(source) {
+            details.imageType = UTType(identifier as String)
+        }
+        details.readImageProperties(info)
         return Loaded(preview: .photo(image), details: details, pixelLimit: limit)
     }
 }
