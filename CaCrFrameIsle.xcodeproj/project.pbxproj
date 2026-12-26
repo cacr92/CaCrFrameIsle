@@ -47,6 +47,7 @@
 		38C5F85C18DD29EF92D669B9 /* CaCrFrameIsle.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CaCrFrameIsle.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4AAE8B2D17E60D8C4B25F238 /* BrowserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserTests.swift; sourceTree = "<group>"; };
 		52D4D47323EC9C44CA6C70C5 /* CaCrFrameIsleApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaCrFrameIsleApp.swift; sourceTree = "<group>"; };
+		B0DE98A198D9FF3A572BAE0C /* Version.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Version.xcconfig; sourceTree = "<group>"; };
 		BDE40C84CB5F3BAA29789BCF /* MediaPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPreview.swift; sourceTree = "<group>"; };
 		C3ACA3821B77341B234C02B4 /* MediaInfoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaInfoView.swift; sourceTree = "<group>"; };
 		CC2E96B9951EECD378AC6CE9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -91,6 +92,14 @@
 			path = CaCrFrameIsle;
 			sourceTree = "<group>";
 		};
+		8F3A2055B36C0942BF978B22 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				B0DE98A198D9FF3A572BAE0C /* Version.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
 		9192DC70A86F275308F91060 /* CaCrFrameIsleTests */ = {
 			isa = PBXGroup;
 			children = (
@@ -108,6 +117,7 @@
 				F97ED1F28FC4AFB8C5256994 /* Fixtures */,
 				8F0505C58880C993741EA701 /* CaCrFrameIsle */,
 				9192DC70A86F275308F91060 /* CaCrFrameIsleTests */,
+				8F3A2055B36C0942BF978B22 /* Config */,
 				D61EE905937B5ACF3CE9E095 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -271,6 +281,7 @@
 /* Begin XCBuildConfiguration section */
 		09F536A26949F36B0B7AF6AD /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = B0DE98A198D9FF3A572BAE0C /* Version.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -325,7 +336,6 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.0.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -341,6 +351,7 @@
 		};
 		62D4275CE0117B33EC41476E /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = B0DE98A198D9FF3A572BAE0C /* Version.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -389,7 +400,6 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.0.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

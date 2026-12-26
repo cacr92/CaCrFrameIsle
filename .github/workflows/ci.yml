@@ -2,18 +2,32 @@ name: macOS
 on:
   push:
     branches: [main]
-  pull_request:
-  workflow_dispatch:
+    paths:
+      - Config/Version.xcconfig
 
 permissions:
   contents: read
 
-concurrency:
-  group: macos-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare the app version across the entire push
+        id: compare
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: ./script/version.sh "$BEFORE" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: version
+    if: needs.version.outputs.changed == 'true'
     runs-on: macos-26
     timeout-minutes: 25
     steps:

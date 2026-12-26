@@ -5,6 +5,9 @@ options:
     macOS: "14.0"
   xcodeVersion: "16.0"
   createIntermediateGroups: true
+configFiles:
+  Debug: Config/Version.xcconfig
+  Release: Config/Version.xcconfig
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -13,7 +16,6 @@ settings:
     GENERATE_INFOPLIST_FILE: YES
     CODE_SIGN_IDENTITY: "-"
     CODE_SIGN_STYLE: Manual
-    MARKETING_VERSION: "0.0.1"
     CURRENT_PROJECT_VERSION: 1
 targets:
   CaCrFrameIsle:

@@ -19,7 +19,8 @@ check_project() {
     local copy
     copy=$(mktemp -d "$PWD/.build/project.XXXXXXXX")
     trap 'rm -rf -- "$copy"' EXIT
-    cp -R project.yml "$name" "${name}Tests" Fixtures "$copy/"
+    ./script/version.sh >/dev/null
+    cp -R project.yml Config "$name" "${name}Tests" Fixtures "$copy/"
     (cd "$copy" && xcodegen generate --quiet)
     for file in project.pbxproj "xcshareddata/xcschemes/$name.xcscheme"; do
         diff -u "$name.xcodeproj/$file" "$copy/$name.xcodeproj/$file" || {
@@ -48,7 +49,11 @@ check_release() {
         grep -qw "$arch" <<<"$architectures" || { echo "Missing $arch in $architectures" >&2; return 1; }
     done
     test -s "$app/Contents/Resources/AppIcon.icns"
-    echo "Release $(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist") · arm64 + x86_64"
+    local expected actual
+    expected=$(./script/version.sh)
+    actual=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+    [[ "$actual" == "$expected" ]] || { echo "Expected $expected, built $actual" >&2; return 1; }
+    echo "Release $actual · arm64 + x86_64"
 }
 
 case "$mode" in
