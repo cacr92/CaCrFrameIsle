@@ -136,7 +136,11 @@ final class MediaFile: Sendable {
         }
     }
 
-    typealias Loaded = (preview: Preview, details: Details)
+    struct Loaded: Sendable {
+        let preview: Preview
+        let details: Details
+        let pixelLimit: Int
+    }
 
     enum CloudError: Error { case notDownloaded, unknown }
 
@@ -148,8 +152,17 @@ final class MediaFile: Sendable {
         return [1024, 1536, 2048, 3072].first { CGFloat($0) >= pixels } ?? previewLimit
     }
 
+    static func fittedPixelLimit(for image: CGSize, in pixels: CGSize) -> Int {
+        guard pixels.width.isFinite, pixels.height.isFinite, pixels.width > 0, pixels.height > 0,
+            image.width > 0, image.height > 0
+        else { return 1024 }
+        let fit = min(1, pixels.width / image.width, pixels.height / image.height)
+        return pixelLimit(for: max(image.width, image.height), scale: fit)
+    }
+
     func loadPreview(
-        decoder: PhotoDecoder = PhotoDecoder(), maxPixel: Int = MediaFile.previewLimit, cloud: CloudState = .local,
+        decoder: PhotoDecoder = PhotoDecoder(), maxPixel: Int = MediaFile.previewLimit,
+        viewportPixels: CGSize? = nil, cloud: CloudState = .local,
         recheck: @Sendable (URL) -> CloudState = CloudState.readStatus
     ) async throws -> Loaded {
         try Task.checkCancellation()
@@ -174,21 +187,17 @@ final class MediaFile: Sendable {
                 details.height = Int(exactly: display.height.rounded())
             }
             details.duration = duration.seconds
-            return (.movie(asset), details)
+            return Loaded(preview: .movie(asset), details: details, pixelLimit: 0)
         }
 
         let metadata = details
-        return try await decoder.run { try self.decodePhoto(metadata, maxPixel: maxPixel) }
+        return try await decoder.run {
+            try self.decodePhoto(metadata, maxPixel: maxPixel, viewportPixels: viewportPixels)
+        }
     }
 
-    private func decodePhoto(_ metadata: Details, maxPixel: Int) throws -> Loaded {
+    private func decodePhoto(_ metadata: Details, maxPixel: Int, viewportPixels: CGSize?) throws -> Loaded {
         var details = metadata
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: max(1, min(maxPixel, Self.previewLimit)),
-            kCGImageSourceShouldCacheImmediately: true,
-        ]
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
             CGImageSourceGetCount(source) > 0
         else { throw CocoaError(.fileReadCorruptFile) }
@@ -200,16 +209,25 @@ final class MediaFile: Sendable {
             let height = info[kCGImagePropertyPixelHeight] as? Int,
             width > 0, height > 0
         else { throw CocoaError(.fileReadCorruptFile) }
+        let orientation = info[kCGImagePropertyOrientation] as? Int ?? 1
+        let rotated = (5...8).contains(orientation)
+        let (displayWidth, displayHeight) = rotated ? (height, width) : (width, height)
+        details.width = displayWidth
+        details.height = displayHeight
+        let oriented = CGSize(width: displayWidth, height: displayHeight)
+        let fitted = viewportPixels.map { Self.fittedPixelLimit(for: oriented, in: $0) } ?? Self.previewLimit
+        let limit = max(1, min(maxPixel, fitted))
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: limit,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
         try Task.checkCancellation()
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary)
         else { throw CocoaError(.fileReadCorruptFile) }
-
         try Task.checkCancellation()
-        let orientation = info[kCGImagePropertyOrientation] as? Int ?? 1
-        let rotated = (5...8).contains(orientation)
-        details.width = rotated ? height : width
-        details.height = rotated ? width : height
         details.readCapture(info)
-        return (.photo(image), details)
+        return Loaded(preview: .photo(image), details: details, pixelLimit: limit)
     }
 }

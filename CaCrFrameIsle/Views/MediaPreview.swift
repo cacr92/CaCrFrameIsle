@@ -49,10 +49,10 @@ struct MediaPreview: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background {
                             GeometryReader { proxy in
-                                let length = max(proxy.size.width, proxy.size.height)
-                                Color.clear.task {
-                                    await load(limit: MediaFile.pixelLimit(for: length, scale: displayScale))
-                                }
+                                let pixels = CGSize(
+                                    width: proxy.size.width * displayScale,
+                                    height: proxy.size.height * displayScale)
+                                Color.clear.task { await load(viewportPixels: pixels) }
                             }
                         }
                 } else {
@@ -113,7 +113,7 @@ struct MediaPreview: View {
         .task(id: item.cloudRevision) {
             unavailable = nil
             if item.kind == .movie && item.cloud.readable {
-                await load(limit: MediaFile.previewLimit)
+                await load()
             }
         }
         .onDisappear {
@@ -143,16 +143,17 @@ struct MediaPreview: View {
         }
     }
 
-    private func load(limit: Int) async {
+    private func load(viewportPixels: CGSize? = nil) async {
         guard image == nil, movie.player == nil, !Task.isCancelled else { return }
         let source = MediaFile(item.url)
         do {
-            let result = try await source.loadPreview(decoder: decoder, maxPixel: limit, cloud: item.cloud)
+            let result = try await source.loadPreview(
+                decoder: decoder, viewportPixels: viewportPixels, cloud: item.cloud)
             try Task.checkCancellation()
             details = result.details
             switch result.preview {
             case .photo(let photo):
-                loadedLimit = limit
+                loadedLimit = result.pixelLimit
                 file = source
                 image = photo
             case .movie(let asset): movie.prepare(asset, source: source, folder: item.folderAccess)

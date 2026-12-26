@@ -136,6 +136,16 @@ struct MediaFileTests {
         #expect(MediaFile.pixelLimit(for: 6000, scale: 2) == 4096)
     }
 
+    @Test func firstDecodeFitsBothAxesWithoutUpscaling() {
+        let portrait = CGSize(width: 4000, height: 6000)
+        let wide = CGSize(width: 2880, height: 1280)
+        #expect(MediaFile.fittedPixelLimit(for: portrait, in: wide) == 1536)
+        #expect(MediaFile.fittedPixelLimit(for: CGSize(width: 6000, height: 2000), in: wide) == 3072)
+        #expect(MediaFile.fittedPixelLimit(for: portrait, in: .zero) == 1024)
+        #expect(MediaFile.fittedPixelLimit(for: portrait, in: portrait) == 4096)
+        #expect(MediaFile.fittedPixelLimit(for: CGSize(width: 100, height: 80), in: wide) == 1024)
+    }
+
     @Test(arguments: [48, 8192])
     func rotatedPhotoReportsDisplayedDimensions(_ sourceWidth: Int) async throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).jpg")
@@ -189,6 +199,14 @@ struct MediaFileTests {
 
     private func checkSmallerDecode(_ url: URL, full: CGImage, originalHeight: Int) async throws {
         let file = MediaFile(url)
+        let fitted = try await file.loadPreview(viewportPixels: CGSize(width: 2880, height: 1280))
+        guard case .photo(let first) = fitted.preview else {
+            Issue.record("缺少首图")
+            return
+        }
+        #expect(fitted.pixelLimit == (originalHeight > 1024 ? 1536 : 1024))
+        #expect(first.height == min(1536, originalHeight))
+        #expect(fitted.details.height == originalHeight)
         let smaller = try await file.loadPreview(maxPixel: 1024)
         let capped = try await file.loadPreview(maxPixel: Int.max)
         guard case .photo(let small) = smaller.preview, case .photo(let large) = capped.preview else {
