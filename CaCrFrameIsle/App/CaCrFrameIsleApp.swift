@@ -1,7 +1,9 @@
+import AppKit
 import SwiftUI
 
 @main
 struct CaCrFrameIsleApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @FocusedValue(\.browser) private var browser
 
     var body: some Scene {
@@ -20,6 +22,13 @@ struct CaCrFrameIsleApp: App {
             }
             SidebarCommands()
         }
+    }
+}
+
+@MainActor
+private final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
     }
 }
 

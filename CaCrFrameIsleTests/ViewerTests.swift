@@ -4,10 +4,17 @@ import Testing
 
 @testable import CaCrFrameIsle
 
-/// These tests use only the app's own views. No visible window, simulated events or input source changes.
+/// 只在进程内检查应用委托和视图，不显示窗口、不模拟输入、不切换输入法。
 @MainActor
 @Suite(.serialized)
 struct ViewerTests {
+    @Test func appDelegateRequestsTerminationAfterLastWindowCloses() throws {
+        let app = NSApplication.shared
+        let delegate = try #require(app.delegate)
+        let shouldQuit = delegate.applicationShouldTerminateAfterLastWindowClosed?(app)
+        #expect(shouldQuit == true)
+    }
+
     @Test func welcomeLayout() {
         let browser = BrowserModel()
         let host = NSHostingView(rootView: ContentView(browser: browser))

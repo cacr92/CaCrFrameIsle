@@ -64,7 +64,9 @@ make verify-installed
 | 适应窗口 / 向右旋转图片 | ⌘0 / ⌘R |
 | 展开或收起文件信息 | ⌘I |
 | 新建独立窗口 | ⌘N |
+| 关闭当前窗口 | ⌘W |
 
+- 点窗口左上角的红色关闭按钮或按 ⌘W，其他窗口会继续保留。关闭最后一个窗口时，CaCrFrameIsle 自动退出。最小化窗口不会退出应用。
 - 打开文件夹时，侧栏按系统自然顺序排列当前层级的媒体，跳过隐藏文件、子目录和符号链接。多选文件时保留传入顺序，重复路径只显示一次。
 - 文件名搜索和「图片 / 视频」筛选可以叠加。只要原文件仍在结果里，就保持选中。清空筛选可回到完整列表。每个窗口的列表和选择相互独立。
 - 小图默认不放大。可用触控板捏合或工具栏缩放，旋转只影响预览。视频由系统播放器提供暂停、跳转和全屏控制。
@@ -96,7 +98,7 @@ make verify-installed
 | 目录扫描、同名文件、多窗口筛选与导航、取消、过期请求、目录访问对象释放 | [BrowserTests](CaCrFrameIsleTests/BrowserTests.swift) |
 | 图片方向、原图尺寸、大图降采样、拍摄参数、损坏媒体 | [MediaFileTests](CaCrFrameIsleTests/MediaFileTests.swift) |
 | 视频轨尺寸与时长、缩放边界、旋转前后原文件字节 | [PreviewTests](CaCrFrameIsleTests/PreviewTests.swift) |
-| 欢迎页布局、图片与视频切换、信息面板、播放器绑定与解绑 | [ViewerTests](CaCrFrameIsleTests/ViewerTests.swift) |
+| 关闭最后一个窗口时的退出策略、欢迎页布局、图片与视频切换、信息面板、播放器绑定与解绑 | [ViewerTests](CaCrFrameIsleTests/ViewerTests.swift) |
 
 所有用例都在 Swift Testing 单元测试目标内运行。组件测试直接操作进程内视图和隐藏窗口，只读取测试样本与临时文件，不模拟键鼠、切换输入法或操作剪贴板。系统文件面板、真实快捷键、触控板手势、访达联动和全屏播放仍需手动验收。
 
