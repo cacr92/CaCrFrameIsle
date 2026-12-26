@@ -67,6 +67,52 @@ struct PreviewTests {
         #expect(rejected == nil)
     }
 
+    @Test func darkVideoFallbackIsBoundedAndPreservesUsableFrames() async throws {
+        func frame(_ gray: CGFloat) throws -> CGImage {
+            let context = try #require(
+                CGContext(
+                    data: nil, width: 40, height: 30, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            context.setFillColor(gray: gray, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 30))
+            return try #require(context.makeImage())
+        }
+        let black = try frame(0)
+        let dim = try frame(0.015)
+        let light = try frame(0.7)
+        var times: [Double] = []
+        let bright = await VideoThumbnails.representativeFrame(duration: 1) { time in
+            times.append(time.seconds)
+            return light
+        }
+        #expect(bright === light && times == [0.25])
+        times = []
+        let later = await VideoThumbnails.representativeFrame(duration: 60) { time in
+            times.append(time.seconds)
+            return time.seconds > 1 ? light : black
+        }
+        #expect(later === light && times == [1, 8])
+        times = []
+        let dark = await VideoThumbnails.representativeFrame(duration: 1) { time in
+            times.append(time.seconds)
+            return time.seconds == 0.5 ? dim : black
+        }
+        #expect(dark === dim && times == [0.25, 0.5, 0])
+        times = []
+        let missing = await VideoThumbnails.representativeFrame(duration: 1) { time in
+            times.append(time.seconds)
+            return time == .zero ? light : nil
+        }
+        #expect(missing === light && times == [0.25, 0])
+        let cancelled = await Task {
+            await VideoThumbnails.representativeFrame(duration: 1) { _ in
+                withUnsafeCurrentTask { $0?.cancel() }
+                return black
+            }
+        }.value
+        #expect(cancelled == nil)
+    }
+
     @Test func videoFrameQueueCancelsWaitingWorkAndPassesPermits() async throws {
         let queue = VideoThumbnails()
         let gate = AsyncStream<Void>.makeStream()

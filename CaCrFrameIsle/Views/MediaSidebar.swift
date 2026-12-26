@@ -129,6 +129,46 @@ actor VideoThumbnails {
         return time > .zero ? [time, .zero] : [.zero]
     }
 
+    // 只检查回退生成的小图。接近全黑时多尝试一个较晚时刻，取不到更亮的帧仍保留原图。
+    static func representativeFrame(
+        duration: Double, read: (CMTime) async -> CGImage?
+    ) async -> CGImage? {
+        var pending = times(duration: duration)
+        var best: CGImage?
+        var brightest = -1
+        while !pending.isEmpty {
+            guard !Task.isCancelled else { return nil }
+            let time = pending.removeFirst()
+            guard let image = await read(time) else { continue }
+            guard !Task.isCancelled else { return nil }
+            guard let level = brightness(image), level < 8 else { return image }
+            if best == nil, duration.isFinite, duration > 0 {
+                let later = CMTime(seconds: min(8, duration / 2), preferredTimescale: 600)
+                if later > time && later < CMTime(seconds: duration, preferredTimescale: 600) {
+                    pending.insert(later, at: 0)
+                }
+            }
+            if level > brightest {
+                best = image
+                brightest = level
+            }
+        }
+        return Task.isCancelled ? nil : best
+    }
+
+    private static func brightness(_ image: CGImage) -> Int? {
+        let side = 16
+        guard
+            let context = CGContext(
+                data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
+            let data = context.data
+        else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        let samples = UnsafeRawBufferPointer(start: data, count: side * side)
+        return withExtendedLifetime(context) { samples.reduce(0) { $0 + Int($1) } / samples.count }
+    }
+
     static func frame(url: URL, size: CGSize, scale: CGFloat) async -> CGImage? {
         let width = size.width * scale
         let height = size.height * scale
@@ -138,13 +178,7 @@ actor VideoThumbnails {
         let reader = FrameReader(asset: asset, limit: limit)
         return await withTaskCancellationHandler {
             guard !Task.isCancelled, let duration = try? await asset.load(.duration) else { return nil }
-            for time in times(duration: duration.seconds) {
-                guard !Task.isCancelled else { return nil }
-                if let image = await reader.image(at: time) {
-                    return Task.isCancelled ? nil : image
-                }
-            }
-            return nil
+            return await representativeFrame(duration: duration.seconds) { await reader.image(at: $0) }
         } onCancel: {
             asset.cancelLoading()
             Task { await reader.cancel() }
