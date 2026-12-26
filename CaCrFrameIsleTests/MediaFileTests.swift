@@ -158,6 +158,9 @@ struct MediaFileTests {
         }
     }
 
+}
+
+extension MediaFileTests {
     @Test func viewportAndBackingScaleChooseBoundedTiers() {
         #expect(MediaFile.pixelLimit(for: 0, scale: 1) == 1024)
         #expect(MediaFile.pixelLimit(for: .nan, scale: 2) == 1024)
@@ -166,6 +169,20 @@ struct MediaFileTests {
         #expect(MediaFile.pixelLimit(for: 1024, scale: 2) == 2048)
         #expect(MediaFile.pixelLimit(for: 1100, scale: 2) == 3072)
         #expect(MediaFile.pixelLimit(for: 6000, scale: 2) == 4096)
+    }
+
+    @Test func onlyRapidChangesBetweenDistinctPhotosUseTheLowestTier() async {
+        let decoder = PhotoDecoder()
+        let start = ContinuousClock.now
+        let first = FileManager.default.temporaryDirectory.appending(path: "1.jpg")
+        let second = FileManager.default.temporaryDirectory.appending(path: "2.jpg")
+        let initial = await decoder.firstPassLimit(for: first, at: start)
+        let quick = await decoder.firstPassLimit(for: second, at: start + .milliseconds(50))
+        let repeated = await decoder.firstPassLimit(for: second, at: start + .milliseconds(60))
+        let settled = await decoder.firstPassLimit(for: first, at: start + .milliseconds(210))
+        let separate = await PhotoDecoder().firstPassLimit(for: second, at: start + .milliseconds(215))
+        #expect(initial == 4096 && quick == 1024 && repeated == 4096)
+        #expect(settled == 4096 && separate == 4096)
     }
 
     @Test func firstDecodeFitsBothAxesWithoutUpscaling() {
@@ -239,7 +256,12 @@ struct MediaFileTests {
         #expect(fitted.pixelLimit == (originalHeight > 1024 ? 1536 : 1024))
         #expect(first.height == min(1536, originalHeight))
         #expect(fitted.details.height == originalHeight)
-        let smaller = try await file.loadPreview(maxPixel: 1024)
+        let decoder = PhotoDecoder()
+        let start = ContinuousClock.now
+        _ = await decoder.firstPassLimit(for: url.appendingPathExtension("previous"), at: start)
+        let quick = await decoder.firstPassLimit(for: url, at: start + .milliseconds(40))
+        let smaller = try await file.loadPreview(
+            decoder: decoder, maxPixel: quick, viewportPixels: CGSize(width: 2880, height: 1280))
         let capped = try await file.loadPreview(maxPixel: Int.max)
         guard case .photo(let small) = smaller.preview, case .photo(let large) = capped.preview else {
             Issue.record("缺少分档图像")
@@ -250,7 +272,15 @@ struct MediaFileTests {
         #expect(small.height == min(1024, originalHeight))
         #expect(large.height == full.height)
         if originalHeight > 4096 {
+            #expect(small.bytesPerRow * small.height < first.bytesPerRow * first.height)
             #expect(small.bytesPerRow * small.height < full.bytesPerRow * full.height)
+            let upgraded = try await file.loadPreview(decoder: decoder, maxPixel: fitted.pixelLimit)
+            guard case .photo(let final) = upgraded.preview else {
+                Issue.record("快速切换后未能恢复预览")
+                return
+            }
+            #expect(final.height == first.height)
+            #expect(upgraded.details.height == smaller.details.height)
         }
     }
 

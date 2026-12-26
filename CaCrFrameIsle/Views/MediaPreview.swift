@@ -127,7 +127,7 @@ struct MediaPreview: View {
             max(originalSize.width, originalSize.height) > CGFloat(loadedLimit)
         else { return }
         do {
-            try await Task.sleep(for: .milliseconds(150))
+            try await Task.sleep(for: PhotoDecoder.settlingTime)
             let result = try await file.loadPreview(decoder: decoder, maxPixel: limit, cloud: item.cloud)
             try Task.checkCancellation()
             guard controls.pixelLimit == limit, self.file === file,
@@ -147,8 +147,9 @@ struct MediaPreview: View {
         guard image == nil, movie.player == nil, !Task.isCancelled else { return }
         let source = MediaFile(item.url)
         do {
+            let limit = item.kind == .photo ? await decoder.firstPassLimit(for: item.url) : MediaFile.previewLimit
             let result = try await source.loadPreview(
-                decoder: decoder, viewportPixels: viewportPixels, cloud: item.cloud)
+                decoder: decoder, maxPixel: limit, viewportPixels: viewportPixels, cloud: item.cloud)
             try Task.checkCancellation()
             details = result.details
             switch result.preview {

@@ -4,9 +4,20 @@ import UniformTypeIdentifiers
 
 /// 每个窗口只允许一张图片正在解码。等待中的请求可被下一次选择替换。
 actor PhotoDecoder {
+    static let settlingTime: Duration = .milliseconds(150)
+    private var lastPhoto: (url: URL, time: ContinuousClock.Instant)?
     private var current: UUID?
     private var waiting: (id: UUID, permit: CheckedContinuation<Void, Error>)?
     var hasWaiter: Bool { waiting != nil }
+
+    func firstPassLimit(for url: URL, at now: ContinuousClock.Instant = .now) -> Int {
+        guard !Task.isCancelled else { return MediaFile.previewLimit }
+        defer { lastPhoto = (url, now) }
+        guard let previous = lastPhoto, previous.url != url,
+            previous.time.duration(to: now) < Self.settlingTime
+        else { return MediaFile.previewLimit }
+        return MediaFile.minimumPreviewLimit
+    }
 
     func run<Value: Sendable>(_ decode: @Sendable () async throws -> Value) async throws -> Value {
         try Task.checkCancellation()
@@ -153,18 +164,19 @@ final class MediaFile: Sendable {
 
     enum CloudError: Error { case notDownloaded, unknown }
 
+    static let minimumPreviewLimit = 1024
     static let previewLimit = 4096
 
     static func pixelLimit(for length: CGFloat, scale: CGFloat) -> Int {
         let pixels = length * scale
-        guard pixels.isFinite, pixels > 0 else { return 1024 }
-        return [1024, 1536, 2048, 3072].first { CGFloat($0) >= pixels } ?? previewLimit
+        guard pixels.isFinite, pixels > 0 else { return minimumPreviewLimit }
+        return [minimumPreviewLimit, 1536, 2048, 3072].first { CGFloat($0) >= pixels } ?? previewLimit
     }
 
     static func fittedPixelLimit(for image: CGSize, in pixels: CGSize) -> Int {
         guard pixels.width.isFinite, pixels.height.isFinite, pixels.width > 0, pixels.height > 0,
             image.width > 0, image.height > 0
-        else { return 1024 }
+        else { return minimumPreviewLimit }
         let fit = min(1, pixels.width / image.width, pixels.height / image.height)
         return pixelLimit(for: max(image.width, image.height), scale: fit)
     }
