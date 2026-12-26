@@ -243,6 +243,15 @@ final class BrowserModel {
     var picker: Picker = .files
     var isPicking = false
     var request: OpenRequest?
+    @ObservationIgnored private var refreshQueued = false
+    var automaticRefresh = false {
+        didSet {
+            if !automaticRefresh {
+                refreshQueued = false
+                if request?.automatic == true { request = nil }
+            }
+        }
+    }
 
     enum Picker {
         case files, folder
@@ -252,6 +261,7 @@ final class BrowserModel {
         let id = UUID()
         let urls: [URL]
         var refreshing: MediaLibrary?
+        var automatic = false
     }
 
     var selected: MediaItem? {
@@ -266,35 +276,48 @@ final class BrowserModel {
 
     func open(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
+        refreshQueued = false
         request = OpenRequest(urls: urls)
     }
 
-    func refresh() {
-        guard request == nil, let library, let folder = library.folder else { return }
-        request = OpenRequest(urls: [folder], refreshing: library)
+    func refresh(automatic: Bool = false) {
+        guard let library, let folder = library.folder, !automatic || automaticRefresh else { return }
+        if let request {
+            if automatic && request.refreshing?.id == library.id { refreshQueued = true }
+            return
+        }
+        request = OpenRequest(urls: [folder], refreshing: library, automatic: automatic)
+    }
+
+    private func finish(_ pending: OpenRequest) {
+        guard request?.id == pending.id else { return }
+        isLoading = false
+        request = nil
+        if refreshQueued {
+            refreshQueued = false
+            if !Task.isCancelled { refresh(automatic: true) }
+        }
     }
 
     func load(_ pending: OpenRequest) async {
         guard request?.id == pending.id else { return }
-        defer {
-            if request?.id == pending.id {
-                isLoading = false
-                request = nil
-            }
-        }
+        defer { finish(pending) }
         guard !Task.isCancelled else { return }
-        isLoading = true
+        isLoading = !pending.automatic
         do {
             let result = try await MediaLibrary.read(pending.urls, refreshing: pending.refreshing)
             guard request?.id == pending.id, !Task.isCancelled else { return }
             guard !result.items.isEmpty else {
+                if pending.automatic { return }
                 openError = result.folder == nil ? "请选择可读取的图片或视频。" : "这个文件夹的当前层级没有可浏览的图片或视频。"
                 return
             }
             display(result)
-            openError = nil
+            if !pending.automatic { openError = nil }
         } catch {
-            if !Task.isCancelled && request?.id == pending.id { openError = error.localizedDescription }
+            if !Task.isCancelled && request?.id == pending.id && !pending.automatic {
+                openError = error.localizedDescription
+            }
         }
     }
 
@@ -303,6 +326,7 @@ final class BrowserModel {
             library = result
             refilter(keepNeighbors: true)
         } else {
+            automaticRefresh = false
             filterTask?.cancel()
             filterTask = nil
             library = nil

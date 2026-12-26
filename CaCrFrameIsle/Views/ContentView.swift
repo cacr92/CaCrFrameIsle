@@ -92,12 +92,17 @@ private struct MediaBrowser: View {
                         description: Text("修改文件名或类型筛选条件。"))
                 }
             }
+            .task(id: browser.automaticRefresh) { await browser.watchFolder() }
             .navigationTitle(browser.selected?.name ?? "CaCrFrameIsle")
             .toolbar {
                 ToolbarItemGroup(placement: .navigation) {
                     Menu("打开", systemImage: "folder") {
                         Button("打开文件…") { browser.choose(.files) }
                         Button("打开文件夹…") { browser.choose(.folder) }
+                        if browser.library?.folder != nil {
+                            Divider()
+                            Toggle("自动刷新当前文件夹", isOn: $browser.automaticRefresh)
+                        }
                     }
                     if browser.library?.folder != nil {
                         Button("刷新文件夹", systemImage: "arrow.clockwise") { browser.refresh() }
