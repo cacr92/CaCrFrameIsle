@@ -1,0 +1,45 @@
+import SwiftUI
+
+struct MediaInfoView: View {
+    let item: MediaItem
+    let details: MediaFile.Details?
+
+    var body: some View {
+        Form {
+            Section("文件信息") {
+                Text(item.name).font(.headline).textSelection(.enabled)
+                LabeledContent("格式", value: item.url.pathExtension.uppercased())
+                if let details {
+                    LabeledContent("大小", value: details.size)
+                    if let dimensions = details.dimensions { LabeledContent("尺寸", value: dimensions) }
+                    if let duration = details.time { LabeledContent("时长", value: duration) }
+                    if let modified = details.modified {
+                        LabeledContent("修改时间", value: modified.formatted(date: .numeric, time: .shortened))
+                    }
+                }
+                Button("在访达中显示", systemImage: "folder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                }
+                .accessibilityIdentifier("revealFile")
+            }
+            if let details, item.kind == .photo, details.hasCaptureInfo {
+                Section("拍摄信息") {
+                    if let captured = details.captured { LabeledContent("时间", value: captured) }
+                    if let camera = details.camera { LabeledContent("相机", value: camera) }
+                    if let lens = details.lens { LabeledContent("镜头", value: lens) }
+                    if let iso = details.iso { LabeledContent("ISO", value: String(iso)) }
+                    if let aperture = details.aperture { LabeledContent("光圈", value: "ƒ/\(aperture.formatted())") }
+                    if let focalLength = details.focalLength {
+                        LabeledContent("焦距", value: "\(focalLength.formatted()) mm")
+                    }
+                    if let exposure = details.exposure, exposure > 0 {
+                        let value =
+                            exposure < 1 ? "1/\((1 / exposure).rounded().formatted())" : exposure.formatted()
+                        LabeledContent("曝光", value: "\(value) s")
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}

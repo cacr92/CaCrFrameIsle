@@ -2,30 +2,43 @@ import SwiftUI
 
 @main
 struct CaCrFrameIsleApp: App {
-    @FocusedBinding(\.openMedia) private var openMedia
+    @FocusedValue(\.browser) private var browser
 
     var body: some Scene {
         WindowGroup("CaCrFrameIsle") {
-            ContentView()
+            ViewerWindow()
         }
-        .defaultSize(width: 960, height: 640)
+        .defaultSize(width: 1060, height: 700)
         .commands {
             CommandGroup(after: .newItem) {
-                Button("打开…") { openMedia = true }
+                Button("打开文件…") { browser?.choose(.files) }
                     .keyboardShortcut("o")
-                    .disabled(openMedia == nil)
+                    .disabled(browser == nil)
+                Button("打开文件夹…") { browser?.choose(.folder) }
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
+                    .disabled(browser == nil)
             }
+            SidebarCommands()
         }
     }
 }
 
-private struct OpenMediaKey: FocusedValueKey {
-    typealias Value = Binding<Bool>
+private struct ViewerWindow: View {
+    @State private var browser = BrowserModel()
+
+    var body: some View {
+        ContentView(browser: browser)
+            .onOpenURL { browser.open([$0]) }
+    }
+}
+
+private struct BrowserKey: FocusedValueKey {
+    typealias Value = BrowserModel
 }
 
 extension FocusedValues {
-    var openMedia: Binding<Bool>? {
-        get { self[OpenMediaKey.self] }
-        set { self[OpenMediaKey.self] = newValue }
+    var browser: BrowserModel? {
+        get { self[BrowserKey.self] }
+        set { self[BrowserKey.self] = newValue }
     }
 }

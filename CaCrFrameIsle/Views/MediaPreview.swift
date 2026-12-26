@@ -2,25 +2,26 @@ import AVKit
 import SwiftUI
 
 struct MediaPreview: View {
-    let url: URL
+    let item: MediaItem
+    @Binding var showInfo: Bool
     @State private var file: MediaFile?
     @State private var image: CGImage?
     @State private var player: AVPlayer?
-    @State private var details = ""
+    @State private var details: MediaFile.Details?
     @State private var failed = false
+    @State private var controls = PhotoControls()
 
     var body: some View {
         VStack(spacing: 0) {
             Group {
                 if let image {
-                    Image(decorative: image, scale: 1)
-                        .resizable()
-                        .scaledToFit()
-                        .accessibilityLabel(url.lastPathComponent)
+                    PhotoView(image: image, controls: controls)
+                        .accessibilityLabel(item.name)
                 } else if let player {
                     MoviePlayerView(player: player)
                 } else if failed {
-                    ContentUnavailableView("无法预览", systemImage: "exclamationmark.triangle",
+                    ContentUnavailableView(
+                        "无法预览", systemImage: "exclamationmark.triangle",
                         description: Text("请确认文件可读，且格式受系统支持。"))
                 } else {
                     ProgressView()
@@ -29,18 +30,47 @@ struct MediaPreview: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             HStack {
-                Text(url.lastPathComponent)
+                Text(item.name)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .accessibilityIdentifier("previewName")
                 Spacer()
-                Text(details)
-                    .fixedSize()
+                if let details {
+                    Text(
+                        [details.dimensions, details.time, details.size].compactMap { $0 }.joined(
+                            separator: "  ·  ")
+                    )
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .accessibilityIdentifier("mediaSummary")
+                }
             }
             .font(.callout)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
+        }
+        .toolbar {
+            if image != nil {
+                ToolbarItemGroup {
+                    Button("缩小", systemImage: "minus.magnifyingglass") { controls.scroll?.zoom(by: 0.8) }
+                        .keyboardShortcut("-")
+                        .accessibilityIdentifier("zoomOut")
+                    Button("放大", systemImage: "plus.magnifyingglass") { controls.scroll?.zoom(by: 1.25) }
+                        .keyboardShortcut("=")
+                        .accessibilityIdentifier("zoomIn")
+                    Button("适应窗口", systemImage: "arrow.down.right.and.arrow.up.left") { controls.scroll?.fit() }
+                        .keyboardShortcut("0")
+                        .accessibilityIdentifier("fit")
+                    Button("向右旋转", systemImage: "rotate.right") { controls.scroll?.rotate() }
+                        .keyboardShortcut("r")
+                        .accessibilityIdentifier("rotate")
+                }
+            }
+        }
+        .inspector(isPresented: $showInfo) {
+            MediaInfoView(item: item, details: details)
+                .inspectorColumnWidth(min: 215, ideal: 250, max: 340)
         }
         .task { await load() }
         .onDisappear {
@@ -51,20 +81,15 @@ struct MediaPreview: View {
     }
 
     private func load() async {
-        let source = MediaFile(url)
+        let source = MediaFile(item.url)
         do {
-            let (preview, bytes) = try await source.loadPreview()
+            let result = try await source.loadPreview()
             try Task.checkCancellation()
             file = source
-            let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-            switch preview {
-            case let .photo(photo, width, height):
-                image = photo
-                details = "\(width) × \(height) px  ·  \(size)"
-            case let .movie(asset, duration):
-                player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
-                let time = duration.isFinite ? Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)) : nil
-                details = [time, size].compactMap { $0 }.joined(separator: "  ·  ")
+            details = result.details
+            switch result.preview {
+            case .photo(let photo): image = photo
+            case .movie(let asset): player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
             }
         } catch {
             if !Task.isCancelled { failed = true }

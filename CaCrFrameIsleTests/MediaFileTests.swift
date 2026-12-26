@@ -9,26 +9,50 @@ struct MediaFileTests {
     @Test func rotatedPhotoReportsDisplayedDimensions() async throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).jpg")
         defer { try? FileManager.default.removeItem(at: url) }
-        let context = try #require(CGContext(data: nil, width: 48, height: 32,
-            bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let context = try #require(
+            CGContext(
+                data: nil, width: 48, height: 32,
+                bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         let image = try #require(context.makeImage())
-        let output = try #require(CGImageDestinationCreateWithURL(url as CFURL,
-            UTType.jpeg.identifier as CFString, 1, nil))
-        CGImageDestinationAddImage(output, image, [kCGImagePropertyOrientation: 6] as CFDictionary)
+        let output = try #require(
+            CGImageDestinationCreateWithURL(
+                url as CFURL,
+                UTType.jpeg.identifier as CFString, 1, nil))
+        let properties: [CFString: Any] = [
+            kCGImagePropertyOrientation: 6,
+            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Test camera"],
+            kCGImagePropertyExifDictionary: [
+                kCGImagePropertyExifDateTimeOriginal: "2025:01:02 03:04:05",
+                kCGImagePropertyExifISOSpeedRatings: [200],
+                kCGImagePropertyExifFNumber: 2.8,
+                kCGImagePropertyExifExposureTime: 0.01,
+                kCGImagePropertyExifFocalLength: 50.0,
+            ] as [CFString: Any],
+        ]
+        CGImageDestinationAddImage(output, image, properties as CFDictionary)
         try #require(CGImageDestinationFinalize(output))
 
         let result = try await MediaFile(url).loadPreview()
-        guard case let .photo(preview, width, height) = result.preview else {
+        guard case let .photo(preview) = result.preview else {
             Issue.record("Expected a photo")
             return
         }
+        let width = result.details.width
+        let height = result.details.height
         #expect(width == 32)
         #expect(height == 48)
         #expect(preview.width == width)
         #expect(preview.height == height)
+        #expect(result.details.hasCaptureInfo)
+        #expect(result.details.camera == "Test camera")
+        #expect(result.details.captured == "2025:01:02 03:04:05")
+        #expect(result.details.iso == 200)
+        #expect(result.details.aperture == 2.8)
+        #expect(result.details.exposure == 0.01)
+        #expect(result.details.focalLength == 50)
         let data = try Data(contentsOf: url)
-        #expect(result.bytes == Int64(data.count))
+        #expect(result.details.bytes == Int64(data.count))
     }
 
     @Test(arguments: ["png", "mp4"])

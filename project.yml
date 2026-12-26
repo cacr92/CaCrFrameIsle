@@ -8,6 +8,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    SWIFT_STRICT_CONCURRENCY: complete
     GENERATE_INFOPLIST_FILE: YES
     CODE_SIGN_IDENTITY: "-"
     CODE_SIGN_STYLE: Manual
@@ -32,7 +34,10 @@ targets:
   CaCrFrameIsleTests:
     type: bundle.unit-test
     platform: macOS
-    sources: [CaCrFrameIsleTests]
+    sources:
+      - path: CaCrFrameIsleTests
+      - path: Fixtures
+        type: folder
     dependencies:
       - target: CaCrFrameIsle
     settings:
@@ -44,4 +49,6 @@ schemes:
       targets:
         CaCrFrameIsle: all
     test:
+      gatherCoverageData: true
+      coverageTargets: [CaCrFrameIsle]
       targets: [CaCrFrameIsleTests]
