@@ -34,14 +34,31 @@ enum CloudState: Hashable, Sendable {
 
     static let keys: Set<URLResourceKey> = [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
 
-    // 列表生成后文件可能被移出本机。对已知云端项目在读取内容前重新查询。
-    func canRead(_ url: URL) async -> Bool {
-        if self == .local { return true }
-        guard self != .notDownloaded, !Task.isCancelled else { return false }
+    var readable: Bool { self != .notDownloaded && self != .unknown }
+
+    // 已知是云端项目时，缺失标记不能作为已转为本地文件的证据。
+    static func rechecked(ubiquitous: Bool?, status: URLUbiquitousItemDownloadingStatus?) -> Self {
+        if ubiquitous == false { return .local }
+        return Self(ubiquitous: true, status: status)
+    }
+
+    func availability(
+        _ url: URL, recheck: @Sendable (URL) -> Self = CloudState.readStatus
+    ) async -> Self {
+        guard self == .current || self == .stale else { return self }
+        return Task.isCancelled ? .unknown : recheck(url)
+    }
+
+    static func readStatus(_ url: URL) -> Self {
         var fresh = url
-        fresh.removeCachedResourceValue(forKey: .ubiquitousItemDownloadingStatusKey)
+        for key in Self.keys { fresh.removeCachedResourceValue(forKey: key) }
         let values = try? fresh.resourceValues(forKeys: Self.keys)
-        return values?.ubiquitousItemDownloadingStatus != .notDownloaded
+        return Self.rechecked(
+            ubiquitous: values?.isUbiquitousItem, status: values?.ubiquitousItemDownloadingStatus)
+    }
+
+    func canRead(_ url: URL) async -> Bool {
+        await availability(url).readable
     }
 }
 
@@ -64,6 +81,8 @@ struct MediaItem: Identifiable, Sendable {
         let unknown: UUID?
     }
 
+    // 即使文件标识未变，刷新也允许重试上一次未确认的云端请求。
+    let cloudRevision: UUID?
     let previewID: PreviewID
     var cloud: CloudState { previewID.cloud }
 
@@ -74,6 +93,7 @@ struct MediaItem: Identifiable, Sendable {
         self.url = url
         self.kind = kind
         self.folderAccess = folderAccess
+        cloudRevision = cloud == .current || cloud == .stale ? UUID() : nil
         name = url.lastPathComponent
         previewID = PreviewID(
             url: url, modified: values?.contentModificationDate, created: values?.creationDate,

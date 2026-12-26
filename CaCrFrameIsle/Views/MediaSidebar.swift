@@ -40,7 +40,7 @@ struct MediaSidebar: View {
                     )
                 ) { item in
                     HStack(spacing: 10) {
-                        Thumbnail(item: item, videos: videos).id(item.previewID)
+                        Thumbnail(item: item, videos: videos).id(item.previewID).id(item.cloudRevision)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.name).lineLimit(1).truncationMode(.middle)
                             Text(subtitle(for: item))
@@ -81,7 +81,8 @@ struct MediaSidebar: View {
         switch item.cloud {
         case .notDownloaded: "\(item.kind.rawValue) · iCloud 未下载"
         case .stale: "\(item.kind.rawValue) · 本地旧版"
-        case .local, .current, .unknown: item.kind.rawValue
+        case .unknown: "\(item.kind.rawValue) · iCloud 状态未知"
+        case .local, .current: item.kind.rawValue
         }
     }
 }
@@ -240,7 +241,7 @@ private struct Thumbnail: View {
         ZStack {
             if let preview {
                 Image(decorative: preview, scale: scale).resizable().scaledToFill()
-            } else if item.cloud == .notDownloaded {
+            } else if !item.cloud.readable {
                 Image(systemName: "icloud").foregroundStyle(.secondary)
             } else {
                 Image(systemName: item.kind == .movie ? "film" : "photo")
@@ -252,7 +253,7 @@ private struct Thumbnail: View {
         .clipShape(RoundedRectangle(cornerRadius: 5))
         .accessibilityHidden(true)
         .task(id: request) {
-            guard item.cloud != .notDownloaded else { return }
+            guard item.cloud.readable else { return }
             let result = await request.load(
                 access: item.folderAccess ?? MediaFile(item.url), cloud: item.cloud, videos: videos)
             if !Task.isCancelled { preview = result }

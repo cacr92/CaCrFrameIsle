@@ -99,9 +99,30 @@ struct MediaFileTests {
         #expect(remote.id == current.id)
         #expect(remote.previewID != current.previewID)
         #expect(await remote.cloud.canRead(url) == false)
-        #expect(await current.cloud.canRead(url))
+        #expect(await CloudState.local.canRead(url))
+        #expect(await current.cloud.availability(url, recheck: { _ in .current }) == .current)
+        #expect(await current.cloud.availability(url, recheck: { _ in .unknown }) == .unknown)
+        let refresh = MediaItem(url: url, kind: .photo, folderAccess: nil, values: values, cloud: .current)
+        #expect(current.previewID == refresh.previewID)
+        #expect(current.cloudRevision != refresh.cloudRevision)
         await #expect(throws: MediaFile.CloudError.notDownloaded) {
             _ = try await MediaFile(url).loadPreview(cloud: .notDownloaded)
+        }
+    }
+
+    @Test func cloudRecheckRequiresPositiveEvidence() async throws {
+        #expect(CloudState.rechecked(ubiquitous: nil, status: nil) == .unknown)
+        #expect(CloudState.rechecked(ubiquitous: true, status: nil) == .unknown)
+        #expect(CloudState.rechecked(ubiquitous: false, status: nil) == .local)
+        #expect(CloudState.rechecked(ubiquitous: true, status: .current).readable)
+        #expect(CloudState.rechecked(ubiquitous: true, status: .downloaded).readable)
+        #expect(!CloudState.rechecked(ubiquitous: true, status: .notDownloaded).readable)
+        let missing = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).png")
+        for state in [CloudState.current, .stale, .unknown] {
+            #expect(await state.canRead(missing) == false)
+            await #expect(throws: MediaFile.CloudError.unknown) {
+                _ = try await MediaFile(missing).loadPreview(cloud: state)
+            }
         }
     }
 

@@ -10,7 +10,7 @@ struct MediaPreview: View {
     @State private var movie = MoviePlayback()
     @State private var details: MediaFile.Details?
     @State private var failed = false
-    @State private var unavailable = false
+    @State private var unavailable: MediaFile.CloudError?
     @State private var controls = PhotoControls()
     @State private var loadedLimit = 0
     @Environment(\.displayScale) private var displayScale
@@ -23,7 +23,11 @@ struct MediaPreview: View {
     var body: some View {
         VStack(spacing: 0) {
             Group {
-                if item.cloud == .notDownloaded || unavailable {
+                if item.cloud == .unknown || unavailable == .unknown {
+                    ContentUnavailableView(
+                        "无法确认 iCloud 下载状态", systemImage: "icloud.slash",
+                        description: Text(item.folderAccess == nil ? "请稍后重新打开文件。" : "请稍后刷新文件夹。"))
+                } else if item.cloud == .notDownloaded || unavailable == .notDownloaded {
                     ContentUnavailableView(
                         "iCloud 文件尚未下载", systemImage: "icloud",
                         description: Text(
@@ -56,7 +60,7 @@ struct MediaPreview: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if item.cloud == .stale && !unavailable {
+            if item.cloud == .stale && unavailable == nil {
                 Label("本机副本可能不是 iCloud 最新版本", systemImage: "icloud")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -106,8 +110,9 @@ struct MediaPreview: View {
             MediaInfoView(item: item, details: details)
                 .inspectorColumnWidth(min: 215, ideal: 250, max: 340)
         }
-        .task {
-            if item.kind == .movie && item.cloud != .notDownloaded {
+        .task(id: item.cloudRevision) {
+            unavailable = nil
+            if item.kind == .movie && item.cloud.readable {
                 await load(limit: MediaFile.previewLimit)
             }
         }
@@ -152,8 +157,8 @@ struct MediaPreview: View {
                 image = photo
             case .movie(let asset): movie.prepare(asset, source: source, folder: item.folderAccess)
             }
-        } catch MediaFile.CloudError.notDownloaded {
-            if !Task.isCancelled { unavailable = true }
+        } catch let error as MediaFile.CloudError {
+            if !Task.isCancelled { unavailable = error }
         } catch is CancellationError {
             return
         } catch {

@@ -326,7 +326,15 @@ extension ViewerTests {
             #expect(descendant(PhotoScrollView.self, in: host) == nil)
             #expect(descendant(AVPlayerView.self, in: host) == nil)
             #expect(host.window == nil)
-            let local = try await source.loadPreview(cloud: .stale)
+            let unknown = await request.load(access: source, cloud: .unknown) { _ in
+                Issue.record("未确认本机副本时不应读取文件")
+                return nil
+            }
+            #expect(unknown == nil)
+            await #expect(throws: MediaFile.CloudError.unknown) {
+                _ = try await source.loadPreview(cloud: .unknown)
+            }
+            let local = try await source.loadPreview(cloud: .stale, recheck: { _ in .stale })
             #expect(local.details.bytes > 0)
         }
     }

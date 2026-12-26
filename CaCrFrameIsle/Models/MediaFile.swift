@@ -138,7 +138,7 @@ final class MediaFile: Sendable {
 
     typealias Loaded = (preview: Preview, details: Details)
 
-    enum CloudError: Error { case notDownloaded }
+    enum CloudError: Error { case notDownloaded, unknown }
 
     static let previewLimit = 4096
 
@@ -149,10 +149,14 @@ final class MediaFile: Sendable {
     }
 
     func loadPreview(
-        decoder: PhotoDecoder = PhotoDecoder(), maxPixel: Int = MediaFile.previewLimit, cloud: CloudState = .local
+        decoder: PhotoDecoder = PhotoDecoder(), maxPixel: Int = MediaFile.previewLimit, cloud: CloudState = .local,
+        recheck: @Sendable (URL) -> CloudState = CloudState.readStatus
     ) async throws -> Loaded {
         try Task.checkCancellation()
-        guard await cloud.canRead(url) else { throw CloudError.notDownloaded }
+        let state = await cloud.availability(url, recheck: recheck)
+        guard state.readable else {
+            throw state == .notDownloaded ? CloudError.notDownloaded : CloudError.unknown
+        }
         try Task.checkCancellation()
         let values = try url.resourceValues(forKeys: [.contentTypeKey, .fileSizeKey, .contentModificationDateKey])
         var details = Details(bytes: Int64(values.fileSize ?? 0), modified: values.contentModificationDate)
