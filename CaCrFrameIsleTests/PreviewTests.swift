@@ -251,3 +251,91 @@ struct PreviewTests {
         #expect(before == after)
     }
 }
+
+extension PreviewTests {
+    @MainActor @Test func repeatedThumbnailsRespectVersionsAndBudget() async throws {
+        let url = try fixture("01-photo.png")
+        let item = MediaItem(url: url, kind: .photo, folderAccess: nil)
+        let request = ThumbnailRequest(url: url, scale: 1)
+        let photo = try await MediaFile(url).loadPreview()
+        guard case .photo(let image) = photo.preview else {
+            Issue.record("缺少缩略图样本")
+            return
+        }
+        let cost = image.bytesPerRow * image.height
+        let cache = ThumbnailCache(byteLimit: cost)
+        var starts = 0
+        func load(_ item: MediaItem, _ request: ThumbnailRequest) async -> CGImage? {
+            await cache.image(for: item, request: request) {
+                starts += 1
+                return image
+            }
+        }
+        for _ in 0..<12 {
+            let hit = await load(item, request)
+            #expect(hit === image)
+        }
+        #expect(starts == 1)
+        _ = await load(item, ThumbnailRequest(url: url, scale: 2))
+        _ = await load(item, request)
+        _ = await load(item, ThumbnailRequest(url: url, scale: 1, kind: .movie))
+        _ = await load(item, ThumbnailRequest(url: url, scale: 1, size: CGSize(width: 40, height: 40)))
+        let replacement = MediaItem(url: url, kind: .photo, folderAccess: nil)
+        _ = await load(item, request)
+        _ = await load(replacement, request)
+        #expect(starts == 7)
+        let cloud = MediaItem(url: url, kind: .photo, folderAccess: nil, cloud: .unknown)
+        let blocked = await load(cloud, request)
+        #expect(blocked == nil && starts == 7)
+        let separate = ThumbnailCache(byteLimit: cost - 1)
+        for _ in 0..<2 {
+            _ = await separate.image(for: item, request: request) {
+                starts += 1
+                return image
+            }
+        }
+        #expect(starts == 9)
+    }
+
+    @MainActor @Test func sharedThumbnailOnlyCancelsAfterLastClientLeaves() async throws {
+        let url = try fixture("01-photo.png")
+        let item = MediaItem(url: url, kind: .photo, folderAccess: nil)
+        let request = ThumbnailRequest(url: url, scale: 2)
+        let cache = ThumbnailCache()
+        var starts = 0
+        var stopped = false
+        weak var held: MediaFile?
+        let gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish() }
+        func subscribe() -> Task<CGImage?, Never> {
+            Task {
+                await cache.image(for: item, request: request) {
+                    let grant = MediaFile(url)
+                    held = grant
+                    starts += 1
+                    defer { withExtendedLifetime(grant) {} }
+                    for await _ in gate.stream { break }
+                    stopped = Task.isCancelled
+                    return nil
+                }
+            }
+        }
+        let first = subscribe()
+        let second = subscribe()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while (cache.subscriberCount != 2 || starts == 0) && ContinuousClock.now < deadline { await Task.yield() }
+        try #require(cache.subscriberCount == 2 && starts == 1)
+        first.cancel()
+        _ = await first.value
+        #expect(!stopped && held != nil && cache.subscriberCount == 1)
+        second.cancel()
+        _ = await second.value
+        while (!stopped || held != nil) && ContinuousClock.now < deadline { await Task.yield() }
+        #expect(stopped && held == nil && cache.subscriberCount == 0)
+        _ = await cache.image(for: item, request: request) {
+            starts += 1
+            return nil
+        }
+        #expect(starts == 2)
+    }
+}

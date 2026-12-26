@@ -5,6 +5,7 @@ import SwiftUI
 struct MediaSidebar: View {
     @Bindable var browser: BrowserModel
     @State private var videos = VideoThumbnails()
+    @State private var thumbnails = ThumbnailCache()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -40,7 +41,8 @@ struct MediaSidebar: View {
                     )
                 ) { item in
                     HStack(spacing: 10) {
-                        Thumbnail(item: item, videos: videos).id(item.previewID).id(item.cloudRevision)
+                        Thumbnail(item: item, videos: videos, cache: thumbnails)
+                            .id(item.previewID).id(item.cloudRevision)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.name).lineLimit(1).truncationMode(.middle)
                             Text(subtitle(for: item))
@@ -279,6 +281,7 @@ struct ThumbnailImage: View {
 private struct Thumbnail: View {
     let item: MediaItem
     let videos: VideoThumbnails
+    let cache: ThumbnailCache
     @Environment(\.displayScale) private var scale
     @State private var preview: CGImage?
 
@@ -300,8 +303,10 @@ private struct Thumbnail: View {
         .accessibilityHidden(true)
         .task(id: request) {
             guard item.cloud.readable else { return }
-            let result = await request.load(
-                access: item.folderAccess ?? MediaFile(item.url), cloud: item.cloud, videos: videos)
+            let result = await cache.image(for: item, request: request) { [item, videos] in
+                await request.load(
+                    access: item.folderAccess ?? MediaFile(item.url), cloud: item.cloud, videos: videos)
+            }
             if !Task.isCancelled { preview = result }
         }
     }
