@@ -1,0 +1,10 @@
+.DS_Store
+.AppleDouble
+._*
+xcuserdata/
+*.xcuserstate
+*.xcresult/
+.build/
+DerivedData/
+build/
+.codegraph/

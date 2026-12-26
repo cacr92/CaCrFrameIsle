@@ -1,0 +1,462 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		09647176E7613BBAC4656B69 /* MediaFileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C9ED0FF4079886B407E56AE /* MediaFileTests.swift */; };
+		2C432BEB7F71DCB1C7341053 /* MoviePlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DC1AE715283093FA68A4E50 /* MoviePlayerView.swift */; };
+		39909F5EFE3C5967283ECEBA /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E389DDE2AC86CE4A5E244C67 /* ContentView.swift */; };
+		44A4C211F82FCECA17FE992B /* CaCrFrameIsleApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52D4D47323EC9C44CA6C70C5 /* CaCrFrameIsleApp.swift */; };
+		7277AAA4129633C37C5D9DE0 /* MediaPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDE40C84CB5F3BAA29789BCF /* MediaPreview.swift */; };
+		A198D130A2C5B15D7EF89D2F /* MediaFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 086EE0397EAF54AA34BA1984 /* MediaFile.swift */; };
+		F8673ECD661B5F775B6223E0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CC2E96B9951EECD378AC6CE9 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		702B7CBBED11899105832801 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1D5C12BB748DC5CD859D37F7 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 71AC14CA0EBEAD5E0BC4B043;
+			remoteInfo = CaCrFrameIsle;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		086EE0397EAF54AA34BA1984 /* MediaFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaFile.swift; sourceTree = "<group>"; };
+		0C9ED0FF4079886B407E56AE /* MediaFileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaFileTests.swift; sourceTree = "<group>"; };
+		2983BF889671AEEA58A8D07C /* CaCrFrameIsleTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CaCrFrameIsleTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		2DC1AE715283093FA68A4E50 /* MoviePlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoviePlayerView.swift; sourceTree = "<group>"; };
+		38C5F85C18DD29EF92D669B9 /* CaCrFrameIsle.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CaCrFrameIsle.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		52D4D47323EC9C44CA6C70C5 /* CaCrFrameIsleApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaCrFrameIsleApp.swift; sourceTree = "<group>"; };
+		BDE40C84CB5F3BAA29789BCF /* MediaPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPreview.swift; sourceTree = "<group>"; };
+		CC2E96B9951EECD378AC6CE9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E389DDE2AC86CE4A5E244C67 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		4863BA2638C10C9518BDE772 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				52D4D47323EC9C44CA6C70C5 /* CaCrFrameIsleApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		7423922042299E34B665D3ED /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				086EE0397EAF54AA34BA1984 /* MediaFile.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		8BA9CBF6F09749EE8DF02CBF /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				CC2E96B9951EECD378AC6CE9 /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		8F0505C58880C993741EA701 /* CaCrFrameIsle */ = {
+			isa = PBXGroup;
+			children = (
+				4863BA2638C10C9518BDE772 /* App */,
+				7423922042299E34B665D3ED /* Models */,
+				8BA9CBF6F09749EE8DF02CBF /* Resources */,
+				D839008AF8F8D1BE74F3735F /* Views */,
+			);
+			path = CaCrFrameIsle;
+			sourceTree = "<group>";
+		};
+		9192DC70A86F275308F91060 /* CaCrFrameIsleTests */ = {
+			isa = PBXGroup;
+			children = (
+				0C9ED0FF4079886B407E56AE /* MediaFileTests.swift */,
+			);
+			path = CaCrFrameIsleTests;
+			sourceTree = "<group>";
+		};
+		B924766DBC326E9385AEA7E1 = {
+			isa = PBXGroup;
+			children = (
+				8F0505C58880C993741EA701 /* CaCrFrameIsle */,
+				9192DC70A86F275308F91060 /* CaCrFrameIsleTests */,
+				D61EE905937B5ACF3CE9E095 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		D61EE905937B5ACF3CE9E095 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				38C5F85C18DD29EF92D669B9 /* CaCrFrameIsle.app */,
+				2983BF889671AEEA58A8D07C /* CaCrFrameIsleTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		D839008AF8F8D1BE74F3735F /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				E389DDE2AC86CE4A5E244C67 /* ContentView.swift */,
+				BDE40C84CB5F3BAA29789BCF /* MediaPreview.swift */,
+				2DC1AE715283093FA68A4E50 /* MoviePlayerView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		71AC14CA0EBEAD5E0BC4B043 /* CaCrFrameIsle */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DBC6AA8DBB4AD9F94CB20E97 /* Build configuration list for PBXNativeTarget "CaCrFrameIsle" */;
+			buildPhases = (
+				76CA235014CDEB922648DA55 /* Sources */,
+				C3259107FDFCAC18227E9937 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CaCrFrameIsle;
+			packageProductDependencies = (
+			);
+			productName = CaCrFrameIsle;
+			productReference = 38C5F85C18DD29EF92D669B9 /* CaCrFrameIsle.app */;
+			productType = "com.apple.product-type.application";
+		};
+		E1913121B0F2601FD071A36A /* CaCrFrameIsleTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8B4BDE0E29C2F3133AA2EE24 /* Build configuration list for PBXNativeTarget "CaCrFrameIsleTests" */;
+			buildPhases = (
+				B24B59BA609A71DC7E701246 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				30C3E56F9EB612F1BD174F50 /* PBXTargetDependency */,
+			);
+			name = CaCrFrameIsleTests;
+			packageProductDependencies = (
+			);
+			productName = CaCrFrameIsleTests;
+			productReference = 2983BF889671AEEA58A8D07C /* CaCrFrameIsleTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		1D5C12BB748DC5CD859D37F7 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					71AC14CA0EBEAD5E0BC4B043 = {
+						ProvisioningStyle = Manual;
+					};
+					E1913121B0F2601FD071A36A = {
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = 8E8DCE2B86F2F0B7AC2AE202 /* Build configuration list for PBXProject "CaCrFrameIsle" */;
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = B924766DBC326E9385AEA7E1;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = D61EE905937B5ACF3CE9E095 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				71AC14CA0EBEAD5E0BC4B043 /* CaCrFrameIsle */,
+				E1913121B0F2601FD071A36A /* CaCrFrameIsleTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C3259107FDFCAC18227E9937 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F8673ECD661B5F775B6223E0 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		76CA235014CDEB922648DA55 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				44A4C211F82FCECA17FE992B /* CaCrFrameIsleApp.swift in Sources */,
+				39909F5EFE3C5967283ECEBA /* ContentView.swift in Sources */,
+				A198D130A2C5B15D7EF89D2F /* MediaFile.swift in Sources */,
+				7277AAA4129633C37C5D9DE0 /* MediaPreview.swift in Sources */,
+				2C432BEB7F71DCB1C7341053 /* MoviePlayerView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B24B59BA609A71DC7E701246 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				09647176E7613BBAC4656B69 /* MediaFileTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		30C3E56F9EB612F1BD174F50 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 71AC14CA0EBEAD5E0BC4B043 /* CaCrFrameIsle */;
+			targetProxy = 702B7CBBED11899105832801 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		09F536A26949F36B0B7AF6AD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		62D4275CE0117B33EC41476E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		7ADA1763C3CA7902B217B80D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.cacr.frameisle.tests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/CaCrFrameIsle.app/Contents/MacOS/CaCrFrameIsle";
+			};
+			name = Debug;
+		};
+		99D5928F7E5D9F3030D6F038 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				INFOPLIST_FILE = CaCrFrameIsle/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.cacr.frameisle;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		9F29E5DEA2CA2C05A9F1CC21 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				INFOPLIST_FILE = CaCrFrameIsle/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.cacr.frameisle;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		EDED5434538DA2F920086FD1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.cacr.frameisle.tests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/CaCrFrameIsle.app/Contents/MacOS/CaCrFrameIsle";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		8B4BDE0E29C2F3133AA2EE24 /* Build configuration list for PBXNativeTarget "CaCrFrameIsleTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7ADA1763C3CA7902B217B80D /* Debug */,
+				EDED5434538DA2F920086FD1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		8E8DCE2B86F2F0B7AC2AE202 /* Build configuration list for PBXProject "CaCrFrameIsle" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				09F536A26949F36B0B7AF6AD /* Debug */,
+				62D4275CE0117B33EC41476E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		DBC6AA8DBB4AD9F94CB20E97 /* Build configuration list for PBXNativeTarget "CaCrFrameIsle" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9F29E5DEA2CA2C05A9F1CC21 /* Debug */,
+				99D5928F7E5D9F3030D6F038 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 1D5C12BB748DC5CD859D37F7 /* Project object */;
+}
