@@ -11,19 +11,39 @@ struct MediaPreview: View {
     @State private var details: MediaFile.Details?
     @State private var failed = false
     @State private var controls = PhotoControls()
+    @State private var loadedLimit = 0
+    @Environment(\.displayScale) private var displayScale
+
+    private var originalSize: CGSize? {
+        guard let width = details?.width, let height = details?.height else { return nil }
+        return CGSize(width: width, height: height)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             Group {
                 if let image {
-                    PhotoView(image: image, controls: controls)
+                    let limit = controls.pixelLimit
+                    PhotoView(image: image, controls: controls, originalSize: originalSize)
                         .accessibilityLabel(item.name)
+                        .task(id: limit) { await upgrade(to: limit) }
                 } else if let player = movie.player {
                     MoviePlayerView(player: player)
                 } else if failed || movie.failed {
                     ContentUnavailableView(
                         "无法预览", systemImage: "exclamationmark.triangle",
                         description: Text("请确认文件可读，且格式受系统支持。"))
+                } else if item.kind == .photo {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background {
+                            GeometryReader { proxy in
+                                let length = max(proxy.size.width, proxy.size.height)
+                                Color.clear.task {
+                                    await load(limit: MediaFile.pixelLimit(for: length, scale: displayScale))
+                                }
+                            }
+                        }
                 } else {
                     ProgressView()
                 }
@@ -73,21 +93,46 @@ struct MediaPreview: View {
             MediaInfoView(item: item, details: details)
                 .inspectorColumnWidth(min: 215, ideal: 250, max: 340)
         }
-        .task { await load() }
+        .task {
+            if item.kind == .movie { await load(limit: MediaFile.previewLimit) }
+        }
         .onDisappear {
             movie.stop()
             file = nil
         }
     }
 
-    private func load() async {
+    private func upgrade(to limit: Int) async {
+        guard let file, let originalSize, limit > loadedLimit,
+            max(originalSize.width, originalSize.height) > CGFloat(loadedLimit)
+        else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(150))
+            let result = try await file.loadPreview(decoder: decoder, maxPixel: limit)
+            try Task.checkCancellation()
+            guard controls.pixelLimit == limit, self.file === file,
+                result.details.width == details?.width, result.details.height == details?.height,
+                result.details.bytes == details?.bytes, result.details.modified == details?.modified,
+                case .photo(let next) = result.preview, let image
+            else { return }
+            loadedLimit = limit
+            if max(next.width, next.height) > max(image.width, image.height) { self.image = next }
+        } catch {
+            // 升级失败或已取消时保留可用的预览。
+            return
+        }
+    }
+
+    private func load(limit: Int) async {
+        guard image == nil, movie.player == nil, !Task.isCancelled else { return }
         let source = MediaFile(item.url)
         do {
-            let result = try await source.loadPreview(decoder: decoder)
+            let result = try await source.loadPreview(decoder: decoder, maxPixel: limit)
             try Task.checkCancellation()
             details = result.details
             switch result.preview {
             case .photo(let photo):
+                loadedLimit = limit
                 file = source
                 image = photo
             case .movie(let asset): movie.prepare(asset, source: source, folder: item.folderAccess)

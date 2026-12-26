@@ -201,6 +201,49 @@ struct ViewerTests {
         #expect(movie.player === player)
     }
 
+    @Test func previewUpgradeKeepsRotationScaleAndScrollPosition() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).jpg")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bitmap = try #require(
+            CGContext(
+                data: nil, width: 4096, height: 2048, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let input = try #require(bitmap.makeImage())
+        let output = try #require(CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(output, input, nil)
+        try #require(CGImageDestinationFinalize(output))
+        let item = MediaItem(url: url, kind: .photo, folderAccess: nil)
+        let host = NSHostingView(
+            rootView: MediaPreview(item: item, decoder: PhotoDecoder(), showInfo: .constant(false)))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 380),
+            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.contentView = host
+        defer {
+            window.contentView = nil
+            #expect(host.window == nil)
+            #expect(!window.isVisible && !window.isKeyWindow && !window.isMainWindow)
+        }
+        let view = try await rendered(PhotoScrollView.self, in: host)
+        let initial = try #require(view.source)
+        #expect(initial.width < 4096)
+        view.rotate()
+        view.zoom(by: 15)
+        let scale = view.magnification
+        let offset = view.contentView.bounds.origin
+        let deadline = ContinuousClock.now + .seconds(6)
+        while view.source?.width != 4096 && ContinuousClock.now < deadline {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(view.source?.width == 4096)
+        #expect(view.documentView?.frame.size == CGSize(width: 2048, height: 4096))
+        #expect(view.magnification == scale)
+        #expect(view.contentView.bounds.origin == offset)
+        view.upgrade(initial)
+        #expect(view.source?.width == 4096)
+    }
+
     private func rendered<T: NSView>(_ type: T.Type, in host: NSView) async throws -> T {
         let deadline = ContinuousClock.now + .seconds(5)
         repeat {

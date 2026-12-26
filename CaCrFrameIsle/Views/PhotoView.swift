@@ -1,23 +1,26 @@
 import SwiftUI
 
-@MainActor
+@MainActor @Observable
 final class PhotoControls {
-    weak var scroll: PhotoScrollView?
+    @ObservationIgnored weak var scroll: PhotoScrollView?
+    var pixelLimit = 0
 }
 
 struct PhotoView: NSViewRepresentable {
     let image: CGImage
     let controls: PhotoControls
+    let originalSize: CGSize?
 
     func makeNSView(context: Context) -> PhotoScrollView {
         let scroll = PhotoScrollView()
         controls.scroll = scroll
-        scroll.show(image)
+        scroll.controls = controls
+        scroll.show(image, originalSize: originalSize)
         return scroll
     }
 
     func updateNSView(_ scroll: PhotoScrollView, context: Context) {
-        if scroll.source !== image { scroll.show(image) }
+        if scroll.source !== image { scroll.upgrade(image) }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: PhotoScrollView, context: Context) -> CGSize? {
@@ -45,7 +48,16 @@ final class PhotoScrollView: NSScrollView {
     private var turns = 0
     private var fittedSize = CGSize.zero
 
-    func show(_ image: CGImage) {
+    weak var controls: PhotoControls?
+    private var canvas = CGSize.zero
+    private var requested = 0
+
+    func show(_ image: CGImage, originalSize: CGSize? = nil) {
+        // 不随解码档位改变文档坐标。旋转、锚点及滚动范围都以同一张画布为准。
+        let size = originalSize ?? CGSize(width: image.width, height: image.height)
+        let ratio = min(1, CGFloat(MediaFile.previewLimit) / max(size.width, size.height))
+        canvas = CGSize(width: max(1, size.width * ratio), height: max(1, size.height * ratio))
+        requested = 0
         if source == nil {
             let click = NSClickGestureRecognizer(target: self, action: #selector(doubleClick(_:)))
             click.numberOfClicksRequired = 2
@@ -73,10 +85,16 @@ final class PhotoScrollView: NSScrollView {
         updateImage()
     }
 
-    private func updateImage() {
+    func upgrade(_ image: CGImage) {
+        guard let source, max(image.width, image.height) > max(source.width, source.height) else { return }
+        self.source = image
+        updateImage(reset: false)
+    }
+
+    private func updateImage(reset: Bool = true) {
         guard let source else { return }
-        let original = CGSize(width: source.width, height: source.height)
-        let size = turns.isMultiple(of: 2) ? original : CGSize(width: source.height, height: source.width)
+        let original = canvas
+        let size = turns.isMultiple(of: 2) ? original : CGSize(width: original.height, height: original.width)
         let angle = -CGFloat(turns) * .pi / 2
         // Draw from the original decoded preview on every turn, without resampling or writing to disk.
         photo.image = NSImage(size: size, flipped: false) { _ in
@@ -92,6 +110,7 @@ final class PhotoScrollView: NSScrollView {
             context.restoreGState()
             return true
         }
+        guard reset else { return }
         photo.frame = CGRect(origin: .zero, size: size)
         if sizing == .manual { sizing = .automatic }
         resizePhoto()
@@ -100,11 +119,13 @@ final class PhotoScrollView: NSScrollView {
     override func layout() {
         super.layout()
         if sizing != .manual && fittedSize != bounds.size { resizePhoto() }
+        requestDetail()
     }
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         if sizing == .automatic { resizePhoto() }
+        requestDetail()
     }
 
     func fit() {
@@ -120,6 +141,20 @@ final class PhotoScrollView: NSScrollView {
         let scale = sizing == .automatic ? min(nativeScale, fitScale) : fitScale
         magnification = min(maxMagnification, max(minMagnification, scale))
         contentView.scroll(to: contentView.constrainBoundsRect(contentView.bounds).origin)
+        requestDetail()
+    }
+
+    private func requestDetail() {
+        guard controls != nil, bounds.width > 0, bounds.height > 0 else { return }
+        let length = max(canvas.width, canvas.height) * magnification
+        let limit = MediaFile.pixelLimit(for: length, scale: window?.backingScaleFactor ?? 1)
+        guard limit != requested else { return }
+        requested = limit
+        // 等本轮布局完成后再通知 SwiftUI，连续缩放只保留最后的需求。
+        Task { @MainActor [weak self] in
+            guard let self, requested == limit else { return }
+            controls?.pixelLimit = limit
+        }
     }
 
     private var nativeScale: CGFloat { 1 / (window?.backingScaleFactor ?? 1) }
@@ -158,10 +193,12 @@ final class PhotoScrollView: NSScrollView {
         let anchor = point ?? CGPoint(x: rect.midX, y: rect.midY)
         let scale = min(maxMagnification, max(minMagnification, magnification * factor))
         setMagnification(scale, centeredAt: anchor)
+        requestDetail()
     }
 
     override func magnify(with event: NSEvent) {
         sizing = .manual
         super.magnify(with: event)
+        requestDetail()
     }
 }

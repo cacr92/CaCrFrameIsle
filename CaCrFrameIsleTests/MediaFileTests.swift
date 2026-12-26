@@ -83,6 +83,16 @@ struct MediaFileTests {
         #expect(result.details.height == 64)
     }
 
+    @Test func viewportAndBackingScaleChooseBoundedTiers() {
+        #expect(MediaFile.pixelLimit(for: 0, scale: 1) == 1024)
+        #expect(MediaFile.pixelLimit(for: .nan, scale: 2) == 1024)
+        #expect(MediaFile.pixelLimit(for: 720, scale: 1) == 1024)
+        #expect(MediaFile.pixelLimit(for: 720, scale: 2) == 1536)
+        #expect(MediaFile.pixelLimit(for: 1024, scale: 2) == 2048)
+        #expect(MediaFile.pixelLimit(for: 1100, scale: 2) == 3072)
+        #expect(MediaFile.pixelLimit(for: 6000, scale: 2) == 4096)
+    }
+
     @Test(arguments: [48, 8192])
     func rotatedPhotoReportsDisplayedDimensions(_ sourceWidth: Int) async throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).jpg")
@@ -116,6 +126,7 @@ struct MediaFileTests {
             Issue.record("Expected a photo")
             return
         }
+        try await checkSmallerDecode(url, full: preview, originalHeight: sourceWidth)
         let width = result.details.width
         let height = result.details.height
         #expect(width == 32)
@@ -131,6 +142,23 @@ struct MediaFileTests {
         #expect(result.details.focalLength == 50)
         let data = try Data(contentsOf: url)
         #expect(result.details.bytes == Int64(data.count))
+    }
+
+    private func checkSmallerDecode(_ url: URL, full: CGImage, originalHeight: Int) async throws {
+        let file = MediaFile(url)
+        let smaller = try await file.loadPreview(maxPixel: 1024)
+        let capped = try await file.loadPreview(maxPixel: Int.max)
+        guard case .photo(let small) = smaller.preview, case .photo(let large) = capped.preview else {
+            Issue.record("缺少分档图像")
+            return
+        }
+        #expect(smaller.details.width == 32)
+        #expect(smaller.details.height == originalHeight)
+        #expect(small.height == min(1024, originalHeight))
+        #expect(large.height == full.height)
+        if originalHeight > 4096 {
+            #expect(small.bytesPerRow * small.height < full.bytesPerRow * full.height)
+        }
     }
 
     @Test(arguments: ["png", "mp4"])

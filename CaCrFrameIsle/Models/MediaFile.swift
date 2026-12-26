@@ -138,7 +138,17 @@ final class MediaFile: Sendable {
 
     typealias Loaded = (preview: Preview, details: Details)
 
-    func loadPreview(decoder: PhotoDecoder = PhotoDecoder()) async throws -> Loaded {
+    static let previewLimit = 4096
+
+    static func pixelLimit(for length: CGFloat, scale: CGFloat) -> Int {
+        let pixels = length * scale
+        guard pixels.isFinite, pixels > 0 else { return 1024 }
+        return [1024, 1536, 2048, 3072].first { CGFloat($0) >= pixels } ?? previewLimit
+    }
+
+    func loadPreview(
+        decoder: PhotoDecoder = PhotoDecoder(), maxPixel: Int = MediaFile.previewLimit
+    ) async throws -> Loaded {
         try Task.checkCancellation()
         let values = try url.resourceValues(forKeys: [.contentTypeKey, .fileSizeKey, .contentModificationDateKey])
         var details = Details(bytes: Int64(values.fileSize ?? 0), modified: values.contentModificationDate)
@@ -160,15 +170,15 @@ final class MediaFile: Sendable {
         }
 
         let metadata = details
-        return try await decoder.run { try self.decodePhoto(metadata) }
+        return try await decoder.run { try self.decodePhoto(metadata, maxPixel: maxPixel) }
     }
 
-    private func decodePhoto(_ metadata: Details) throws -> Loaded {
+    private func decodePhoto(_ metadata: Details, maxPixel: Int) throws -> Loaded {
         var details = metadata
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 4096,
+            kCGImageSourceThumbnailMaxPixelSize: max(1, min(maxPixel, Self.previewLimit)),
             kCGImageSourceShouldCacheImmediately: true,
         ]
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
