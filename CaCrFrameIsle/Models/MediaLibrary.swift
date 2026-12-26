@@ -71,8 +71,31 @@ final class BrowserModel {
     private(set) var library: MediaLibrary?
     private(set) var visible: [MediaItem] = []
     private(set) var index: Int?
-    var query = "" { didSet { refilter() } }
-    var kind: MediaKind? { didSet { refilter() } }
+    private struct Filter: Equatable {
+        var query = ""
+        var kind: MediaKind?
+    }
+
+    private var filter = Filter() {
+        didSet {
+            if filter != oldValue { refilter() }
+        }
+    }
+
+    var query: String {
+        get { filter.query }
+        set { filter.query = newValue }
+    }
+
+    var kind: MediaKind? {
+        get { filter.kind }
+        set { filter.kind = newValue }
+    }
+
+    func clearFilters() {
+        filter = Filter()
+    }
+
     var showInfo = false
     var openError: String?
     var isLoading = false
@@ -122,8 +145,7 @@ final class BrowserModel {
                 return
             }
             library = nil
-            query = ""
-            kind = nil
+            clearFilters()
             library = result
             visible = result.items
             index = 0

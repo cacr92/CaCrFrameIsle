@@ -64,8 +64,7 @@ struct MediaSidebar: View {
                     .accessibilityIdentifier("position")
                 Spacer()
                 Button("清除筛选") {
-                    browser.query = ""
-                    browser.kind = nil
+                    browser.clearFilters()
                 }
                 .buttonStyle(.link)
                 .disabled(browser.query.isEmpty && browser.kind == nil)

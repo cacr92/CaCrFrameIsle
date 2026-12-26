@@ -74,6 +74,30 @@ struct BrowserTests {
         #expect(browser.index == 1)
     }
 
+    @MainActor @Test func clearingBothFiltersRestoresSelectionOnlyOnce() async throws {
+        let folder = try TestFolder(names: ["a.jpg", "b.mov", "c.jpg"])
+        defer { try? folder.remove() }
+        let browser = BrowserModel()
+        browser.open([folder.url])
+        let pending = try #require(browser.request)
+        await browser.load(pending)
+        browser.kind = .movie
+        browser.query = "missing"
+        #expect(browser.selected == nil)
+        browser.clearFilters()
+        #expect(browser.query.isEmpty)
+        #expect(browser.kind == nil)
+        #expect(browser.selected?.name == "a.jpg")
+        browser.query = "c.jpg"
+        browser.kind = .photo
+        browser.clearFilters()
+        #expect(browser.selected?.name == "c.jpg")
+        #expect(browser.index == 2)
+        browser.clearFilters()
+        #expect(browser.visible.count == 3)
+        #expect(browser.index == 2)
+    }
+
     @MainActor @Test func windowsKeepIndependentSelectionsForSameNamedFiles() async throws {
         let first = try TestFolder(names: ["same.png"])
         defer { try? first.remove() }
