@@ -5,6 +5,51 @@ import UniformTypeIdentifiers
 @testable import CaCrFrameIsle
 
 struct MediaFileTests {
+    @Test func exposureAndInvalidCaptureFields() {
+        var details = MediaFile.Details(bytes: 0)
+        for denominator in [2, 3, 125, 8000] {
+            details.exposure = 1 / Double(denominator)
+            #expect(details.exposureText == "1/\(denominator) s")
+        }
+        for seconds in [0.4, 0.6, 0.8, 1, 1.3, 30] {
+            details.exposure = seconds
+            #expect(details.exposureText == "\(seconds.formatted()) s")
+        }
+        for invalid in [0.0, -1, .nan, .infinity, -.infinity] {
+            let exif: [CFString: Any] = [
+                kCGImagePropertyExifDateTimeOriginal: "  ",
+                kCGImagePropertyExifFNumber: invalid,
+                kCGImagePropertyExifExposureTime: invalid,
+                kCGImagePropertyExifFocalLength: invalid,
+                kCGImagePropertyExifISOSpeedRatings: [invalid],
+            ]
+            details.readCapture([kCGImagePropertyExifDictionary: exif])
+            #expect(!details.hasCaptureInfo)
+            #expect(details.exposureText == nil)
+        }
+        details.exposure = .leastNonzeroMagnitude
+        #expect(details.exposureText?.hasPrefix("1/") == false)
+    }
+
+    @Test func extendedSensitivityPreservesOrdinaryRatings() {
+        func sensitivity(_ rating: Any?, speed: Double? = nil) -> Int? {
+            var exif: [CFString: Any] = [kCGImagePropertyExifRecommendedExposureIndex: 1600]
+            exif[kCGImagePropertyExifISOSpeedRatings] = rating
+            exif[kCGImagePropertyExifISOSpeed] = speed
+            var details = MediaFile.Details(bytes: 1)
+            details.readCapture([kCGImagePropertyExifDictionary: exif])
+            return details.iso
+        }
+        #expect(sensitivity(nil) == nil)
+        #expect(sensitivity(800, speed: 1200) == 800)
+        #expect(sensitivity([65535], speed: 102400) == 102400)
+        #expect(sensitivity([65535]) == 65535)
+        #expect(sensitivity([0], speed: 51200) == 51200)
+        #expect(sensitivity(nil, speed: 12800) == 12800)
+        #expect(sensitivity([Int](), speed: .infinity) == nil)
+        #expect(sensitivity(-1, speed: 1.5) == nil)
+    }
+
     @Test(arguments: [48, 8192])
     func rotatedPhotoReportsDisplayedDimensions(_ sourceWidth: Int) async throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).jpg")

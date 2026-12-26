@@ -32,10 +32,8 @@ struct MediaInfoView: View {
                     if let focalLength = details.focalLength {
                         LabeledContent("焦距", value: "\(focalLength.formatted()) mm")
                     }
-                    if let exposure = details.exposure, exposure > 0 {
-                        let value =
-                            exposure < 1 ? "1/\((1 / exposure).rounded().formatted())" : exposure.formatted()
-                        LabeledContent("曝光", value: "\(value) s")
+                    if let value = details.exposureText {
+                        LabeledContent("曝光", value: value)
                     }
                 }
             }

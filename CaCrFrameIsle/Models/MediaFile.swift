@@ -35,9 +35,49 @@ final class MediaFile: Sendable {
         var exposure: Double?
         var focalLength: Double?
 
+        var exposureText: String? {
+            guard let exposure, exposure.isFinite, exposure > 0 else { return nil }
+            let inverse = 1 / exposure
+            let rounded = inverse.rounded()
+            if let denominator = Int(exactly: rounded), denominator >= 2, abs(inverse - rounded) < 0.001 {
+                return "1/\(denominator) s"
+            }
+            return "\(exposure.formatted(.number.precision(.significantDigits(1...5)))) s"
+        }
+
+        mutating func readCapture(_ info: [CFString: Any]) {
+            let tiff = info[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+            let exif = info[kCGImagePropertyExifDictionary] as? [CFString: Any]
+            func text(_ value: Any?) -> String? {
+                guard let value = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                    !value.isEmpty
+                else { return nil }
+                return value
+            }
+            func positive(_ key: CFString) -> Double? {
+                let value = exif?[key]
+                let number = (value as? NSNumber) ?? (value as? [NSNumber])?.first
+                guard let result = number?.doubleValue, result.isFinite, result > 0 else { return nil }
+                return result
+            }
+            camera = text(tiff?[kCGImagePropertyTIFFModel])
+            lens = text(exif?[kCGImagePropertyExifLensModel])
+            captured = text(exif?[kCGImagePropertyExifDateTimeOriginal])
+            aperture = positive(kCGImagePropertyExifFNumber)
+            focalLength = positive(kCGImagePropertyExifFocalLength)
+            exposure = positive(kCGImagePropertyExifExposureTime)
+            let rating = positive(kCGImagePropertyExifISOSpeedRatings).flatMap { UInt16(exactly: $0) }
+            iso = rating.map { Int($0) }
+            // 推荐曝光指数和 ISO 感光度是不同的字段。
+            if rating == nil || rating == .max {
+                let speed = positive(kCGImagePropertyExifISOSpeed).flatMap { UInt32(exactly: $0) }
+                if let speed { iso = Int(speed) }
+            }
+        }
+
         var hasCaptureInfo: Bool {
             camera != nil || lens != nil || captured != nil || iso != nil || aperture != nil
-                || exposure != nil || focalLength != nil
+                || exposureText != nil || focalLength != nil
         }
 
         var dimensions: String? {
@@ -95,15 +135,7 @@ final class MediaFile: Sendable {
         let rotated = (5...8).contains(orientation)
         details.width = rotated ? height : width
         details.height = rotated ? width : height
-        let tiff = info[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
-        let exif = info[kCGImagePropertyExifDictionary] as? [CFString: Any]
-        details.camera = tiff?[kCGImagePropertyTIFFModel] as? String
-        details.lens = exif?[kCGImagePropertyExifLensModel] as? String
-        details.captured = exif?[kCGImagePropertyExifDateTimeOriginal] as? String
-        details.iso = (exif?[kCGImagePropertyExifISOSpeedRatings] as? [Int])?.first
-        details.aperture = exif?[kCGImagePropertyExifFNumber] as? Double
-        details.focalLength = exif?[kCGImagePropertyExifFocalLength] as? Double
-        details.exposure = exif?[kCGImagePropertyExifExposureTime] as? Double
+        details.readCapture(info)
         return (.photo(image), details)
     }
 }
