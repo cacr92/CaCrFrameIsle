@@ -31,6 +31,48 @@ struct BrowserTests {
         #expect(result.items.allSatisfy { $0.folderAccess?.url == folder.url })
     }
 
+    @Test func directoryEnumerationStopsAtCancellationOrError() async throws {
+        let folder = try TestFolder(names: ["a.jpg", "b.jpg", "c.mov"])
+        defer { try? folder.remove() }
+        let scan = Task {
+            var visited = 0
+            do {
+                try MediaLibrary.enumerate(folder.url) { _ in
+                    visited += 1
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+                Issue.record("取消后仍然完成了目录枚举")
+            } catch is CancellationError {
+                #expect(visited == 1)
+            }
+        }
+        try await scan.value
+        #expect(throws: Error.self) {
+            try MediaLibrary.enumerate(folder.url.appending(path: "missing")) { _ in
+                Issue.record("不应返回不存在的目录中的项")
+            }
+        }
+    }
+
+    @Test func largeFolderSortCanStopDuringComparison() throws {
+        let folder = FileManager.default.temporaryDirectory
+        var items = (1...10_000).reversed().map {
+            MediaItem(url: folder.appending(path: "图\($0).jpg"), kind: .photo, folderAccess: nil)
+        }
+        var checks = 0
+        #expect(throws: CancellationError.self) {
+            try MediaLibrary.sort(&items) {
+                checks += 1
+                if checks == 20 { throw CancellationError() }
+            }
+        }
+        #expect(checks == 20)
+        try MediaLibrary.sort(&items)
+        #expect(items.count == 10_000)
+        #expect(items.first?.name == "图1.jpg")
+        #expect(items.last?.name == "图10000.jpg")
+    }
+
     @Test func fileSelectionPreservesOrderAndRemovesDuplicates() async throws {
         let folder = try TestFolder(names: ["a.jpg", "b.mov", "c.txt"])
         defer { try? folder.remove() }

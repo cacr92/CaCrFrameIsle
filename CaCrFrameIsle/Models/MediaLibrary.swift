@@ -23,7 +23,14 @@ struct MediaItem: Identifiable, Sendable {
     let folderAccess: MediaFile?
 
     var id: URL { url }
-    var name: String { url.lastPathComponent }
+    let name: String
+
+    init(url: URL, kind: MediaKind, folderAccess: MediaFile?) {
+        self.url = url
+        self.kind = kind
+        self.folderAccess = folderAccess
+        name = url.lastPathComponent
+    }
 }
 
 struct MediaLibrary: Sendable, Identifiable {
@@ -38,30 +45,63 @@ struct MediaLibrary: Sendable, Identifiable {
         let first = MediaFile(urls[0])
         let directory =
             urls.count == 1 && (try? first.url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .contentTypeKey]
-        let candidates =
-            directory
-            ? try FileManager.default.contentsOfDirectory(
-                at: first.url, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles]
-            ) : urls
         var items: [MediaItem] = []
-        var seen = Set<URL>()
-        for url in candidates {
-            try Task.checkCancellation()
-            guard seen.insert(url).inserted else { continue }
-            // Release individual Powerbox grants after inspecting their type. Reopen on demand.
-            let access = directory ? first : MediaFile(url)
-            let values = try? withExtendedLifetime(access) { try url.resourceValues(forKeys: keys) }
-            guard values?.isRegularFile == true, values?.isSymbolicLink != true,
-                let type = values?.contentType ?? UTType(filenameExtension: url.pathExtension),
-                let kind = MediaKind(type)
-            else { continue }
-            items.append(MediaItem(url: url, kind: kind, folderAccess: directory ? first : nil))
-        }
         if directory {
-            items.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            try enumerate(first.url) { url in
+                if let item = inspect(url, folder: first) { items.append(item) }
+            }
+            try sort(&items)
+        } else {
+            var seen = Set<URL>()
+            for url in urls {
+                try Task.checkCancellation()
+                if seen.insert(url).inserted, let item = inspect(url, folder: nil) { items.append(item) }
+            }
         }
+        try Task.checkCancellation()
         return Self(items: items, folder: directory ? first.url : nil)
+    }
+
+    private static let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .contentTypeKey]
+
+    private static func inspect(_ url: URL, folder: MediaFile?) -> MediaItem? {
+        let access = folder ?? MediaFile(url)
+        let values = try? withExtendedLifetime(access) { try url.resourceValues(forKeys: keys) }
+        guard values?.isRegularFile == true, values?.isSymbolicLink != true,
+            let type = values?.contentType ?? UTType(filenameExtension: url.pathExtension),
+            let kind = MediaKind(type)
+        else { return nil }
+        return MediaItem(url: url, kind: kind, folderAccess: folder)
+    }
+
+    static func enumerate(_ folder: URL, visit: (URL) -> Void) throws {
+        try Task.checkCancellation()
+        var failure: Error?
+        guard
+            let iterator = FileManager.default.enumerator(
+                at: folder, includingPropertiesForKeys: Array(keys),
+                options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants],
+                errorHandler: { _, error in
+                    failure = error
+                    return false
+                })
+        else { throw CocoaError(.fileReadUnknown) }
+        while true {
+            try Task.checkCancellation()
+            guard let url = iterator.nextObject() as? URL else { break }
+            autoreleasepool { visit(url) }
+        }
+        if let failure { throw failure }
+    }
+
+    static func sort(_ items: inout [MediaItem], check: () throws -> Void = Task.checkCancellation) throws {
+        try check()
+        try items.sort { left, right in
+            try check()
+            let order = left.name.localizedStandardCompare(right.name)
+            if order == .orderedSame { return left.url.absoluteString < right.url.absoluteString }
+            return order == .orderedAscending
+        }
     }
 }
 
