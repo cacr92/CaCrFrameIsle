@@ -239,7 +239,9 @@ struct ViewerTests {
         #expect(view.source?.width == 4096)
         #expect(view.documentView?.frame.size == CGSize(width: 2048, height: 4096))
         #expect(view.magnification == scale)
-        #expect(view.contentView.bounds.origin == offset)
+        // AppKit 重排后可能只有浮点末位差异，两个轴都必须保持在百万分之一点内。
+        #expect(abs(view.contentView.bounds.minX - offset.x) < 0.000001)
+        #expect(abs(view.contentView.bounds.minY - offset.y) < 0.000001)
         view.upgrade(initial)
         #expect(view.source?.width == 4096)
     }
@@ -260,6 +262,38 @@ struct ViewerTests {
             if let match = descendant(type, in: child) { return match }
         }
         return nil
+    }
+}
+
+extension ViewerTests {
+    @Test func unavailableCloudFilesSkipContentRequests() async throws {
+        let folder = try #require(
+            Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
+        for name in ["01-photo.png", "02-video.mp4"] {
+            let url = folder.appending(path: name)
+            let source = MediaFile(url)
+            let request = ThumbnailRequest(url: url, scale: 2)
+            let image = await request.load(access: source, cloud: .notDownloaded) { _ in
+                Issue.record("不应请求未下载文件的缩略图")
+                return nil
+            }
+            #expect(image == nil)
+            await #expect(throws: MediaFile.CloudError.notDownloaded) {
+                _ = try await source.loadPreview(cloud: .notDownloaded)
+            }
+            let item = MediaItem(
+                url: url, kind: name.hasSuffix(".mp4") ? .movie : .photo,
+                folderAccess: nil, cloud: .notDownloaded)
+            let preview = MediaPreview(item: item, decoder: PhotoDecoder(), showInfo: .constant(false))
+            let host = NSHostingView(rootView: preview)
+            host.frame = CGRect(x: 0, y: 0, width: 720, height: 480)
+            host.layoutSubtreeIfNeeded()
+            #expect(descendant(PhotoScrollView.self, in: host) == nil)
+            #expect(descendant(AVPlayerView.self, in: host) == nil)
+            #expect(host.window == nil)
+            let local = try await source.loadPreview(cloud: .stale)
+            #expect(local.details.bytes > 0)
+        }
     }
 }
 

@@ -41,7 +41,7 @@ struct MediaSidebar: View {
                         Thumbnail(item: item).id(item.previewID)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.name).lineLimit(1).truncationMode(.middle)
-                            Text(item.kind.rawValue)
+                            Text(subtitle(for: item))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -74,6 +74,14 @@ struct MediaSidebar: View {
             .padding(.vertical, 9)
         }
     }
+
+    private func subtitle(for item: MediaItem) -> String {
+        switch item.cloud {
+        case .notDownloaded: "\(item.kind.rawValue) · iCloud 未下载"
+        case .stale: "\(item.kind.rawValue) · 本地旧版"
+        case .local, .current, .unknown: item.kind.rawValue
+        }
+    }
 }
 
 struct ThumbnailRequest: Equatable, Sendable {
@@ -84,6 +92,7 @@ struct ThumbnailRequest: Equatable, Sendable {
     @MainActor
     func load(
         access: MediaFile,
+        cloud: CloudState = .local,
         generate: @MainActor (QLThumbnailGenerator.Request) async -> CGImage? = { request in
             await withCheckedContinuation { continuation in
                 QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { result, _ in
@@ -96,6 +105,7 @@ struct ThumbnailRequest: Equatable, Sendable {
         }
     ) async -> CGImage? {
         defer { withExtendedLifetime(access) {} }
+        guard await cloud.canRead(url), !Task.isCancelled else { return nil }
         let request = QLThumbnailGenerator.Request(
             fileAt: url, size: size, scale: scale, representationTypes: .thumbnail)
         // 生成和取消均在主执行器上提交，Quick Look 异步生成图像。
@@ -120,6 +130,8 @@ private struct Thumbnail: View {
         ZStack {
             if let preview {
                 Image(decorative: preview, scale: scale).resizable().scaledToFill()
+            } else if item.cloud == .notDownloaded {
+                Image(systemName: "icloud").foregroundStyle(.secondary)
             } else {
                 Image(systemName: item.kind == .movie ? "film" : "photo")
                     .foregroundStyle(.secondary)
@@ -130,7 +142,8 @@ private struct Thumbnail: View {
         .clipShape(RoundedRectangle(cornerRadius: 5))
         .accessibilityHidden(true)
         .task(id: request) {
-            let result = await request.load(access: item.folderAccess ?? MediaFile(item.url))
+            guard item.cloud != .notDownloaded else { return }
+            let result = await request.load(access: item.folderAccess ?? MediaFile(item.url), cloud: item.cloud)
             if !Task.isCancelled { preview = result }
         }
     }

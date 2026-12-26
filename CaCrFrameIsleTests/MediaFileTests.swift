@@ -83,6 +83,28 @@ struct MediaFileTests {
         #expect(result.details.height == 64)
     }
 
+    @Test func cloudStateKeepsLocalAndUncertainFilesDistinct() async throws {
+        #expect(CloudState(ubiquitous: false, status: .notDownloaded) == .local)
+        #expect(CloudState(ubiquitous: nil, status: nil) == .local)
+        #expect(CloudState(ubiquitous: true, status: nil) == .unknown)
+        #expect(CloudState(ubiquitous: true, status: .current) == .current)
+        #expect(CloudState(ubiquitous: true, status: .downloaded) == .stale)
+        #expect(CloudState(ubiquitous: true, status: .notDownloaded) == .notDownloaded)
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).jpg")
+        try Data().write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let remote = MediaItem(url: url, kind: .photo, folderAccess: nil, values: values, cloud: .notDownloaded)
+        let current = MediaItem(url: url, kind: .photo, folderAccess: nil, values: values, cloud: .current)
+        #expect(remote.id == current.id)
+        #expect(remote.previewID != current.previewID)
+        #expect(await remote.cloud.canRead(url) == false)
+        #expect(await current.cloud.canRead(url))
+        await #expect(throws: MediaFile.CloudError.notDownloaded) {
+            _ = try await MediaFile(url).loadPreview(cloud: .notDownloaded)
+        }
+    }
+
     @Test func viewportAndBackingScaleChooseBoundedTiers() {
         #expect(MediaFile.pixelLimit(for: 0, scale: 1) == 1024)
         #expect(MediaFile.pixelLimit(for: .nan, scale: 2) == 1024)

@@ -10,6 +10,7 @@ struct MediaPreview: View {
     @State private var movie = MoviePlayback()
     @State private var details: MediaFile.Details?
     @State private var failed = false
+    @State private var unavailable = false
     @State private var controls = PhotoControls()
     @State private var loadedLimit = 0
     @Environment(\.displayScale) private var displayScale
@@ -22,7 +23,13 @@ struct MediaPreview: View {
     var body: some View {
         VStack(spacing: 0) {
             Group {
-                if let image {
+                if item.cloud == .notDownloaded || unavailable {
+                    ContentUnavailableView(
+                        "iCloud 文件尚未下载", systemImage: "icloud",
+                        description: Text(
+                            item.folderAccess == nil
+                                ? "请在访达中下载后重新打开文件。" : "请在访达中下载后刷新文件夹。"))
+                } else if let image {
                     let limit = controls.pixelLimit
                     PhotoView(image: image, controls: controls, originalSize: originalSize)
                         .accessibilityLabel(item.name)
@@ -49,6 +56,12 @@ struct MediaPreview: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if item.cloud == .stale && !unavailable {
+                Label("本机副本可能不是 iCloud 最新版本", systemImage: "icloud")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 6)
+            }
             Divider()
             HStack {
                 Text(item.name)
@@ -94,7 +107,9 @@ struct MediaPreview: View {
                 .inspectorColumnWidth(min: 215, ideal: 250, max: 340)
         }
         .task {
-            if item.kind == .movie { await load(limit: MediaFile.previewLimit) }
+            if item.kind == .movie && item.cloud != .notDownloaded {
+                await load(limit: MediaFile.previewLimit)
+            }
         }
         .onDisappear {
             movie.stop()
@@ -108,7 +123,7 @@ struct MediaPreview: View {
         else { return }
         do {
             try await Task.sleep(for: .milliseconds(150))
-            let result = try await file.loadPreview(decoder: decoder, maxPixel: limit)
+            let result = try await file.loadPreview(decoder: decoder, maxPixel: limit, cloud: item.cloud)
             try Task.checkCancellation()
             guard controls.pixelLimit == limit, self.file === file,
                 result.details.width == details?.width, result.details.height == details?.height,
@@ -127,7 +142,7 @@ struct MediaPreview: View {
         guard image == nil, movie.player == nil, !Task.isCancelled else { return }
         let source = MediaFile(item.url)
         do {
-            let result = try await source.loadPreview(decoder: decoder, maxPixel: limit)
+            let result = try await source.loadPreview(decoder: decoder, maxPixel: limit, cloud: item.cloud)
             try Task.checkCancellation()
             details = result.details
             switch result.preview {
@@ -137,6 +152,8 @@ struct MediaPreview: View {
                 image = photo
             case .movie(let asset): movie.prepare(asset, source: source, folder: item.folderAccess)
             }
+        } catch MediaFile.CloudError.notDownloaded {
+            if !Task.isCancelled { unavailable = true }
         } catch is CancellationError {
             return
         } catch {

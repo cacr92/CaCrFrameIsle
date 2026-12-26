@@ -16,6 +16,35 @@ enum MediaKind: String, CaseIterable, Sendable {
     }
 }
 
+enum CloudState: Hashable, Sendable {
+    case local, current, stale, notDownloaded, unknown
+
+    init(ubiquitous: Bool?, status: URLUbiquitousItemDownloadingStatus?) {
+        guard ubiquitous == true else {
+            self = .local
+            return
+        }
+        switch status {
+        case .notDownloaded: self = .notDownloaded
+        case .downloaded: self = .stale
+        case .current: self = .current
+        default: self = .unknown
+        }
+    }
+
+    static let keys: Set<URLResourceKey> = [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
+
+    // 列表生成后文件可能被移出本机。对已知云端项目在读取内容前重新查询。
+    func canRead(_ url: URL) async -> Bool {
+        if self == .local { return true }
+        guard self != .notDownloaded, !Task.isCancelled else { return false }
+        var fresh = url
+        fresh.removeCachedResourceValue(forKey: .ubiquitousItemDownloadingStatusKey)
+        let values = try? fresh.resourceValues(forKeys: Self.keys)
+        return values?.ubiquitousItemDownloadingStatus != .notDownloaded
+    }
+}
+
 struct MediaItem: Identifiable, Sendable {
     let url: URL
     let kind: MediaKind
@@ -30,20 +59,25 @@ struct MediaItem: Identifiable, Sendable {
         let modified: Date?
         let created: Date?
         let size: Int?
+        let cloud: CloudState
         let identifier: Data?
         let unknown: UUID?
     }
 
     let previewID: PreviewID
+    var cloud: CloudState { previewID.cloud }
 
-    init(url: URL, kind: MediaKind, folderAccess: MediaFile?, values: URLResourceValues? = nil) {
+    init(
+        url: URL, kind: MediaKind, folderAccess: MediaFile?, values: URLResourceValues? = nil,
+        cloud: CloudState = .local
+    ) {
         self.url = url
         self.kind = kind
         self.folderAccess = folderAccess
         name = url.lastPathComponent
         previewID = PreviewID(
             url: url, modified: values?.contentModificationDate, created: values?.creationDate,
-            size: values?.fileSize, identifier: values?.fileResourceIdentifier as? Data,
+            size: values?.fileSize, cloud: cloud, identifier: values?.fileResourceIdentifier as? Data,
             unknown: values?.contentModificationDate == nil || values?.fileSize == nil ? UUID() : nil)
     }
 }
@@ -84,6 +118,7 @@ struct MediaLibrary: Sendable, Identifiable {
     private static let keys: Set<URLResourceKey> = [
         .isRegularFileKey, .isSymbolicLinkKey, .contentTypeKey,
         .fileResourceIdentifierKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey,
+        .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey,
     ]
 
     private static func inspect(_ url: URL, folder: MediaFile?) -> MediaItem? {
@@ -93,7 +128,9 @@ struct MediaLibrary: Sendable, Identifiable {
             let type = values?.contentType ?? UTType(filenameExtension: url.pathExtension),
             let kind = MediaKind(type)
         else { return nil }
-        return MediaItem(url: url, kind: kind, folderAccess: folder, values: values)
+        let cloud = CloudState(
+            ubiquitous: values?.isUbiquitousItem, status: values?.ubiquitousItemDownloadingStatus)
+        return MediaItem(url: url, kind: kind, folderAccess: folder, values: values, cloud: cloud)
     }
 
     static func enumerate(_ folder: URL, visit: (URL) -> Void) throws {
