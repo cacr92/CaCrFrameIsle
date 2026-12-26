@@ -266,6 +266,41 @@ struct ViewerTests {
 }
 
 extension ViewerTests {
+    @Test func quickLookFailureFallsBackOnlyForLocalMovies() async throws {
+        let url = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "02-video.mp4", withExtension: nil, subdirectory: "Fixtures"))
+        let source = MediaFile(url)
+        let videos = VideoThumbnails()
+        let movie = ThumbnailRequest(url: url, scale: 1, kind: .movie)
+        let fallback = await movie.load(access: source, videos: videos) { _ in
+            throw QLThumbnailError(.generationFailed)
+        }
+        let frame = try #require(fallback)
+        #expect(frame.width <= 80 && frame.height <= 80)
+        #expect(frame.width > frame.height)
+        let existing = await movie.load(access: source, videos: videos) { _ in frame }
+        #expect(existing === frame)
+        let denied = await movie.load(access: source, videos: videos) { _ in
+            throw CocoaError(.fileReadNoPermission)
+        }
+        #expect(denied == nil)
+        let cancelled = await movie.load(access: source, videos: videos) { _ in
+            throw QLThumbnailError(.requestCancelled)
+        }
+        #expect(cancelled == nil)
+        let cloud = await movie.load(access: source, cloud: .notDownloaded, videos: videos) { _ in
+            Issue.record("云端占位文件不应发起请求")
+            return nil
+        }
+        #expect(cloud == nil)
+        let photo = ThumbnailRequest(url: url, scale: 1)
+        let skipped = await photo.load(access: source, videos: videos) { _ in nil }
+        #expect(skipped == nil)
+        let noImage = await movie.load(access: source, videos: videos) { _ in nil }
+        #expect(noImage != nil)
+    }
+
     @Test func unavailableCloudFilesSkipContentRequests() async throws {
         let folder = try #require(
             Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))

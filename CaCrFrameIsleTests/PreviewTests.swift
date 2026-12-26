@@ -51,6 +51,67 @@ struct PreviewTests {
         #expect(await !decoder.hasWaiter)
     }
 
+    @Test func videoFrameTimesAndInvalidInput() async throws {
+        #expect(VideoThumbnails.times(duration: .nan) == [.zero])
+        #expect(VideoThumbnails.times(duration: .infinity) == [.zero])
+        #expect(VideoThumbnails.times(duration: 0.0001) == [.zero])
+        #expect(VideoThumbnails.times(duration: 1).map(\.seconds) == [0.25, 0])
+        #expect(VideoThumbnails.times(duration: 60).map(\.seconds) == [1, 0])
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("Invalid".utf8).write(to: url)
+        let size = CGSize(width: 80, height: 80)
+        let invalid = await VideoThumbnails.frame(url: url, size: size, scale: 1)
+        #expect(invalid == nil)
+        let rejected = await VideoThumbnails.frame(url: url, size: .zero, scale: 2)
+        #expect(rejected == nil)
+    }
+
+    @Test func videoFrameQueueCancelsWaitingWorkAndPassesPermits() async throws {
+        let queue = VideoThumbnails()
+        let gate = AsyncStream<Void>.makeStream()
+        let started = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish() }
+        let tasks = (0..<2).map { _ in
+            Task {
+                await queue.run {
+                    started.continuation.yield()
+                    for await _ in gate.stream { break }
+                    return nil
+                }
+            }
+        }
+        var events = started.stream.makeAsyncIterator()
+        _ = await events.next()
+        _ = await events.next()
+        let stale = Task {
+            await queue.run {
+                Issue.record("已取消的等待任务不应开始取帧")
+                return nil
+            }
+        }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while await queue.waitingCount == 0 && ContinuousClock.now < deadline { await Task.yield() }
+        #expect(await queue.waitingCount == 1)
+        stale.cancel()
+        let cancelled = await stale.value
+        #expect(cancelled == nil)
+        #expect(await queue.waitingCount == 0)
+        let video = try fixture("02-video.mp4")
+        let latest = Task {
+            await queue.run {
+                await VideoThumbnails.frame(url: video, size: CGSize(width: 40, height: 40), scale: 2)
+            }
+        }
+        while await queue.waitingCount == 0 && ContinuousClock.now < deadline { await Task.yield() }
+        #expect(await queue.waitingCount == 1)
+        gate.continuation.finish()
+        for task in tasks { _ = await task.value }
+        let result = await latest.value
+        #expect(result?.width == 80)
+        #expect(await queue.waitingCount == 0)
+    }
+
     @Test func videoDurationAndSize() async throws {
         let video = try fixture("02-video.mp4")
         let result = try await MediaFile(video).loadPreview()

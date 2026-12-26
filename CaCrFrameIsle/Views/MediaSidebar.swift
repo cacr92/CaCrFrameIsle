@@ -1,8 +1,10 @@
+import AVFoundation
 import QuickLookThumbnailing
 import SwiftUI
 
 struct MediaSidebar: View {
     @Bindable var browser: BrowserModel
+    @State private var videos = VideoThumbnails()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -38,7 +40,7 @@ struct MediaSidebar: View {
                     )
                 ) { item in
                     HStack(spacing: 10) {
-                        Thumbnail(item: item).id(item.previewID)
+                        Thumbnail(item: item, videos: videos).id(item.previewID)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.name).lineLimit(1).truncationMode(.middle)
                             Text(subtitle(for: item))
@@ -84,19 +86,114 @@ struct MediaSidebar: View {
     }
 }
 
+/// 仅限当前侧栏的取帧回退。Quick Look 成功的请求不进入此队列。
+actor VideoThumbnails {
+    private var active = 0
+    private var waiting: [(id: UUID, permit: CheckedContinuation<Bool, Never>)] = []
+    var waitingCount: Int { waiting.count }
+
+    func run(_ generate: @Sendable () async -> CGImage?) async -> CGImage? {
+        guard !Task.isCancelled else { return nil }
+        if active < 2 {
+            active += 1
+        } else {
+            let id = UUID()
+            let granted = await withTaskCancellationHandler {
+                await withCheckedContinuation { waiting.append((id, $0)) }
+            } onCancel: {
+                Task { await self.cancel(id) }
+            }
+            guard granted else { return nil }
+        }
+        defer {
+            if waiting.isEmpty {
+                active -= 1
+            } else {
+                waiting.removeFirst().permit.resume(returning: true)
+            }
+        }
+        guard !Task.isCancelled else { return nil }
+        let image = await generate()
+        return Task.isCancelled ? nil : image
+    }
+
+    private func cancel(_ id: UUID) {
+        guard let index = waiting.firstIndex(where: { $0.id == id }) else { return }
+        waiting.remove(at: index).permit.resume(returning: false)
+    }
+
+    static func times(duration: Double) -> [CMTime] {
+        guard duration.isFinite, duration > 0 else { return [.zero] }
+        let time = CMTime(seconds: min(1, duration / 4), preferredTimescale: 600)
+        return time > .zero ? [time, .zero] : [.zero]
+    }
+
+    static func frame(url: URL, size: CGSize, scale: CGFloat) async -> CGImage? {
+        let width = size.width * scale
+        let height = size.height * scale
+        guard width.isFinite, height.isFinite, width >= 1, height >= 1, !Task.isCancelled else { return nil }
+        let asset = AVURLAsset(url: url)
+        let limit = CGSize(width: min(256, width), height: min(256, height))
+        let reader = FrameReader(asset: asset, limit: limit)
+        return await withTaskCancellationHandler {
+            guard !Task.isCancelled, let duration = try? await asset.load(.duration) else { return nil }
+            for time in times(duration: duration.seconds) {
+                guard !Task.isCancelled else { return nil }
+                if let image = await reader.image(at: time) {
+                    return Task.isCancelled ? nil : image
+                }
+            }
+            return nil
+        } onCancel: {
+            asset.cancelLoading()
+            Task { await reader.cancel() }
+        }
+    }
+
+    // 同一生成器的异步提交和取消必须串行，不能将它跨执行器传递。
+    private actor FrameReader {
+        let generator: AVAssetImageGenerator
+
+        init(asset: AVURLAsset, limit: CGSize) {
+            generator = AVAssetImageGenerator(asset: asset)
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = limit
+        }
+
+        func image(at time: CMTime) async -> CGImage? {
+            guard !Task.isCancelled else { return nil }
+            return await withCheckedContinuation { continuation in
+                generator.generateCGImageAsynchronously(for: time) { image, _, _ in
+                    continuation.resume(returning: image)
+                }
+            }
+        }
+
+        func cancel() {
+            generator.cancelAllCGImageGeneration()
+        }
+    }
+}
+
 struct ThumbnailRequest: Equatable, Sendable {
     let url: URL
     let scale: CGFloat
+    var kind: MediaKind = .photo
     var size = CGSize(width: 80, height: 80)
 
     @MainActor
     func load(
         access: MediaFile,
         cloud: CloudState = .local,
-        generate: @MainActor (QLThumbnailGenerator.Request) async -> CGImage? = { request in
-            await withCheckedContinuation { continuation in
-                QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { result, _ in
-                    continuation.resume(returning: result?.cgImage)
+        videos: VideoThumbnails? = nil,
+        generate: @MainActor (QLThumbnailGenerator.Request) async throws -> CGImage? = { request in
+            try await withCheckedThrowingContinuation { continuation in
+                QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { result, error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else {
+                        continuation.resume(returning: result?.cgImage)
+                    }
                 }
             }
         },
@@ -110,23 +207,36 @@ struct ThumbnailRequest: Equatable, Sendable {
             fileAt: url, size: size, scale: scale, representationTypes: .thumbnail)
         // 生成和取消均在主执行器上提交，Quick Look 异步生成图像。
         let stop: @MainActor @Sendable () -> Void = { cancel(request) }
-        return await withTaskCancellationHandler {
-            guard !Task.isCancelled else { return nil }
-            let result = await generate(request)
-            return Task.isCancelled ? nil : result
-        } onCancel: {
-            Task { @MainActor in stop() }
+        do {
+            let image = try await withTaskCancellationHandler {
+                try Task.checkCancellation()
+                return try await generate(request)
+            } onCancel: {
+                Task { @MainActor in stop() }
+            }
+            if let image { return Task.isCancelled ? nil : image }
+        } catch {
+            guard let failure = error as? QLThumbnailError,
+                failure.code == .generationFailed || failure.code == .noCachedThumbnail,
+                (error as NSError).userInfo[NSUnderlyingErrorKey] == nil
+            else { return nil }
+        }
+        guard kind == .movie, let videos, !Task.isCancelled else { return nil }
+        return await videos.run {
+            guard await cloud.canRead(url) else { return nil }
+            return await VideoThumbnails.frame(url: url, size: size, scale: scale)
         }
     }
 }
 
 private struct Thumbnail: View {
     let item: MediaItem
+    let videos: VideoThumbnails
     @Environment(\.displayScale) private var scale
     @State private var preview: CGImage?
 
     var body: some View {
-        let request = ThumbnailRequest(url: item.url, scale: scale)
+        let request = ThumbnailRequest(url: item.url, scale: scale, kind: item.kind)
         ZStack {
             if let preview {
                 Image(decorative: preview, scale: scale).resizable().scaledToFill()
@@ -143,7 +253,8 @@ private struct Thumbnail: View {
         .accessibilityHidden(true)
         .task(id: request) {
             guard item.cloud != .notDownloaded else { return }
-            let result = await request.load(access: item.folderAccess ?? MediaFile(item.url), cloud: item.cloud)
+            let result = await request.load(
+                access: item.folderAccess ?? MediaFile(item.url), cloud: item.cloud, videos: videos)
             if !Task.isCancelled { preview = result }
         }
     }
