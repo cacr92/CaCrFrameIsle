@@ -26,40 +26,6 @@ struct ViewerTests {
         #expect(browser.selected == nil)
     }
 
-    @Test func thumbnailCancellationUsesOriginalRequest() async throws {
-        let url = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
-        let key = ThumbnailRequest(url: url, scale: 2)
-        #expect(key != ThumbnailRequest(url: url, scale: 1))
-        #expect(key != ThumbnailRequest(url: url, scale: 2, size: CGSize(width: 40, height: 40)))
-        var started: QLThumbnailGenerator.Request?
-        var cancelled: QLThumbnailGenerator.Request?
-        weak var access: MediaFile?
-        let task = Task {
-            let source = MediaFile(url)
-            access = source
-            return await key.load(access: source) { request in
-                started = request
-                try? await Task.sleep(for: .seconds(5))
-                return nil
-            } cancel: { request in
-                cancelled = request
-            }
-        }
-        let deadline = ContinuousClock.now + .seconds(3)
-        while started == nil && ContinuousClock.now < deadline { await Task.yield() }
-        #expect(started?.scale == 2)
-        #expect(started?.size == key.size)
-        #expect(access != nil)
-        task.cancel()
-        let image = await task.value
-        while cancelled == nil && ContinuousClock.now < deadline { await Task.yield() }
-        #expect(started === cancelled)
-        #expect(image == nil)
-        #expect(access == nil)
-    }
-
     @Test func videoViewAttachesAndDetachesPlayer() throws {
         let player = AVPlayer()
         let host = NSHostingView(rootView: MoviePlayerView(player: player))
@@ -337,6 +303,72 @@ extension ViewerTests {
             let local = try await source.loadPreview(cloud: .stale, recheck: { _ in .stale })
             #expect(local.details.bytes > 0)
         }
+    }
+}
+
+extension ViewerTests {
+    @Test(arguments: [true, false])
+    func thumbnailPreservesBothEnds(_ portrait: Bool) throws {
+        let width = portrait ? 20 : 100
+        let height = portrait ? 100 : 20
+        let bitmap = try #require(
+            CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        bitmap.setFillColor(gray: 1, alpha: 1)
+        bitmap.fill(bounds)
+        bitmap.setFillColor(gray: 0, alpha: 1)
+        bitmap.fill(bounds.insetBy(dx: portrait ? 0 : 20, dy: portrait ? 20 : 0))
+        let source = try #require(bitmap.makeImage())
+        let content = ThumbnailImage(image: source, scale: 2).frame(width: 54, height: 42)
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = 1
+        let result = try #require(renderer.cgImage)
+        #expect(result.width == 54 && result.height == 42)
+        let pixels = NSBitmapImageRep(cgImage: result)
+        for offset in [5, portrait ? 36 : 48] {
+            let edge = try #require(pixels.colorAt(x: portrait ? 27 : offset, y: portrait ? offset : 21))
+            #expect(edge.alphaComponent > 0.9 && edge.redComponent > 0.9)
+        }
+        let center = try #require(pixels.colorAt(x: 27, y: 21))
+        #expect(center.redComponent < 0.1)
+        let corner = try #require(pixels.colorAt(x: 6, y: 6))
+        #expect(corner.alphaComponent < 0.1)
+    }
+
+    @Test func thumbnailCancellationUsesOriginalRequest() async throws {
+        let url = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let key = ThumbnailRequest(url: url, scale: 2)
+        #expect(key != ThumbnailRequest(url: url, scale: 1))
+        #expect(key != ThumbnailRequest(url: url, scale: 2, size: CGSize(width: 40, height: 40)))
+        var started: QLThumbnailGenerator.Request?
+        var cancelled: QLThumbnailGenerator.Request?
+        weak var access: MediaFile?
+        let task = Task {
+            let source = MediaFile(url)
+            access = source
+            return await key.load(access: source) { request in
+                started = request
+                try? await Task.sleep(for: .seconds(5))
+                return nil
+            } cancel: { request in
+                cancelled = request
+            }
+        }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while started == nil && ContinuousClock.now < deadline { await Task.yield() }
+        #expect(started?.scale == 2)
+        #expect(started?.size == key.size)
+        #expect(access != nil)
+        task.cancel()
+        let image = await task.value
+        while cancelled == nil && ContinuousClock.now < deadline { await Task.yield() }
+        #expect(started === cancelled)
+        #expect(image == nil)
+        #expect(access == nil)
     }
 }
 

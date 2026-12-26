@@ -230,6 +230,18 @@ struct ThumbnailRequest: Equatable, Sendable {
     }
 }
 
+struct ThumbnailImage: View {
+    let image: CGImage
+    let scale: CGFloat
+
+    var body: some View {
+        Image(decorative: image, scale: scale)
+            .resizable()
+            .scaledToFit()
+            .padding(2)
+    }
+}
+
 private struct Thumbnail: View {
     let item: MediaItem
     let videos: VideoThumbnails
@@ -240,7 +252,7 @@ private struct Thumbnail: View {
         let request = ThumbnailRequest(url: item.url, scale: scale, kind: item.kind)
         ZStack {
             if let preview {
-                Image(decorative: preview, scale: scale).resizable().scaledToFill()
+                ThumbnailImage(image: preview, scale: scale)
             } else if !item.cloud.readable {
                 Image(systemName: "icloud").foregroundStyle(.secondary)
             } else {
