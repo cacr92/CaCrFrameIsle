@@ -25,26 +25,45 @@ struct MediaItem: Identifiable, Sendable {
     var id: URL { url }
     let name: String
 
-    init(url: URL, kind: MediaKind, folderAccess: MediaFile?) {
+    struct PreviewID: Hashable, Sendable {
+        let url: URL
+        let modified: Date?
+        let created: Date?
+        let size: Int?
+        let identifier: Data?
+        let unknown: UUID?
+    }
+
+    let previewID: PreviewID
+
+    init(url: URL, kind: MediaKind, folderAccess: MediaFile?, values: URLResourceValues? = nil) {
         self.url = url
         self.kind = kind
         self.folderAccess = folderAccess
         name = url.lastPathComponent
+        previewID = PreviewID(
+            url: url, modified: values?.contentModificationDate, created: values?.creationDate,
+            size: values?.fileSize, identifier: values?.fileResourceIdentifier as? Data,
+            unknown: values?.contentModificationDate == nil || values?.fileSize == nil ? UUID() : nil)
     }
 }
 
 struct MediaLibrary: Sendable, Identifiable {
-    let id = UUID()
+    let id: UUID
     let items: [MediaItem]
     let folder: URL?
 
-    static func read(_ urls: [URL]) async throws -> Self {
+    static func read(_ urls: [URL], refreshing previous: Self? = nil) async throws -> Self {
         guard !urls.isEmpty, urls.allSatisfy(\.isFileURL) else {
             throw CocoaError(.fileReadUnsupportedScheme)
         }
-        let first = MediaFile(urls[0])
+        if let previous {
+            guard urls.count == 1, previous.folder == urls.first else { throw CocoaError(.fileReadUnknown) }
+        }
+        let first = previous?.items.first?.folderAccess ?? MediaFile(urls[0])
         let directory =
             urls.count == 1 && (try? first.url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        if previous != nil && !directory { throw CocoaError(.fileReadNoSuchFile) }
         var items: [MediaItem] = []
         if directory {
             try enumerate(first.url) { url in
@@ -59,10 +78,13 @@ struct MediaLibrary: Sendable, Identifiable {
             }
         }
         try Task.checkCancellation()
-        return Self(items: items, folder: directory ? first.url : nil)
+        return Self(id: previous?.id ?? UUID(), items: items, folder: directory ? first.url : nil)
     }
 
-    private static let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .contentTypeKey]
+    private static let keys: Set<URLResourceKey> = [
+        .isRegularFileKey, .isSymbolicLinkKey, .contentTypeKey,
+        .fileResourceIdentifierKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey,
+    ]
 
     private static func inspect(_ url: URL, folder: MediaFile?) -> MediaItem? {
         let access = folder ?? MediaFile(url)
@@ -71,7 +93,7 @@ struct MediaLibrary: Sendable, Identifiable {
             let type = values?.contentType ?? UTType(filenameExtension: url.pathExtension),
             let kind = MediaKind(type)
         else { return nil }
-        return MediaItem(url: url, kind: kind, folderAccess: folder)
+        return MediaItem(url: url, kind: kind, folderAccess: folder, values: values)
     }
 
     static func enumerate(_ folder: URL, visit: (URL) -> Void) throws {
@@ -150,6 +172,7 @@ final class BrowserModel {
     struct OpenRequest: Identifiable {
         let id = UUID()
         let urls: [URL]
+        var refreshing: MediaLibrary?
     }
 
     var selected: MediaItem? {
@@ -167,6 +190,11 @@ final class BrowserModel {
         request = OpenRequest(urls: urls)
     }
 
+    func refresh() {
+        guard request == nil, let library, let folder = library.folder else { return }
+        request = OpenRequest(urls: [folder], refreshing: library)
+    }
+
     func load(_ pending: OpenRequest) async {
         guard request?.id == pending.id else { return }
         defer {
@@ -178,17 +206,22 @@ final class BrowserModel {
         guard !Task.isCancelled else { return }
         isLoading = true
         do {
-            let result = try await MediaLibrary.read(pending.urls)
+            let result = try await MediaLibrary.read(pending.urls, refreshing: pending.refreshing)
             guard request?.id == pending.id, !Task.isCancelled else { return }
             guard !result.items.isEmpty else {
                 openError = result.folder == nil ? "请选择可读取的图片或视频。" : "这个文件夹的当前层级没有可浏览的图片或视频。"
                 return
             }
-            library = nil
-            clearFilters()
-            library = result
-            visible = result.items
-            index = 0
+            if pending.refreshing != nil {
+                library = result
+                refilter(keepNeighbors: true)
+            } else {
+                library = nil
+                clearFilters()
+                library = result
+                visible = result.items
+                index = 0
+            }
             openError = nil
         } catch {
             if !Task.isCancelled && request?.id == pending.id { openError = error.localizedDescription }
@@ -208,13 +241,24 @@ final class BrowserModel {
         if canMove(by: offset) { index = index.map { $0 + offset } }
     }
 
-    private func refilter() {
+    private func refilter(keepNeighbors: Bool = false) {
+        let old = visible
         let previous = selected?.id
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         visible =
             library?.items.filter {
                 (kind == nil || kind == $0.kind) && (term.isEmpty || $0.name.localizedStandardContains(term))
             } ?? []
-        index = visible.firstIndex { $0.id == previous } ?? visible.indices.first
+        if let match = visible.firstIndex(where: { $0.id == previous }) {
+            index = match
+        } else if keepNeighbors, let current = index, !visible.isEmpty {
+            let positions = Dictionary(
+                uniqueKeysWithValues: visible.enumerated().map { ($0.element.id, $0.offset) })
+            let next = old.dropFirst(current + 1).lazy.compactMap { positions[$0.id] }.first
+            let prior = old.prefix(current).reversed().lazy.compactMap { positions[$0.id] }.first
+            index = next ?? prior ?? visible.indices.first
+        } else {
+            index = visible.indices.first
+        }
     }
 }

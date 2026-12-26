@@ -173,7 +173,7 @@ struct ViewerTests {
         #expect(browser.selected?.kind == .photo)
         browser.move(by: 1)
         let movie = try await rendered(AVPlayerView.self, in: host)
-        #expect(movie.player?.currentItem != nil)
+        try await verifyRefresh(browser, in: host, movie: movie)
         #expect(browser.selected?.name == "02-video.mp4")
         #expect(!browser.canMove(by: 1))
         browser.showInfo = false
@@ -184,6 +184,21 @@ struct ViewerTests {
         #expect(browser.visible.count == 1)
         #expect(browser.selected?.kind == .movie)
         #expect(!browser.canMove(by: -1))
+    }
+
+    private func verifyRefresh(_ browser: BrowserModel, in host: NSView, movie: AVPlayerView) async throws {
+        let player = try #require(movie.player)
+        #expect(player.currentItem != nil)
+        browser.refresh()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while browser.request != nil && ContinuousClock.now < deadline {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        host.layoutSubtreeIfNeeded()
+        #expect(browser.request == nil)
+        #expect(browser.openError == nil)
+        #expect(movie.player === player)
     }
 
     private func rendered<T: NSView>(_ type: T.Type, in host: NSView) async throws -> T {

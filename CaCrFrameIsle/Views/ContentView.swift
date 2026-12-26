@@ -85,7 +85,7 @@ private struct MediaBrowser: View {
             Group {
                 if let item = browser.selected {
                     MediaPreview(item: item, decoder: decoder, showInfo: $browser.showInfo)
-                        .id(item.id)
+                        .id(item.previewID)
                 } else {
                     ContentUnavailableView(
                         "没有匹配的文件", systemImage: "magnifyingglass",
@@ -98,6 +98,12 @@ private struct MediaBrowser: View {
                     Menu("打开", systemImage: "folder") {
                         Button("打开文件…") { browser.choose(.files) }
                         Button("打开文件夹…") { browser.choose(.folder) }
+                    }
+                    if browser.library?.folder != nil {
+                        Button("刷新文件夹", systemImage: "arrow.clockwise") { browser.refresh() }
+                            .disabled(browser.request != nil)
+                            .help("刷新文件夹")
+                            .accessibilityIdentifier("refreshFolder")
                     }
                     Button("上一个", systemImage: "chevron.left") { browser.move(by: -1) }
                         .disabled(!browser.canMove(by: -1))

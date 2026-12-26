@@ -140,6 +140,84 @@ struct BrowserTests {
         #expect(browser.index == 2)
     }
 
+}
+
+extension BrowserTests {
+    @MainActor @Test func refreshPreservesSelectionAndFindsSurvivingNeighbors() async throws {
+        let folder = try TestFolder(names: ["p1.jpg", "p2.jpg", "p3.jpg", "p4.mov", "other.heic"])
+        defer { try? folder.remove() }
+        let browser = BrowserModel()
+        func finish() async throws {
+            let pending = try #require(browser.request)
+            await browser.load(pending)
+        }
+        browser.open([folder.url])
+        try await finish()
+        browser.kind = .photo
+        browser.query = "p"
+        browser.select(folder.url.appending(path: "p2.jpg"))
+        let original = try #require(browser.selected)
+        let libraryID = browser.library?.id
+        try Data().write(to: folder.url.appending(path: "p0.jpg"))
+        browser.refresh()
+        try await finish()
+        #expect(browser.library?.id == libraryID)
+        #expect(browser.selected?.folderAccess === original.folderAccess)
+        #expect(browser.selected?.previewID == original.previewID)
+        #expect(browser.index == 2)
+        #expect(browser.visible.count == 4)
+        try Data([1, 2]).write(to: original.url, options: .atomic)
+        browser.refresh()
+        try await finish()
+        #expect(browser.selected?.url == original.url)
+        #expect(browser.selected?.previewID != original.previewID)
+        try FileManager.default.removeItem(at: original.url)
+        browser.refresh()
+        try await finish()
+        #expect(browser.selected?.name == "p3.jpg")
+        try FileManager.default.removeItem(at: folder.url.appending(path: "p3.jpg"))
+        browser.refresh()
+        try await finish()
+        #expect(browser.selected?.name == "p1.jpg")
+        #expect(browser.kind == .photo)
+        #expect(browser.query == "p")
+        browser.refresh()
+        browser.query = "missing"
+        try await finish()
+        #expect(browser.visible.isEmpty)
+        #expect(browser.selected == nil)
+        #expect(browser.openError == nil)
+    }
+
+    @MainActor @Test func refreshCannotReplaceANewerOpenOrClearAWorkingList() async throws {
+        let folder = try TestFolder(names: ["one.png"])
+        defer { try? folder.remove() }
+        let file = folder.url.appending(path: "one.png")
+        let browser = BrowserModel()
+        browser.open([folder.url])
+        let initial = try #require(browser.request)
+        await browser.load(initial)
+        try FileManager.default.removeItem(at: file)
+        browser.refresh()
+        let empty = try #require(browser.request)
+        browser.refresh()
+        #expect(browser.request?.id == empty.id)
+        await browser.load(empty)
+        #expect(browser.openError != nil)
+        #expect(browser.selected?.url == file)
+        try Data().write(to: file)
+        browser.refresh()
+        let stale = try #require(browser.request)
+        browser.open([file])
+        let newest = try #require(browser.request)
+        await browser.load(newest)
+        await browser.load(stale)
+        #expect(browser.library?.folder == nil)
+        #expect(browser.openError == nil)
+        browser.refresh()
+        #expect(browser.request == nil)
+    }
+
     @MainActor @Test func windowsKeepIndependentSelectionsForSameNamedFiles() async throws {
         let first = try TestFolder(names: ["same.png"])
         defer { try? first.remove() }

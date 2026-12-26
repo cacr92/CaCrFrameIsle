@@ -38,7 +38,7 @@ struct MediaSidebar: View {
                     )
                 ) { item in
                     HStack(spacing: 10) {
-                        Thumbnail(item: item)
+                        Thumbnail(item: item).id(item.previewID)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.name).lineLimit(1).truncationMode(.middle)
                             Text(item.kind.rawValue)
