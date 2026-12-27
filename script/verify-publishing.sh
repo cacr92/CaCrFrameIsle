@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# 只在临时仓库比较版本。发布演练使用本地替身，不访问 GitHub 或发布密钥。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p .build
+tmp=$(mktemp -d "$PWD/.build/publish-check.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+
+/usr/bin/ruby -ryaml <<'RUBY'
+  workflow = YAML.load_file(".github/workflows/ci.yml")
+  events = workflow["on"] || workflow[true]
+  abort "发布触发条件错误" unless events == {"push"=>{"branches"=>["main"],"paths"=>["Config/Version.xcconfig"]}}
+  jobs = workflow.fetch("jobs")
+  release = jobs.fetch("release")
+  abort "版本比较未使用整次推送" unless jobs.fetch("version").fetch("steps").any? { |step|
+    step.dig("env", "BEFORE") == "${{ github.event.before }}" && step["run"].include?("version.sh")
+  }
+  gate = "needs.version.outputs.changed"
+  abort "发布缺少检查门槛" unless jobs.fetch("check").fetch("if").include?(gate) &&
+    release.fetch("needs").sort == %w[check version] && release.fetch("if").include?(gate)
+  abort "发布权限错误" unless workflow["permissions"] == {"contents"=>"read"} &&
+    release["environment"] == "release" && release["permissions"] == {"contents"=>"write"}
+  abort "发布步骤顺序错误" unless release["steps"].map { |step| step["run"] }.compact ==
+    ["./script/package-distribution.sh", "./script/update.sh distribution", "make verify-update", "./script/publish-release.sh"]
+RUBY
+
+mkdir -p "$tmp"/{bin,Config,script}
+cp script/{publish-release,version}.sh "$tmp/script/"
+cd "$tmp"
+unset GITHUB_REPOSITORY GITHUB_SHA GITHUB_REF GH_TOKEN GITHUB_TOKEN GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
+git init --quiet
+git config user.name '版本测试'
+git config user.email 'version@example.invalid'
+snapshot() {
+    printf 'MARKETING_VERSION = %s\n' "$1" > Config/Version.xcconfig
+    git add Config/Version.xcconfig
+    git commit-tree "$(git write-tree)" -m '验证版本比较' "${@:2}"
+}
+old=$(snapshot 0.0.1)
+next=$(snapshot 0.0.2 -p "$old")
+snapshot '0.0.2  // 只改格式' -p "$next" >/dev/null
+[[ $(./script/version.sh "$old") == changed=true && $(./script/version.sh "$next") == changed=false ]]
+snapshot 0.0.1 -p "$next" >/dev/null
+[[ $(./script/version.sh "$next") == changed=true && $(./script/version.sh "$old") == changed=false ]]
+if printf 'MARKETING_VERSION = bad\n' | ./script/version.sh --stdin 2>/dev/null; then exit 1; fi
+
+export GITHUB_SHA=$old
+export PATH="$tmp/bin:$PATH" RUNNER_TEMP="$tmp"
+mkdir -p dist/updates/v0.0.1
+touch dist/updates/v0.0.1/{appcast.xml,CaCrFrameIsle-0.0.1.dmg,CaCrFrameIsle-0.0.1.dmg.sha256}
+for stub in bin/codesign script/update.sh script/release-notes.sh; do
+    printf '#!/bin/bash\nexit 0\n' > "$stub"
+done
+cat > bin/git <<'STUB'
+#!/bin/bash
+case "$1" in
+    status) exit 0 ;;
+    rev-parse) echo "$GITHUB_SHA" ;;
+    *) exit 2 ;;
+esac
+STUB
+cat > bin/gh <<'STUB'
+#!/bin/bash
+set -eu
+echo "$*" >> requests
+case "$*" in
+    *contents/Config/Version*) if [[ $CASE == stale ]]; then echo 'MARKETING_VERSION = 0.0.2'; else cat Config/Version.xcconfig; fi ;;
+    *compare/*) echo '{"status":"identical"}' ;;
+    *matching-refs/*) if [[ $CASE == tag ]]; then echo '[{"ref":"refs/tags/v0.0.1"}]'; else echo '[]'; fi ;;
+    *--paginate*) if [[ $CASE == draft ]]; then echo '[{"tag_name":"v0.0.1"}]'; else echo '[]'; fi ;;
+    *'--method POST'*) jq '. + {id:42, assets:[]}' > draft.json; cat draft.json ;;
+    'release upload '*)
+        [[ $CASE != upload ]] || exit 1
+        shift 3
+        [[ $# == 5 && $4 == --repo && $5 == cacr92/CaCrFrameIsle ]]
+        for file in "$1" "$2" "$3"; do
+            hash=$(shasum -a 256 "$file" | cut -d ' ' -f 1)
+            [[ $CASE != digest ]] || hash=wrong
+            jq -n --arg name "${file##*/}" --arg digest "sha256:$hash" '{name:$name,digest:$digest,size:0,state:"uploaded"}'
+        done > assets.json
+        jq --slurpfile files assets.json '.assets=$files' draft.json > uploaded.json
+        mv uploaded.json draft.json ;;
+    *'--method PATCH'*) jq '.draft=false' draft.json > published.json; cat published.json ;;
+    *'--method DELETE'*) touch discarded ;;
+    */releases/42) cat draft.json ;;
+    */releases/latest) cat published.json ;;
+    */git/ref/tags/v0.0.1) jq -n --arg sha "$GITHUB_SHA" '{object:{sha:$sha}}' ;;
+    *) exit 2 ;;
+esac
+STUB
+chmod +x bin/* script/*.sh
+[[ $(command -v gh) == "$tmp/bin/gh" ]]
+export CASE
+for CASE in stale tag draft upload digest ok; do
+    : > requests
+    result=0
+    ./script/publish-release.sh > "$CASE.log" 2>&1 || result=$?
+    if [[ $CASE == ok ]]; then
+        if [[ $result != 0 ]] || ! grep -q -- '--method PATCH .*draft=false .*make_latest=true' requests ||
+            grep -q -- '--method DELETE' requests; then cat "$CASE.log"; exit 1; fi
+    else
+        [[ $result != 0 ]] && ! grep -q -- '--method PATCH' requests || exit 1
+        case $CASE in
+            stale|tag|draft) ! grep -q -- '--method' requests || exit 1 ;;
+            upload|digest) grep -q -- '--method DELETE .*/releases/42' requests || { cat "$CASE.log" requests; exit 1; } ;;
+        esac
+    fi
+done
+echo '发布门槛、多提交推送、回退、格式变化、过期任务、同名保护、附件校验和草稿清理均已验证。'

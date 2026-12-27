@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# 不联网发布。检查阶段仅使用一次性测试密钥，正式签名只使用本项目的钥匙串条目。
+# 生成更新附件，不联网发布。分发密钥只通过标准输入交给 Sparkle。
+set +x
 set -euo pipefail
+if [[ ${1:-} == distribution ]]; then
+    private_key=${SPARKLE_PRIVATE_KEY:?缺少 Sparkle 更新签名密钥}
+    unset SPARKLE_PRIVATE_KEY
+fi
 cd "$(dirname "$0")/.."
 
 mode=${1:-update}
@@ -19,6 +24,10 @@ verify_update() {
 
 case "$mode" in
     verify-update) verify_update "$output"; exit 0 ;;
+    distribution)
+        codesign --verify --strict "dist/$dmg"
+        (cd dist && shasum -a 256 "$dmg" | cmp - "$dmg.sha256")
+        ;;
     update)
         ./script/package.sh package
         if ! key=$("$tools/generate_keys" --account "$account" -p) || [[ "$key" != "$public_key" ]]; then
@@ -47,6 +56,8 @@ fi
 sign_update() {
     if [[ "$mode" == sample ]]; then
         printf '%s\n' "${pair#* }" | "$tools/sign_update" --ed-key-file - "$@"
+    elif [[ "$mode" == distribution ]]; then
+        printf '%s\n' "$private_key" | "$tools/sign_update" --ed-key-file - "$@"
     else
         "$tools/sign_update" --account "$account" "$@"
     fi
@@ -55,14 +66,7 @@ sign_update() {
 # 直接签署已经只读挂载校验过的 DMG，避免重新挂载或混入上次发布的文件。
 minimum=$(plutil -extract LSMinimumSystemVersion raw -o - .build/Build/Products/Release/CaCrFrameIsle.app/Contents/Info.plist)
 attributes=$(sign_update "$work/$dmg")
-notes=$(awk -v version="$version" '
-    /^## / { section = $2; next }
-    section == version || section == "未发布" {
-        sub(/^### /, "")
-        notes[section] = notes[section] $0 "\n"
-    }
-    END { printf "%s", notes[version] ? notes[version] : notes["未发布"] }
-' CHANGELOG.md | jq -Rs -r '@html')
+notes=$(./script/release-notes.sh | jq -Rs -r '@html')
 cat > "$work/appcast.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">

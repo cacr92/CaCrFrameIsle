@@ -29,6 +29,7 @@ lint:
 	plutil -lint CaCrFrameIsle/Resources/Info.plist Config/CaCrFrameIsle.entitlements CaCrFrameIsle.xcodeproj/project.pbxproj
 	./script/check.sh project
 	./script/verify-isolation.sh
+	./script/verify-publishing.sh
 	./script/verify-release-sources.sh
 
 debug unit ui test test-all asan tsan release:

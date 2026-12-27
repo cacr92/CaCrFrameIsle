@@ -48,3 +48,37 @@ jobs:
             .build/reports/*.log
           if-no-files-found: ignore
           retention-days: 7
+
+  release:
+    needs: [version, check]
+    if: >-
+      github.repository == 'cacr92/CaCrFrameIsle' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.version.outputs.changed == 'true' && needs.check.result == 'success'
+    runs-on: macos-26
+    timeout-minutes: 25
+    environment: release
+    concurrency:
+      group: release-main
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 构建并签署通用应用和 DMG
+        env:
+          RELEASE_CERTIFICATE_P12: ${{ secrets.RELEASE_CERTIFICATE_P12 }}
+          RELEASE_CERTIFICATE_PASSWORD: ${{ secrets.RELEASE_CERTIFICATE_PASSWORD }}
+        run: ./script/package-distribution.sh
+      - name: 签署更新清单和安装包
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: ./script/update.sh distribution
+      - name: 使用应用公钥验证发布附件
+        run: make verify-update
+      - name: 验证草稿附件并发布 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./script/publish-release.sh

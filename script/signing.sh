@@ -35,7 +35,12 @@ create_identity() {
 
 case "${1:-}" in
     setup|id) ;;
-    *) echo '用法为 signing.sh setup 或 signing.sh id' >&2; exit 2 ;;
+    release-id)
+        name='CaCrFrameIsle Release'
+        keychain=${2:?缺少发布专用钥匙串}
+        [[ -f "$keychain" ]] || exit 1
+        ;;
+    *) echo '请指定 setup、id 或 release-id。' >&2; exit 2 ;;
 esac
 
 fingerprint=$(identity)
@@ -48,6 +53,10 @@ if [[ -z "$fingerprint" && "$1" == setup ]]; then
     fingerprint=$(identity)
 fi
 if [[ ! "$fingerprint" =~ ^[[:xdigit:]]{40}$ ]]; then
+    if [[ "$1" == release-id ]]; then
+        echo "发布钥匙串中需要唯一的 $name 签名身份。" >&2
+        exit 1
+    fi
     echo "需要唯一的 $name 签名身份。首次使用请运行 make setup-signing。" >&2
     exit 1
 fi
@@ -62,7 +71,7 @@ if ! cert_id=$(/usr/bin/openssl x509 -noout -checkend 0 -sha1 -fingerprint <<<"$
     echo "签名证书已过期、无法读取或与身份不匹配，请在登录钥匙串中核对 $name。" >&2
     exit 1
 fi
-if [[ "$1" == id ]]; then
+if [[ "$1" != setup ]]; then
     echo "$fingerprint"
 else
     echo "登录钥匙串中的签名身份已就绪 · $name"

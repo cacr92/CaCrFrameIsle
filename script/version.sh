@@ -24,6 +24,11 @@ read_version() {
     '
 }
 
+if [[ ${1:-} == --stdin ]]; then
+    read_version
+    exit 0
+fi
+
 current=$(read_version < Config/Version.xcconfig)
 if [[ $# == 0 ]]; then
     echo "$current"
@@ -32,6 +37,10 @@ fi
 
 # Use the push base, not HEAD^, so a multi-commit push is compared as a whole.
 [[ $# == 1 && $1 =~ ^[0-9a-f]{40}$ ]] || exit 2
+if [[ "$1" == 0000000000000000000000000000000000000000 ]]; then
+    echo 'changed=false'
+    exit 0
+fi
 previous=$(git show "$1:Config/Version.xcconfig" | read_version)
 if [[ "$previous" == "$current" ]]; then
     echo 'changed=false'

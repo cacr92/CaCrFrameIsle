@@ -52,9 +52,9 @@ make verify-installed
 
 日常开发、测试和 `make release` 使用 Xcode 临时签名，不需要创建证书。打包时只对 Release 副本重新签名，使用登录钥匙串中的 `CaCrFrameIsle Self-Signed`。再次运行 `make setup-signing` 会复用已有身份。脚本清理临时密钥和导入文件，不更改系统信任设置。
 
-本机自签名证书没有 Apple Team ID。为加载 Sparkle，打包脚本仅在本机自签名副本上加入[关闭动态库验证的例外](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.disable-library-validation)。这会放宽该副本加载第三方动态库的限制。脚本从内向外签名并核对框架、下载服务、安装服务和辅助程序，保留强化运行时和只读沙盒。工程的原始权限和 Xcode 归档不含这条例外。
+本机和发布用的自签名证书均没有 Apple Team ID。为加载 Sparkle，打包脚本仅在自签名副本上加入[关闭动态库验证的例外](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.disable-library-validation)。这会放宽该副本加载第三方动态库的限制。脚本从内向外签名并核对框架、下载服务、安装服务和辅助程序，保留强化运行时和只读沙盒。工程的原始权限和 Xcode 归档不含这条例外。
 
-本机自签名包未做 Apple 公证。面向其他 Mac 公开分发前，请按 [Apple 的分发与公证说明](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/) 单独处理 Developer ID 签名和公证。
+当前 GitHub 发布包与本机包使用不同的自签名证书，均未做 Apple 公证。首次打开时 macOS 可能拦截。需要 Apple 认可的签名时，请按 [Apple 的分发与公证说明](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/) 单独处理 Developer ID 签名和公证。
 
 ## 软件更新
 
@@ -62,7 +62,7 @@ make verify-installed
 
 - 应用运行时默认每天检查一次。发现新版本后，可安装并重新启动、稍后提醒或跳过这个版本。手动检查可以重新查看跳过的版本。
 - 「自动下载并安装更新」默认关闭。启用后，Sparkle 可在后台准备更新，退出应用时完成安装。关闭自动检查也会暂停自动下载，仍可手动检查。
-- 首次使用需要安装包含更新功能的版本，并从可写的应用目录启动。旧版无法自行添加这个功能。首次发布包含 `appcast.xml` 的正式版之前，检查会报告无法获取更新。网络不可用时可稍后重试。
+- 首次使用需要安装包含更新功能的版本，并从可写的应用目录启动。旧版无法自行添加这个功能。网络不可用时可稍后重试。
 
 更新源为 GitHub 标记的[最新正式版清单](https://github.com/cacr92/CaCrFrameIsle/releases/latest/download/appcast.xml)。应用验证清单签名和应用标识，下载后在解包前验证 DMG 签名。清单内嵌纯文本说明，下载地址固定到对应版本的标签。更新不会上传媒体文件、目录路径或书签。
 
@@ -142,13 +142,22 @@ Debug 和 Release 构建遇到警告或错误时会停止，完整日志分别�
 
 ### 准备 GitHub 更新
 
-应用签名和 Sparkle 更新签名各用一把密钥。应用内的 `SUPublicEDKey` 对应登录钥匙串中账户为 `com.cacr.frameisle` 的 Sparkle 条目。发布机须保留该私钥并安全备份，换机时按 [Sparkle 密钥说明](https://sparkle-project.org/documentation/#3-segue-for-security-concerns) 恢复原密钥。丢失私钥后，已安装的应用无法信任新密钥签发的更新。不要把私钥放在仓库、测试机、构建日志或发布附件里。
+1. 修改 [版本文件](Config/Version.xcconfig) 中的 `MARKETING_VERSION`，使用未发布过的更高版本号，并更新 [变更记录](CHANGELOG.md)。应用版本、构建号和标签均来自这一项。发布说明优先取同版本的小节，没有时取“未发布”。
+2. 将改动推送到 `main`。[工作流](.github/workflows/ci.yml) 比较整次推送前后的版本值。只改注释、空白或同一次推送中先改再还原，均不会触发构建、签名和发布。版本回退也会触发检查，已有版本的标签和附件不会被覆盖。
+3. `make check` 全部通过后，发布任务在独立的 macOS 运行器上构建通用应用，签署内嵌服务、框架、应用和 DMG。随后用 Sparkle 签署 DMG 和更新清单，再用应用内公钥独立验签。
+4. [发布脚本](script/publish-release.sh) 为通过检查的提交创建草稿，上传 `appcast.xml`、`CaCrFrameIsle-<版本>.dmg` 和同名 `.dmg.sha256`。逐项核对 GitHub 返回的文件名、上传状态、大小和 SHA-256，确认主分支仍为待发布版本后，将草稿发布为最新正式版并核对标签和附件。上传失败只清理本次创建的草稿。
 
-1. 在准备发布的提交中确认 [版本号](Config/Version.xcconfig) 高于上个正式版，更新 [变更记录](CHANGELOG.md)。应用构建号和显示版本都取自 `MARKETING_VERSION`。清单优先读取对应版本的变更说明，找不到时取「未发布」。
-2. 在签名机器上运行 `make check`、`make update` 和 `make verify-update`。生成的三个文件在 `dist/updates/v<版本>/`。普通 `make package` 不需要更新密钥。检查和 CI 只用一次性密钥验证签名样本。
-3. 确认分发范围和签名符合要求后，将对应提交发布为 `v<版本>`，把该目录中的 `appcast.xml`、`CaCrFrameIsle-<版本>.dmg` 和同名 `.dmg.sha256` 一起上传到同一个 GitHub Release，标记为最新正式版。保持文件名和内容不变。重新打包必须重新生成清单。
+发布任务串行执行。其他任务使用只读权限，仅发布任务获准写入仓库内容。在仓库的 `release` 环境中将部署分支限制为 `main`，配置以下 GitHub Actions 密钥。
 
-GitHub Actions 只做版本变更检查，没有发布权限。以上命令沿用本机自签名流程。公开分发涉及的 Developer ID 签名和公证须在更新签名之前完成。
+| 环境密钥 | 用途 |
+| --- | --- |
+| `RELEASE_CERTIFICATE_P12` | 包含私钥的加密 PKCS#12 文件，编码为单行 Base64。证书名称为 `CaCrFrameIsle Release`。 |
+| `RELEASE_CERTIFICATE_PASSWORD` | 解密发布证书。发布任务仅在临时钥匙串中导入身份，退出时删除。 |
+| `SPARKLE_PRIVATE_KEY` | 对应应用内 `SUPublicEDKey` 的 Sparkle 私钥，按官方工具导出的单行文本原样保存。 |
+
+应用签名和更新签名分别使用独立密钥。发布机须妥善保管原密钥，换机时按 [Sparkle 密钥说明](https://sparkle-project.org/documentation/#3-segue-for-security-concerns) 恢复。不要将私钥、证书包、密码或令牌写入仓库、共享测试机、日志或发布附件。密钥缺失、签名不符时停止发布。
+
+本机 `make package` 和 `make update` 继续使用本机自签名身份，后者使用登录钥匙串中账户为 `com.cacr.frameisle` 的 Sparkle 密钥生成附件。两者都不向 GitHub 上传文件。`make verify-update` 可以在没有私钥的情况下复核 `dist/updates/v<版本>/` 中的附件。
 
 ### 共享测试环境
 
@@ -177,7 +186,7 @@ GitHub Actions 只做版本变更检查，没有发布权限。以上命令沿�
 - [App](CaCrFrameIsle/App) 管理窗口和菜单，[Models](CaCrFrameIsle/Models) 管理目录、选中项与媒体读取，[Views](CaCrFrameIsle/Views) 负责侧栏、预览和信息面板。
 - 修改目标、目录或构建配置后运行 `make generate`，核对并同步提交工程、共享 Scheme 的变更。
 - Debug、Release 和 DMG 文件名都取自 [Config/Version.xcconfig](Config/Version.xcconfig) 的 `MARKETING_VERSION`。只改版本无需重新生成工程。[变更记录](CHANGELOG.md) 独立维护。
-- [GitHub Actions](.github/workflows/ci.yml) 只监听 `main` 上版本文件的推送。比较整次推送前后的版本值，只有值变化才运行 `make check`。普通推送、PR 和标签不会触发工作流。
+- [GitHub Actions](.github/workflows/ci.yml) 只监听 `main` 上版本文件的推送。只有版本值变化且 `make check` 通过后才签名并发布。普通推送、PR 和标签不会触发工作流。
 
 ## 常见问题
 

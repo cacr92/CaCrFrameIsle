@@ -5,11 +5,16 @@ cd "$(dirname "$0")/.."
 mode=${1:-package}
 case "$mode" in
     package|install) ;;
+    distribution) keychain=${2:?缺少发布专用钥匙串} ;;
     *) echo '用法为 make package 或 make install' >&2; exit 2 ;;
 esac
 
 name=CaCrFrameIsle
-identity=$(./script/signing.sh id)
+if [[ $mode == distribution ]]; then
+    identity=$(./script/signing.sh release-id "$keychain")
+else
+    identity=$(./script/signing.sh id)
+fi
 # 直接调用打包脚本也要重建并检查当前源码，不能复用上一次成功留下的应用。
 ./script/check.sh release
 dmg="$name-$(./script/version.sh).dmg"
@@ -33,7 +38,7 @@ trap cleanup EXIT
 mkdir "$stage"
 app="$stage/$name.app"
 ditto ".build/Build/Products/Release/$name.app" "$app"
-# 自签名证书没有 Apple Team ID。仅为本机打包副本关闭动态库验证，工程权限和归档保持不变。
+# 自签名证书没有 Apple Team ID。仅为自签名副本关闭动态库验证，工程权限和归档保持不变。
 entitlements="$work/local.entitlements"
 codesign -d --entitlements - --xml "$app" > "$entitlements" 2>/dev/null
 plutil -insert 'com\.apple\.security\.cs\.disable-library-validation' -bool YES "$entitlements"
@@ -41,6 +46,7 @@ plutil -insert 'com\.apple\.security\.cs\.disable-library-validation' -bool YES 
 framework="$app/Contents/Frameworks/Sparkle.framework"
 sparkle="$framework/Versions/B"
 sign=(codesign --force --sign "$identity" --options runtime --timestamp=none)
+if [[ $mode == distribution ]]; then sign+=(--keychain "$keychain"); fi
 "${sign[@]}" "$sparkle/XPCServices/Installer.xpc"
 "${sign[@]}" --preserve-metadata=entitlements "$sparkle/XPCServices/Downloader.xpc"
 "${sign[@]}" "$sparkle/Autoupdate"
@@ -54,10 +60,17 @@ ln -s /Applications "$stage/Applications"
 mount=$(mktemp -d "${TMPDIR:-/tmp}/CaCrFrameIsle.mount.XXXXXXXX")
 if diskutil image create from --help >/dev/null 2>&1; then
     diskutil image create from --format UDZO --volumeName "$name" "$stage" "$work/$dmg"
+else
+    hdiutil create -srcfolder "$stage" -volname "$name" -format UDZO "$work/$dmg"
+fi
+if [[ $mode == distribution ]]; then
+    codesign --sign "$identity" --keychain "$keychain" --timestamp=none "$work/$dmg"
+    codesign --verify --strict -R="certificate leaf = H\"$identity\"" "$work/$dmg"
+fi
+if diskutil image create from --help >/dev/null 2>&1; then
     hdiutil verify "$work/$dmg" >/dev/null
     diskutil image attach --readOnly --nobrowse --mountPoint "$mount" "$work/$dmg"
 else
-    hdiutil create -srcfolder "$stage" -volname "$name" -format UDZO "$work/$dmg"
     hdiutil attach -readonly -nobrowse -noautoopen -verify -mountpoint "$mount" "$work/$dmg"
 fi
 mounted=true
