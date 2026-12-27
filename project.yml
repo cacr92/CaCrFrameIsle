@@ -8,6 +8,9 @@ options:
 configFiles:
   Debug: Config/Version.xcconfig
   Release: Config/Version.xcconfig
+packages:
+  Sparkle:
+    path: Config/Sparkle
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -16,7 +19,7 @@ settings:
     GENERATE_INFOPLIST_FILE: YES
     CODE_SIGN_IDENTITY: "-"
     CODE_SIGN_STYLE: Manual
-    CURRENT_PROJECT_VERSION: 1
+    CURRENT_PROJECT_VERSION: "$(MARKETING_VERSION)"
   configs:
     Debug:
       CLANG_COVERAGE_MAPPING: YES
@@ -26,6 +29,8 @@ targets:
     platform: macOS
     configFiles:
       Release: Config/Release.xcconfig
+    dependencies:
+      - package: Sparkle
     sources:
       - path: CaCrFrameIsle
         excludes:

@@ -21,12 +21,17 @@ case "$mode" in
             fi
             reports=$MACOS_TEST_RESULTS
             export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+            # test-all 的五次子调用共用本次快照。
+            if [[ ! -f Config/Sparkle/Sparkle.zip ]]; then
+                mv dist/dependencies/Sparkle.zip Config/Sparkle/
+            fi
         elif [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted &&
             $(/usr/sbin/sysctl -n hw.model) =~ ^VirtualMac[0-9]+,[0-9]+$ ]]; then
             # 版本工作流已有独立的 macOS 桌面，无需嵌套虚拟机。
             hosted=YES
         else
-            inputs=(--input project.yml --input script/verify-tests.jq)
+            ./script/prepare-sparkle.sh
+            inputs=(--input project.yml --input script/verify-tests.jq --input dist/dependencies/Sparkle.zip)
             while IFS= read -r -d '' file; do
                 inputs+=(--input "$file")
             done < <(git ls-files -z --cached --others --exclude-standard -- "$name" "${name}Tests" \
@@ -98,6 +103,7 @@ check_release() {
     fi
     ./script/verify-app.sh "$app"
     ./script/verify-release.sh "$app"
+    ./script/update.sh sample
 }
 
 case "$mode" in

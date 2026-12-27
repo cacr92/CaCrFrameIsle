@@ -4,6 +4,30 @@
 <dict>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.photography</string>
+    <key>SUFeedURL</key>
+    <string>https://github.com/cacr92/CaCrFrameIsle/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>r8WkW5Nnxb0o/amYG2GTe9iTu062LSaJus5VyweGmYc=</string>
+    <key>SUEnableInstallerLauncherService</key>
+    <true/>
+    <key>SUEnableDownloaderService</key>
+    <true/>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUScheduledCheckInterval</key>
+    <integer>86400</integer>
+    <key>SUAutomaticallyUpdate</key>
+    <false/>
+    <key>SURequireSignedFeed</key>
+    <true/>
+    <key>SURequireFeedBundleIdentifier</key>
+    <true/>
+    <key>SUSignedFeedFailureExpirationInterval</key>
+    <integer>0</integer>
+    <key>SUVerifyUpdateBeforeExtraction</key>
+    <true/>
+    <key>SUAllowsKeyRotationBeforeExtraction</key>
+    <false/>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>

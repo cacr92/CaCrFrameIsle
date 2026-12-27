@@ -29,6 +29,28 @@ extension ViewerTests {
         Attachment.record(data, named: name)
     }
 
+    @Test func updateSettingsAndMenuStayOfflineInTestHost() async throws {
+        let updates = SoftwareUpdates()
+        try #require(!updates.canCheck && updates.startError == nil)
+        let view = UpdateSettings(updates: updates).background(Color(nsColor: .windowBackgroundColor))
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: host.fittingSize),
+            styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.contentView = host
+        defer {
+            window.contentView = nil
+            #expect(host.window == nil)
+            #expect(!window.isVisible && !window.isKeyWindow && !window.isMainWindow)
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        try recordLayout(host, name: "UpdateSettings.png")
+        #expect(host.bounds.width == 448 && host.bounds.height >= 200)
+        let menu = try #require(NSApp.mainMenu?.items.first?.submenu)
+        let command = try #require(menu.item(withTitle: "检查更新…"))
+        #expect(!command.isEnabled)
+    }
+
     @Test(arguments: ["01-photo.png", "02-video.mp4"])
     func manualRefreshRetriesFailedPreviewWithoutVersionChange(_ name: String) async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

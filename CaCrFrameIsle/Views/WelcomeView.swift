@@ -30,6 +30,15 @@ struct WelcomeView: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { IslandBackdrop().ignoresSafeArea() }
+        .overlay(alignment: .bottomTrailing) {
+            SettingsLink {
+                Label("版本 \(SoftwareUpdates.version) · 软件更新", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white.opacity(0.9))
+            .font(.callout)
+            .padding(20)
+        }
         .environment(\.colorScheme, .dark)
     }
 

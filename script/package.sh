@@ -31,10 +31,23 @@ trap cleanup EXIT
 
 # 保留 Xcode 缓存中的临时签名产物，打包只操作副本。
 mkdir "$stage"
-ditto ".build/Build/Products/Release/$name.app" "$stage/$name.app"
-codesign --force --sign "$identity" --options runtime --timestamp=none \
-    --preserve-metadata=identifier,entitlements "$stage/$name.app"
-./script/verify-app.sh "$stage/$name.app" "$identity"
+app="$stage/$name.app"
+ditto ".build/Build/Products/Release/$name.app" "$app"
+# 自签名证书没有 Apple Team ID。仅为本机打包副本关闭动态库验证，工程权限和归档保持不变。
+entitlements="$work/local.entitlements"
+codesign -d --entitlements - --xml "$app" > "$entitlements" 2>/dev/null
+plutil -insert 'com\.apple\.security\.cs\.disable-library-validation' -bool YES "$entitlements"
+# Xcode 的嵌入签名只覆盖框架。由内到外签署副本，保留下载服务自己的权限。
+framework="$app/Contents/Frameworks/Sparkle.framework"
+sparkle="$framework/Versions/B"
+sign=(codesign --force --sign "$identity" --options runtime --timestamp=none)
+"${sign[@]}" "$sparkle/XPCServices/Installer.xpc"
+"${sign[@]}" --preserve-metadata=entitlements "$sparkle/XPCServices/Downloader.xpc"
+"${sign[@]}" "$sparkle/Autoupdate"
+"${sign[@]}" "$sparkle/Updater.app"
+"${sign[@]}" "$framework"
+"${sign[@]}" --preserve-metadata=identifier --entitlements "$entitlements" "$app"
+./script/verify-app.sh "$app" "$identity"
 ln -s /Applications "$stage/Applications"
 
 # 在系统临时目录预建空挂载点，避免依赖外置工作卷上自动创建的目录。

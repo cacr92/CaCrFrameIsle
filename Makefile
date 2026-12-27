@@ -1,6 +1,6 @@
-.PHONY: setup setup-signing generate run format lint unit ui test test-all asan tsan release check package install verify-installed
+.PHONY: setup setup-signing generate run format lint unit ui test test-all asan tsan release check package install verify-installed update verify-update
 
-SWIFT_DIRS := CaCrFrameIsle CaCrFrameIsleTests script/ReleaseSources.swift
+SWIFT_DIRS := CaCrFrameIsle CaCrFrameIsleTests Config/Sparkle/Package.swift script/ReleaseSources.swift script/VerifyUpdate.swift
 
 setup:
 	brew bundle install --file=Brewfile --no-upgrade
@@ -41,6 +41,9 @@ check:
 
 package install:
 	./script/package.sh $@
+
+update verify-update:
+	./script/update.sh $@
 
 verify-installed:
 	./script/verify-app.sh "$${INSTALL_DIR:-/Applications}/CaCrFrameIsle.app" "$$(./script/signing.sh id)"

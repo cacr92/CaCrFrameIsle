@@ -6,6 +6,7 @@ struct CaCrFrameIsleApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var folders = FolderCatalog(defaults: .standard)
     @FocusedValue(\.browser) private var browser
+    private let updates = SoftwareUpdates()
 
     var body: some Scene {
         WindowGroup("CaCrFrameIsle") {
@@ -13,6 +14,9 @@ struct CaCrFrameIsleApp: App {
         }
         .defaultSize(width: 1060, height: 700)
         .commands {
+            CommandGroup(after: .appInfo) {
+                CheckForUpdatesButton(updates: updates)
+            }
             CommandGroup(after: .newItem) {
                 Button("打开文件…") { browser?.choose(.files) }
                     .keyboardShortcut("o")
@@ -36,6 +40,10 @@ struct CaCrFrameIsleApp: App {
                     .keyboardShortcut(.rightArrow, modifiers: .command)
                     .disabled(browser?.canMove(by: 1) != true)
             }
+        }
+
+        Settings {
+            UpdateSettings(updates: updates)
         }
     }
 }

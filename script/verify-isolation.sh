@@ -26,6 +26,8 @@ for mode in unit ui test asan tsan test-all; do
     grep -qx cacrframeisle "$LOG"
     grep -qx script/check.sh "$LOG"
     grep -qx "CaCrFrameIsleTests/ViewerTests.swift" "$LOG"
+    grep -Fxq 'Config/Sparkle/Package.swift' "$LOG"
+    grep -Fxq 'dist/dependencies/Sparkle.zip' "$LOG"
     grep -qx "Fixtures/01-photo.png" "$LOG"
     grep -qx "Fixtures/02-video.mp4" "$LOG"
     [[ $(tail -1 "$LOG") == "$mode" ]]

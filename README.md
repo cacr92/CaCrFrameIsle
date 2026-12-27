@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="#本机安装">本机安装</a> ·
+  <a href="#软件更新">软件更新</a> ·
   <a href="#浏览与快捷键">浏览与快捷键</a> ·
   <a href="#开发与测试">开发与测试</a> ·
   <a href="#常见问题">常见问题</a> ·
@@ -51,7 +52,19 @@ make verify-installed
 
 日常开发、测试和 `make release` 使用 Xcode 临时签名，不需要创建证书。打包时只对 Release 副本重新签名，使用登录钥匙串中的 `CaCrFrameIsle Self-Signed`。再次运行 `make setup-signing` 会复用已有身份。脚本清理临时密钥和导入文件，不更改系统信任设置。
 
+本机自签名证书没有 Apple Team ID。为加载 Sparkle，打包脚本仅在本机自签名副本上加入[关闭动态库验证的例外](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.disable-library-validation)。这会放宽该副本加载第三方动态库的限制。脚本从内向外签名并核对框架、下载服务、安装服务和辅助程序，保留强化运行时和只读沙盒。工程的原始权限和 Xcode 归档不含这条例外。
+
 本机自签名包未做 Apple 公证。面向其他 Mac 公开分发前，请按 [Apple 的分发与公证说明](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/) 单独处理 Developer ID 签名和公证。
+
+## 软件更新
+
+从应用菜单选择「CaCrFrameIsle → 检查更新…」即可手动检查。打开「设置…」（⌘,）或点欢迎页右下角的「软件更新」，可以查看当前版本、上次检查时间和 [GitHub 发布记录](https://github.com/cacr92/CaCrFrameIsle/releases)。
+
+- 应用运行时默认每天检查一次。发现新版本后，可安装并重新启动、稍后提醒或跳过这个版本。手动检查可以重新查看跳过的版本。
+- 「自动下载并安装更新」默认关闭。启用后，Sparkle 可在后台准备更新，退出应用时完成安装。关闭自动检查也会暂停自动下载，仍可手动检查。
+- 首次使用需要安装包含更新功能的版本，并从可写的应用目录启动。旧版无法自行添加这个功能。首次发布包含 `appcast.xml` 的正式版之前，检查会报告无法获取更新。网络不可用时可稍后重试。
+
+更新源为 GitHub 标记的[最新正式版清单](https://github.com/cacr92/CaCrFrameIsle/releases/latest/download/appcast.xml)。应用验证清单签名和应用标识，下载后在解包前验证 DMG 签名。清单内嵌纯文本说明，下载地址固定到对应版本的标签。更新不会上传媒体文件、目录路径或书签。
 
 ## 浏览与快捷键
 
@@ -89,11 +102,11 @@ make verify-installed
 
 应用在沙盒内只读访问你选择的文件和文件夹。为便于下次打开，在本机偏好设置中保存目录标识、路径、[只读安全书签](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox)和上次选择的目录范围。路径仅用于显示和去重，恢复时通过系统书签取得授权。应用不会复制媒体、建立持久缩略图库、扫描未选择的父目录，也不会改写、移动或删除原文件。旧版未保存过的文件夹需要在新版选择一次。
 
-[权限清单](Config/CaCrFrameIsle.entitlements)包含应用沙盒、用户所选文件只读权限和应用范围书签权限。浏览本地文件无需辅助功能、输入监控、录屏或照片图库权限。
+[权限清单](Config/CaCrFrameIsle.entitlements)包含应用沙盒、用户所选文件只读权限和应用范围书签权限。主应用没有通用出站网络权限。按照 [Sparkle 沙盒接入说明](https://sparkle-project.org/documentation/sandboxing/)，更新由独立下载和安装服务处理，主应用只为本应用标识下的两个更新服务添加通信例外。浏览本地文件无需辅助功能、输入监控、录屏或照片图库权限。
 
 ## 开发与测试
 
-应用运行时只依赖 Apple 系统框架。测试统一使用 [Makefile](Makefile)。本项目的 Swift Testing 目标会启动应用，因此连模型测试也会在后台的共享 macOS 测试机上运行。本机可以继续使用鼠标、键盘和剪贴板。
+媒体浏览使用 Apple 系统框架，软件更新通过 Swift Package Manager 引入 [Sparkle](https://github.com/sparkle-project/Sparkle)。[包清单](Config/Sparkle/Package.swift) 固定官方二进制版本和 SHA-256，应用内附[第三方许可](CaCrFrameIsle/Resources/Sparkle-LICENSE.txt)。首次构建需下载依赖。共享测试机直接使用入队前已校验的同一份二进制包。测试统一使用 [Makefile](Makefile)。本项目的 Swift Testing 目标会启动应用，因此连模型测试也会在后台的共享 macOS 测试机上运行。本机可以继续使用鼠标、键盘和剪贴板。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -106,6 +119,8 @@ make verify-installed
 | `make test-all` | 在一次排队中顺序执行模型、组件、全量覆盖率、ASan、TSan 检查 |
 | `make release` | 构建通用应用，逐架构校验签名权限、强化运行时、符号剥离和混淆结果，并核对资源、标识、图标和版本 |
 | `make check` | 依次执行 `lint`、`test` 和 `release`，不安装应用 |
+| `make update` | 在签名机器上重建自签名 DMG，生成 GitHub Release 附件，不上传 |
+| `make verify-update` | 仅用公钥复核本版本发布目录的清单和 DMG，并比对 SHA-256 文件 |
 
 ### Release 构建与打包
 
@@ -120,6 +135,16 @@ make verify-installed
 
 生成失败或关键优化开关被覆盖会中断构建。`make lint` 分别检查普通构建、归档和测试目标的生效设置。`make release` 还核对本轮生成阶段、Swift 编译参数和[应用内的实际内容](script/verify-release.sh)。打包脚本先执行本轮构建与检查，再签名并复查只读挂载的镜像。遇到警告或错误时，查看 `.build/reports/release.log`，不要复用旧包。
 
+### 准备 GitHub 更新
+
+应用签名和 Sparkle 更新签名各用一把密钥。应用内的 `SUPublicEDKey` 对应登录钥匙串中账户为 `com.cacr.frameisle` 的 Sparkle 条目。发布机须保留该私钥并安全备份，换机时按 [Sparkle 密钥说明](https://sparkle-project.org/documentation/#3-segue-for-security-concerns) 恢复原密钥。丢失私钥后，已安装的应用无法信任新密钥签发的更新。不要把私钥放在仓库、测试机、构建日志或发布附件里。
+
+1. 在准备发布的提交中确认 [版本号](Config/Version.xcconfig) 高于上个正式版，更新 [变更记录](CHANGELOG.md)。应用构建号和显示版本都取自 `MARKETING_VERSION`。清单优先读取对应版本的变更说明，找不到时取「未发布」。
+2. 在签名机器上运行 `make check`、`make update` 和 `make verify-update`。生成的三个文件在 `dist/updates/v<版本>/`。普通 `make package` 不需要更新密钥。检查和 CI 只用一次性密钥验证签名样本。
+3. 确认分发范围和签名符合要求后，将对应提交发布为 `v<版本>`，把该目录中的 `appcast.xml`、`CaCrFrameIsle-<版本>.dmg` 和同名 `.dmg.sha256` 一起上传到同一个 GitHub Release，标记为最新正式版。保持文件名和内容不变。重新打包必须重新生成清单。
+
+GitHub Actions 只做版本变更检查，没有发布权限。以上命令沿用本机自签名流程。公开分发涉及的 Developer ID 签名和公证须在更新签名之前完成。
+
 ### 共享测试环境
 
 所有本地测试入口共用 `macos-test-vm`，项目标识为 `cacrframeisle`。工作机 `macos-test-runner` 按项目排队，基础镜像 `macos-xcode-27.3-base` 仅用于克隆。开发机已统一安装调度工具，其他机器需先配置同一工具并执行 `macos-test-vm setup`。SwiftLint、工程检查及 Release 构建留在本机，版本 CI 使用 GitHub 托管的独立 macOS 测试机。
@@ -132,6 +157,7 @@ make verify-installed
 | --- | --- |
 | 目录扫描、同名文件、多窗口筛选与导航、取消、过期请求、目录访问对象释放 | [BrowserTests](CaCrFrameIsleTests/BrowserTests.swift) |
 | 多选目录、只读书签、重启恢复、离线回退、授权更新与移除 | [FolderCatalogTests](CaCrFrameIsleTests/FolderCatalogTests.swift) |
+| 更新偏好持久化、版本比较、沙盒服务与签名校验 | [SoftwareUpdatesTests](CaCrFrameIsleTests/SoftwareUpdatesTests.swift)、[更新签名样本](script/update.sh) |
 | 标题栏恢复、隐藏控件、切换无边框时保留缩放和播放器 | [ViewingChromeTests](CaCrFrameIsleTests/ViewingChromeTests.swift) |
 | 图片方向、原图尺寸、大图降采样、拍摄参数、损坏媒体 | [MediaFileTests](CaCrFrameIsleTests/MediaFileTests.swift) |
 | 视频轨尺寸与时长、缩放边界、旋转前后原文件字节 | [PreviewTests](CaCrFrameIsleTests/PreviewTests.swift) |
