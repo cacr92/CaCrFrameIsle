@@ -117,7 +117,9 @@ private struct MediaBrowser: View {
                 MediaPreview(
                     item: item, decoder: decoder, showInfo: inspector, thumbnails: thumbnails,
                     immersive: browser.immersive,
-                    viewingControls: controls, manualRefreshID: browser.manualRefreshID
+                    viewingControls: controls, manualRefreshID: browser.manualRefreshID,
+                    openCompanion: browser.showInfo && !browser.immersive && browser.canOpenCompanion(of: item)
+                        ? { browser.selectCompanion(of: item) } : nil
                 )
                 .id(item.previewID)
             } else if browser.library == nil {

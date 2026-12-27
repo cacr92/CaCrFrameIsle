@@ -4,6 +4,7 @@ struct MediaInfoView: View {
     let item: MediaItem
     let details: MediaFile.Details?
     var trackInfo: VideoTrackInfo?
+    var openCompanion: (() -> Void)?
 
     var body: some View {
         Form {
@@ -37,6 +38,14 @@ struct MediaInfoView: View {
                     if let modified = details.modified {
                         LabeledContent("修改时间", value: modified.formatted(date: .numeric, time: .shortened))
                     }
+                }
+                if let companion = item.companion, let openCompanion {
+                    Button(
+                        "查看对应 \(companion.format.rawValue)", systemImage: "rectangle.on.rectangle",
+                        action: openCompanion
+                    )
+                    .help(companion.url.lastPathComponent)
+                    .accessibilityIdentifier("openCompanion")
                 }
                 Button("在访达中显示", systemImage: "folder") {
                     NSWorkspace.shared.activateFileViewerSelecting([item.url])

@@ -248,6 +248,18 @@ extension BrowserModel {
         if let match = items.firstIndex(where: { $0.id == url }) { index = match }
     }
 
+    func canOpenCompanion(of item: MediaItem) -> Bool {
+        guard let companion = item.companion, let current = selected, filterTask == nil,
+            current.previewID == item.previewID, current.companion == companion
+        else { return false }
+        return filter.normalized == Filter() || visible.contains { $0.id == companion.url }
+    }
+
+    func selectCompanion(of item: MediaItem) {
+        guard canOpenCompanion(of: item) else { return }
+        select(item.companion?.url)
+    }
+
     func canMove(by offset: Int) -> Bool {
         guard let index else { return false }
         return visible.indices.contains(index + offset)

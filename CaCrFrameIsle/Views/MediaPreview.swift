@@ -36,6 +36,7 @@ struct MediaPreview: View {
     var immersive = false
     var viewingControls: ViewingControls?
     var manualRefreshID: UUID?
+    var openCompanion: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @State private var backdrop: CGImage?
@@ -143,7 +144,7 @@ struct MediaPreview: View {
         .environment(\.colorScheme, immersive ? .dark : colorScheme)
         .navigationSubtitle(immersive ? "" : summary)
         .inspector(isPresented: $showInfo) {
-            MediaInfoView(item: item, details: details, trackInfo: movie.trackInfo)
+            MediaInfoView(item: item, details: details, trackInfo: movie.trackInfo, openCompanion: openCompanion)
                 .task(id: showInfo ? movie.player.map(ObjectIdentifier.init) : nil) {
                     if showInfo { await movie.loadTrackInfo() }
                 }

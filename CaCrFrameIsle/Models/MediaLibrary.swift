@@ -71,6 +71,32 @@ struct MediaItem: Identifiable, Sendable {
     var id: URL { url }
     let name: String
 
+    enum PhotoFormat: String, Sendable {
+        case raw = "RAW"
+        case jpeg = "JPEG"
+        case heic = "HEIC"
+        case heif = "HEIF"
+
+        init?(_ type: UTType) {
+            switch type {
+            case .jpeg: self = .jpeg
+            case .heic: self = .heic
+            case .heif: self = .heif
+            default:
+                guard type.conforms(to: .rawImage) else { return nil }
+                self = .raw
+            }
+        }
+    }
+
+    struct Companion: Equatable, Sendable {
+        let url: URL
+        let format: PhotoFormat
+    }
+
+    fileprivate let format: PhotoFormat?
+    fileprivate(set) var companion: Companion?
+
     // 仅供本次目录快照比较。资源标识的具体对象类型由文件系统决定。
     enum FileIdentity: Hashable, Sendable {
         case resource(Data)
@@ -112,6 +138,7 @@ struct MediaItem: Identifiable, Sendable {
         self.folderAccess = folderAccess
         cloudRevision = cloud == .current || cloud == .stale ? UUID() : nil
         name = url.lastPathComponent
+        format = folderAccess != nil && kind == .photo ? values?.contentType.flatMap(PhotoFormat.init) : nil
         previewID = PreviewID(
             url: url, modified: values?.contentModificationDate, created: values?.creationDate,
             size: values?.fileSize, cloud: cloud, identifier: values.flatMap(FileIdentity.init),
@@ -181,7 +208,37 @@ struct MediaLibrary: Sendable, Identifiable {
             if let item = inspect(url, folder: folder) { items.append(item) }
         }
         try sort(&items)
+        try pairPhotos(in: &items)
         return items
+    }
+
+    // 每个目录独立处理，只为 RAW 文件名分配临时索引。以完整目录判定歧义，筛选不能制造新配对。
+    private static func pairPhotos(in items: inout [MediaItem]) throws {
+        var groups: [String: [Int]] = [:]
+        for index in items.indices {
+            try Task.checkCancellation()
+            guard items[index].format == .raw else { continue }
+            let stem = (items[index].name as NSString).deletingPathExtension
+            groups[stem, default: []].append(index)
+        }
+        guard !groups.isEmpty else { return }
+        for index in items.indices {
+            try Task.checkCancellation()
+            guard let format = items[index].format, format != .raw else { continue }
+            let stem = (items[index].name as NSString).deletingPathExtension
+            groups[stem]?.append(index)
+        }
+        for indices in groups.values {
+            try Task.checkCancellation()
+            guard indices.count == 2 else { continue }
+            let raw = indices[0]
+            let rendered = indices[1]
+            guard let format = items[rendered].format, format != .raw,
+                items[raw].cloud.readable, items[rendered].cloud.readable
+            else { continue }
+            items[raw].companion = .init(url: items[rendered].url, format: format)
+            items[rendered].companion = .init(url: items[raw].url, format: .raw)
+        }
     }
 
     private static let keys: Set<URLResourceKey> = [

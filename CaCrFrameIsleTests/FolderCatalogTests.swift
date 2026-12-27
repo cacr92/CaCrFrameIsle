@@ -254,3 +254,78 @@ struct FolderCatalogTests {
         }
     }
 }
+
+extension FolderCatalogTests {
+    @Test(arguments: ["JPG", "jpeg", "heic"])
+    func rawCompanionsKeepBothRowsAndRespectCurrentSelection(_ ext: String) async throws {
+        try await withFolders { left, right, _ in
+            let raw = left.appending(path: "海岸.001.dng")
+            let photo = left.appending(path: "海岸.001.\(ext)")
+            let unrelated = right.appending(path: photo.lastPathComponent)
+            let bytes = Data([1, 2, 3])
+            for url in [raw, photo, unrelated] { try bytes.write(to: url) }
+            let browser = BrowserModel()
+            browser.open([left, right], directories: true)
+            try await finish(browser)
+            #expect(browser.visible.count == 5)
+            browser.select(raw)
+            let source = try #require(browser.selected)
+            #expect(source.companion?.format == (ext == "heic" ? .heic : .jpeg))
+            #expect(source.companion?.url == photo)
+            browser.selectCompanion(of: source)
+            let rendered = try #require(browser.selected)
+            #expect(rendered.id == photo && rendered.companion?.format == .raw)
+            browser.selectCompanion(of: rendered)
+            #expect(browser.selected?.id == raw)
+            browser.query = ".dng"
+            #expect(!browser.canOpenCompanion(of: source))
+            browser.selectCompanion(of: source)
+            #expect(browser.selected?.id == raw)
+            browser.clearFilters()
+            browser.select(unrelated)
+            #expect(browser.selected?.companion == nil)
+            browser.selectCompanion(of: source)
+            #expect(browser.selected?.id == unrelated)
+            for url in [raw, photo, unrelated] { #expect(try Data(contentsOf: url) == bytes) }
+            let picked = try await MediaLibrary.read([raw, photo])
+            #expect(picked.items.count == 2 && picked.items.allSatisfy { $0.companion == nil })
+        }
+    }
+
+    @Test func refreshRejectsAmbiguousAndRemovedCompanions() async throws {
+        try await withFolders { left, _, _ in
+            let raw = left.appending(path: "同名.dng")
+            let otherRaw = left.appending(path: "同名.nef")
+            let heic = left.appending(path: "同名.heic")
+            let jpeg = left.appending(path: "同名.jpg")
+            let ignored = left.appending(path: "同名.png")
+            for url in [raw, ignored] { try Data().write(to: url) }
+            let browser = BrowserModel()
+            browser.display(try await MediaLibrary.read([left]))
+            browser.select(raw)
+            let source = try #require(browser.selected)
+            #expect(browser.canOpenCompanion(of: source))
+            for extra in [heic, otherRaw] {
+                try Data().write(to: extra)
+                browser.refresh()
+                try await finish(browser)
+                #expect(browser.visible.count == 4)
+                #expect(browser.visible.allSatisfy { $0.companion == nil })
+                browser.query = ".dng"
+                #expect(!browser.canOpenCompanion(of: source))
+                browser.clearFilters()
+                try FileManager.default.removeItem(at: extra)
+            }
+            try FileManager.default.moveItem(at: jpeg, to: heic)
+            browser.refresh()
+            try await finish(browser)
+            #expect(browser.selected?.companion?.url == heic)
+            #expect(!browser.canOpenCompanion(of: source))
+            try FileManager.default.removeItem(at: heic)
+            browser.refresh()
+            try await finish(browser)
+            #expect(browser.selected?.id == raw && browser.selected?.companion == nil)
+        }
+    }
+
+}
