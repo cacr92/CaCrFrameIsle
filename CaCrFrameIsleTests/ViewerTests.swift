@@ -251,7 +251,7 @@ extension ViewerTests {
             Bundle(for: ViewerFixtures.self).url(
                 forResource: "02-video.mp4", withExtension: nil, subdirectory: "Fixtures"))
         let source = MediaFile(url)
-        let videos = VideoThumbnails()
+        let videos = ThumbnailQueue(limit: 2)
         let movie = ThumbnailRequest(url: url, scale: 1, kind: .movie)
         let fallback = await movie.load(access: source, videos: videos) { _ in
             throw QLThumbnailError(.generationFailed)

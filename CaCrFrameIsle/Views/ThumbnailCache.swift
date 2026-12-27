@@ -4,6 +4,8 @@ import Foundation
 /// 每个侧栏独有，只在内存中保存小图，不持有已完成请求的文件访问对象。
 @MainActor
 final class ThumbnailCache {
+    let quickLook = ThumbnailQueue(limit: 4)
+
     private struct Key: Hashable {
         let source: MediaItem.PreviewID
         let kind: MediaKind

@@ -114,7 +114,7 @@ struct PreviewTests {
     }
 
     @Test func videoFrameQueueCancelsWaitingWorkAndPassesPermits() async throws {
-        let queue = VideoThumbnails()
+        let queue = ThumbnailQueue(limit: 2)
         let gate = AsyncStream<Void>.makeStream()
         let started = AsyncStream<Void>.makeStream()
         defer { gate.continuation.finish() }
