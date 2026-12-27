@@ -115,7 +115,7 @@ private struct MediaBrowser: View {
             if let item = browser.selected {
                 MediaPreview(
                     item: item, decoder: decoder, showInfo: inspector, immersive: browser.immersive,
-                    viewingControls: controls
+                    viewingControls: controls, manualRefreshID: browser.manualRefreshID
                 )
                 .id(item.previewID)
             } else if browser.library == nil {

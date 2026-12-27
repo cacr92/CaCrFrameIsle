@@ -7,6 +7,7 @@ struct MediaPreview: View {
     @Binding var showInfo: Bool
     var immersive = false
     var viewingControls: ViewingControls?
+    var manualRefreshID: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @State private var backdrop: CGImage?
@@ -14,7 +15,7 @@ struct MediaPreview: View {
     @State private var image: CGImage?
     @State private var movie = MoviePlayback()
     @State private var details: MediaFile.Details?
-    @State private var failed = false
+    @State private var failure: MediaFile.PreviewFailure?
     @State private var unavailable: MediaFile.CloudError?
     @State private var controls = PhotoControls()
     @State private var showCheckerboard = false
@@ -60,10 +61,14 @@ struct MediaPreview: View {
                     }
                 } else if let player = movie.player {
                     MoviePlayerView(player: player)
-                } else if failed || movie.failed {
-                    ContentUnavailableView(
-                        "无法预览", systemImage: "exclamationmark.triangle",
-                        description: Text("请确认文件可读，且格式受系统支持。"))
+                } else if failure != nil || movie.failed {
+                    ContentUnavailableView {
+                        Label("无法预览", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text((failure ?? .unplayable).rawValue)
+                    } actions: {
+                        Button("重新尝试", action: retry)
+                    }
                 } else if item.kind == .photo {
                     ProgressView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -76,7 +81,7 @@ struct MediaPreview: View {
                             }
                         }
                 } else {
-                    ProgressView()
+                    ProgressView().task { await load() }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -113,16 +118,23 @@ struct MediaPreview: View {
             MediaInfoView(item: item, details: details)
                 .inspectorColumnWidth(min: 215, ideal: 250, max: 340)
         }
-        .task(id: item.cloudRevision) {
+        .onChange(of: item.cloudRevision) {
             unavailable = nil
-            if item.kind == .movie && item.cloud.readable {
-                await load()
-            }
+            retry()
         }
+        .onChange(of: manualRefreshID) { retry() }
         .onDisappear {
             movie.stop()
             file = nil
         }
+    }
+
+    // 只让失败内容重新进入加载分支，已就绪或正在读取的内容保持原任务。
+    private func retry() {
+        guard failure != nil || movie.failed else { return }
+        if movie.failed { movie = MoviePlayback() }
+        failure = nil
+        details = nil
     }
 
     private func upgrade(to limit: Int) async {
@@ -167,7 +179,10 @@ struct MediaPreview: View {
         } catch is CancellationError {
             return
         } catch {
-            if !Task.isCancelled { failed = true }
+            guard !Task.isCancelled else { return }
+            failure =
+                error as? MediaFile.PreviewFailure
+                ?? (item.kind == .movie && !(error is CocoaError) ? .unplayable : .unreadable)
         }
     }
 }

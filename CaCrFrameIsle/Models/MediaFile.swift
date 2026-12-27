@@ -162,6 +162,22 @@ final class MediaFile: Sendable {
         let pixelLimit: Int
     }
 
+    enum PreviewFailure: String, Error {
+        case unreadable = "无法读取文件，请确认文件仍可访问。"
+        case unknownFormat = "无法识别图片格式。"
+        case incomplete = "图片数据意外结束，文件可能尚未写完。"
+        case undecodable = "无法解码图片，请确认格式受系统支持。"
+        case unplayable = "无法播放视频，请确认文件完整且格式受系统支持。"
+
+        init(status: CGImageSourceStatus) {
+            switch status {
+            case .statusUnknownType: self = .unknownFormat
+            case .statusUnexpectedEOF: self = .incomplete
+            default: self = .undecodable
+            }
+        }
+    }
+
     enum CloudError: Error { case notDownloaded, unknown }
 
     static let minimumPreviewLimit = 1024
@@ -200,7 +216,7 @@ final class MediaFile: Sendable {
             let asset = AVURLAsset(url: url)
             let (playable, duration) = try await asset.load(.isPlayable, .duration)
             guard playable, let track = try await asset.loadTracks(withMediaType: .video).first else {
-                throw CocoaError(.fileReadCorruptFile)
+                throw PreviewFailure.unplayable
             }
             if let (size, transform) = try? await track.load(.naturalSize, .preferredTransform) {
                 let display = CGRect(origin: .zero, size: size).applying(transform)
@@ -219,9 +235,12 @@ final class MediaFile: Sendable {
 
     private func decodePhoto(_ metadata: Details, maxPixel: Int, viewportPixels: CGSize?) throws -> Loaded {
         var details = metadata
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-            CGImageSourceGetCount(source) > 0
-        else { throw CocoaError(.fileReadCorruptFile) }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            throw PreviewFailure.unreadable
+        }
+        guard CGImageSourceGetCount(source) > 0 else {
+            throw PreviewFailure(status: CGImageSourceGetStatus(source))
+        }
         try Task.checkCancellation()
         let index = CGImageSourceGetPrimaryImageIndex(source)
         guard (0..<CGImageSourceGetCount(source)).contains(index),
@@ -229,7 +248,7 @@ final class MediaFile: Sendable {
             let width = info[kCGImagePropertyPixelWidth] as? Int,
             let height = info[kCGImagePropertyPixelHeight] as? Int,
             width > 0, height > 0
-        else { throw CocoaError(.fileReadCorruptFile) }
+        else { throw PreviewFailure(status: CGImageSourceGetStatus(source)) }
         let orientation = info[kCGImagePropertyOrientation] as? Int ?? 1
         let rotated = (5...8).contains(orientation)
         let (displayWidth, displayHeight) = rotated ? (height, width) : (width, height)
@@ -246,7 +265,7 @@ final class MediaFile: Sendable {
         ]
         try Task.checkCancellation()
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary)
-        else { throw CocoaError(.fileReadCorruptFile) }
+        else { throw PreviewFailure(status: CGImageSourceGetStatusAtIndex(source, index)) }
         try Task.checkCancellation()
         if let identifier = CGImageSourceGetType(source) {
             details.imageType = UTType(identifier as String)

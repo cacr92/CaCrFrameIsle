@@ -59,6 +59,7 @@ final class BrowserModel {
         filter = Filter()
     }
 
+    private(set) var manualRefreshID: UUID?
     var showInfo = false
     var immersive = false
     var openError: String?
@@ -204,7 +205,10 @@ final class BrowserModel {
                 return
             }
             display(result)
-            if !pending.automatic { openError = nil }
+            if !pending.automatic {
+                manualRefreshID = pending.refreshing.map { _ in pending.id }
+                openError = nil
+            }
         } catch {
             if !Task.isCancelled && request?.id == pending.id && !pending.automatic {
                 openError = error.localizedDescription

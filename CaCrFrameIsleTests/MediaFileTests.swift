@@ -5,6 +5,15 @@ import UniformTypeIdentifiers
 @testable import CaCrFrameIsle
 
 struct MediaFileTests {
+    @Test func failedImageReadOnlyLabelsAnUnexpectedEndAsIncomplete() {
+        typealias Failure = MediaFile.PreviewFailure
+        #expect(Failure(status: .statusUnexpectedEOF) == .incomplete)
+        #expect(Failure(status: .statusUnknownType) == .unknownFormat)
+        #expect(Failure(status: .statusInvalidData) == .undecodable)
+        #expect(Failure(status: .statusIncomplete) == .undecodable)
+        #expect(Failure(status: .statusComplete) == .undecodable)
+    }
+
     @Test func exposureAndInvalidCaptureFields() {
         var details = MediaFile.Details(bytes: 0)
         for denominator in [2, 3, 125, 8000] {

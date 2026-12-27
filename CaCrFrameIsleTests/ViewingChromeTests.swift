@@ -29,6 +29,40 @@ extension ViewerTests {
         Attachment.record(data, named: name)
     }
 
+    @Test(arguments: ["01-photo.png", "02-video.mp4"])
+    func manualRefreshRetriesFailedPreviewWithoutVersionChange(_ name: String) async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let manager = FileManager.default
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: folder) }
+        let source = try #require(
+            Bundle(for: ViewerFixtures.self).url(forResource: name, withExtension: nil, subdirectory: "Fixtures"))
+        let data = try Data(contentsOf: source)
+        let url = folder.appending(path: name)
+        try Data(repeating: 0, count: data.count).write(to: url)
+        let stamp: [FileAttributeKey: Any] = [.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)]
+        try manager.setAttributes(stamp, ofItemAtPath: url.path)
+        let browser = BrowserModel()
+        browser.display(try await MediaLibrary.read([folder]))
+        let original = try #require(browser.selected)
+        try await withWindow(browser) { _, host in
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(browser.manualRefreshID == nil)
+            try data.write(to: url)
+            try manager.setAttributes(stamp, ofItemAtPath: url.path)
+            browser.refresh()
+            let refresh = try #require(browser.request)
+            if original.kind == .movie {
+                _ = try await rendered(AVPlayerView.self, in: host) { $0.player?.currentItem != nil }
+            } else {
+                _ = try await rendered(PhotoScrollView.self, in: host) { $0.source != nil }
+            }
+            #expect(browser.manualRefreshID == refresh.id)
+            #expect(browser.selected?.previewID == original.previewID)
+        }
+    }
+
     @Test func welcomeAndSavedFolderLayout() async throws {
         let browser = BrowserModel()
         try await withWindow(browser) { _, host in
