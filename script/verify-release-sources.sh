@@ -35,6 +35,11 @@ CONFIGURATION=Debug DERIVED_FILE_DIR="$derived" ./script/prepare-release.sh
 # 读取工程实际生效的设置，在临时目录执行同一个构建阶段。
 settings=(-project CaCrFrameIsle.xcodeproj -scheme CaCrFrameIsle -destination generic/platform=macOS
     -derivedDataPath "$tmp/settings" -showBuildSettings -json)
+# 引入 App Intents 时必须恢复元数据提取，并同步调整下方的生效值检查。
+if grep -rEn --include='*.swift' '^[[:space:]]*([@[:alnum:]_]+[[:space:]]+)*import[[:space:]]+AppIntents([.[:space:];]|$)' CaCrFrameIsle CaCrFrameIsleTests; then
+    echo '检测到 App Intents 依赖，请恢复元数据提取并更新构建检查。' >&2
+    exit 1
+fi
 # 只查询设置，不在本机构建或运行测试目标。Swift 默认会序列化调试选项，未显式设值时键可缺省。
 xcodebuild "${settings[@]}" -configuration Debug build > "$tmp/debug.json"
 xcodebuild "${settings[@]}" -configuration Debug build-for-testing -enableCodeCoverage YES > "$tmp/testing.json"
@@ -43,21 +48,23 @@ jq -se '
     (.[0] | targets) == ["CaCrFrameIsle"] and
     (.[1] | targets) == ["CaCrFrameIsle", "CaCrFrameIsleTests"] and
     all(.[][].buildSettings;
+        .LM_SKIP_METADATA_EXTRACTION == "YES" and
         .SWIFT_OPTIMIZATION_LEVEL == "-Onone" and .ENABLE_TESTABILITY == "YES" and
         .ENABLE_CODE_COVERAGE == "YES" and .CLANG_COVERAGE_MAPPING == "YES" and
         (.SWIFT_SERIALIZE_DEBUGGING_OPTIONS // "YES") == "YES" and
         (.SWIFT_ACTIVE_COMPILATION_CONDITIONS | contains("DEBUG")) and
         (.OTHER_SWIFT_FLAGS // "" | contains("-vfsoverlay") | not) and
         (.TARGET_NAME != "CaCrFrameIsle" or (.EXCLUDED_SOURCE_FILE_NAMES | contains("ReleaseInputs.swift"))))
-' "$tmp/debug.json" "$tmp/testing.json" >/dev/null || { echo 'Debug 或测试目标的调试、覆盖率设置异常。' >&2; exit 1; }
+' "$tmp/debug.json" "$tmp/testing.json" >/dev/null || { echo 'Debug 或测试目标的 App Intents 元数据、调试或覆盖率设置异常。' >&2; exit 1; }
 
 # Scheme 可能只覆盖普通构建，归档必须单独检查。
 for action in build archive; do
     xcodebuild "${settings[@]}" -configuration Release "$action" > "$tmp/$action.json"
     jq -e 'any(.[].buildSettings; .TARGET_NAME == "CaCrFrameIsle" and
+        .LM_SKIP_METADATA_EXTRACTION == "YES" and
         .ENABLE_CODE_COVERAGE == "NO" and .CLANG_COVERAGE_MAPPING == "NO" and
         .SWIFT_SERIALIZE_DEBUGGING_OPTIONS == "NO")' "$tmp/$action.json" >/dev/null ||
-        { echo "Release $action 未关闭覆盖率映射或调试选项序列化。" >&2; exit 1; }
+        { echo "Release $action 未关闭 App Intents 元数据提取、覆盖率映射或调试选项序列化。" >&2; exit 1; }
 done
 fixture_settings=()
 while IFS= read -r setting; do

@@ -110,6 +110,7 @@ make verify-installed
 
 | 命令 | 用途 |
 | --- | --- |
+| `make debug` | 只构建当前架构的 Debug 应用，检查警告与错误，不启动应用 |
 | `make run` | 构建并启动当前工作树中的 Debug 应用 |
 | `make generate` | 用 XcodeGen 根据 [project.yml](project.yml) 生成工程和共享 Scheme |
 | `make format` / `make lint` | 格式化 Swift 源码，或检查格式、SwiftLint、ShellCheck、actionlint、plist、工程一致性、构建配置和混淆样本 |
@@ -118,9 +119,11 @@ make verify-installed
 | `make tsan` / `make asan` | 分别检查数据竞争、内存访问错误，两个命令顺序执行 |
 | `make test-all` | 在一次排队中顺序执行模型、组件、全量覆盖率、ASan、TSan 检查 |
 | `make release` | 构建通用应用，逐架构校验签名权限、强化运行时、符号剥离和混淆结果，并核对资源、标识、图标和版本 |
-| `make check` | 依次执行 `lint`、`test` 和 `release`，不安装应用 |
+| `make check` | 依次执行 `lint`、`debug`、`test` 和 `release`，不安装应用 |
 | `make update` | 在签名机器上重建自签名 DMG，生成 GitHub Release 附件，不上传 |
 | `make verify-update` | 仅用公钥复核本版本发布目录的清单和 DMG，并比对 SHA-256 文件 |
+
+Debug 和 Release 构建遇到警告或错误时会停止，完整日志分别保存在 `.build/reports/debug.log` 和 `.build/reports/release.log`。测试构建同时核对 `xcresult` 的构建诊断和日志中的 App Intents 元数据警告。仅 TSan 模式直接链接应用，避免线程检测运行库和调试动态库启动器重复添加 `@executable_path`。
 
 ### Release 构建与打包
 
@@ -131,7 +134,9 @@ make verify-installed
 - **测试覆盖率**　共享 Scheme 全局启用覆盖率会覆盖普通 Release 构建的设置。工程仅在 Debug 配置启用覆盖率映射，由测试脚本显式传入 `-enableCodeCoverage YES`。Debug 和测试保留原始源码、类型名、调试符号和调试选项。
 - **类型名混淆**　[生成脚本](script/prepare-release.sh) 使用 Xcode 工具链自带的 SwiftParser 和 SwiftSyntax 解析应用源码，在派生目录为符合条件的内部及私有非泛型类型改名，保留同作用域的编译期别名，并替换源文件标识。Swift 通过虚拟文件系统映射读取副本。每次 Release 都重新检查输入，副本内容变化会触发重新编译。仓库源码和应用运行时依赖保持不变。
 
-混淆保留入口、公开类型和带 `@objc` 等特性的类型，不处理字符串、方法名或所有运行时元数据。新增依赖类型名的反射、归档或跨语言调用时，需在 [混淆工具](script/ReleaseSources.swift) 中排除相关声明，并在 [回归检查](script/verify-release-sources.sh) 中补样本。当前应用未使用 App Intents，将来接入时需要删除 `LM_SKIP_METADATA_EXTRACTION` 设置。
+混淆保留入口、公开类型和带 `@objc` 等特性的类型，不处理字符串、方法名或所有运行时元数据。新增依赖类型名的反射、归档或跨语言调用时，需在 [混淆工具](script/ReleaseSources.swift) 中排除相关声明，并在 [回归检查](script/verify-release-sources.sh) 中补样本。
+
+应用和测试均未使用 App Intents。Debug 在 [project.yml](project.yml) 中跳过元数据提取，Release 在 [Release.xcconfig](Config/Release.xcconfig) 中单独设置。接入 App Intents 时，删除两处 `LM_SKIP_METADATA_EXTRACTION`，同步更新[构建检查](script/verify-release-sources.sh)，再运行 `make generate` 和 `make check`。
 
 生成失败或关键优化开关被覆盖会中断构建。`make lint` 分别检查普通构建、归档和测试目标的生效设置。`make release` 还核对本轮生成阶段、Swift 编译参数和[应用内的实际内容](script/verify-release.sh)。打包脚本先执行本轮构建与检查，再签名并复查只读挂载的镜像。遇到警告或错误时，查看 `.build/reports/release.log`，不要复用旧包。
 

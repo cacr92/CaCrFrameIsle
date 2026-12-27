@@ -19,8 +19,7 @@ while read -r pid; do
     fi
 done < <(pgrep -x "$name" || true)
 
-xcodebuild -quiet -project "$name.xcodeproj" -scheme "$name" \
-    -configuration Debug -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath "$PWD/.build" build
+./script/check.sh debug
 
 if [[ "$mode" == --debug ]]; then
     exec lldb -- "$binary"

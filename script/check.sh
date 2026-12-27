@@ -8,7 +8,7 @@ hosted=NO
 reports="$PWD/.build/reports"
 mkdir -p "$reports"
 case "$mode" in
-    project|release) ;;
+    project|debug|release) ;;
     unit|ui|test|tsan|asan|test-all)
         # Swift Testing 的 TEST_HOST 会启动应用，所有测试模式共用同一个隔离入口。
         if [[ -n ${MACOS_TEST_PROJECT:-} || -n ${MACOS_TEST_RESULTS:-} ]]; then
@@ -84,13 +84,17 @@ run_build() {
     fi
 }
 
-check_release() {
-    local app="$PWD/.build/Build/Products/Release/$name.app"
-    run_build -configuration Release -destination 'generic/platform=macOS' build
-    if grep -Ei '(^|[[:space:]])(warning|error):' "$reports/release.log"; then
-        echo 'Release 构建出现警告或错误，已停止交付。' >&2
+check_build() {
+    run_build -configuration "$1" -destination "$2" build
+    if grep -Ei '(^|[[:space:]])(warning|error):' "$reports/$mode.log"; then
+        echo "$1 构建出现警告或错误，请检查 $reports/$mode.log。" >&2
         return 1
     fi
+}
+
+check_release() {
+    local app="$PWD/.build/Build/Products/Release/$name.app"
+    check_build Release 'generic/platform=macOS'
     # 无源码变化时可以跳过编译，但每次都必须执行发布配置检查和混淆生成。
     if ! grep -q '^Release 已生成 ' "$reports/release.log" || ! awk '
         /\/swiftc / && / -module-name CaCrFrameIsle / {
@@ -108,11 +112,13 @@ check_release() {
 
 case "$mode" in
     project) check_project; exit 0 ;;
+    debug) check_build Debug "platform=macOS,arch=$(uname -m)"; exit 0 ;;
     release) check_release; exit 0 ;;
     unit) options+=(-only-testing:"${name}Tests" -skip-testing:"${name}Tests/ViewerTests") ;;
     ui) options+=(-only-testing:"${name}Tests/ViewerTests") ;;
     asan) options+=(-only-testing:"${name}Tests" -enableAddressSanitizer YES) ;;
-    tsan) options+=(-only-testing:"${name}Tests" -enableThreadSanitizer YES) ;;
+    # TSan 运行库和调试动态库启动器都会添加 @executable_path，仅此模式直接链接应用。
+    tsan) options+=(-only-testing:"${name}Tests" -enableThreadSanitizer YES ENABLE_DEBUG_DYLIB=NO) ;;
     test) options+=(-only-testing:"${name}Tests") ;;
 esac
 
@@ -149,4 +155,12 @@ if [[ "$mode" == test ]]; then
         echo '缺少覆盖率数据或应用行覆盖率低于 80%。' >&2
         exit 1
     }
+fi
+
+# 测试运行时日志混有系统服务消息。用构建结果核对诊断，另查未计入 xcresult 的元数据警告。
+if grep -Ei 'appintentsmetadataprocessor.*warning:' "$reports/$mode.log" ||
+    ! xcrun xcresulttool get build-results --path "$result" |
+        jq -e '.errorCount == 0 and .warningCount == 0 and .analyzerWarningCount == 0' >/dev/null; then
+    echo "$mode 测试构建未通过零警告检查，请查看本轮日志和 xcresult。" >&2
+    exit 1
 fi

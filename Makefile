@@ -1,4 +1,4 @@
-.PHONY: setup setup-signing generate run format lint unit ui test test-all asan tsan release check package install verify-installed update verify-update
+.PHONY: setup setup-signing generate run format lint debug unit ui test test-all asan tsan release check package install verify-installed update verify-update
 
 SWIFT_DIRS := CaCrFrameIsle CaCrFrameIsleTests Config/Sparkle/Package.swift script/ReleaseSources.swift script/VerifyUpdate.swift
 
@@ -31,11 +31,12 @@ lint:
 	./script/verify-isolation.sh
 	./script/verify-release-sources.sh
 
-unit ui test test-all asan tsan release:
+debug unit ui test test-all asan tsan release:
 	./script/check.sh $@
 
 check:
 	$(MAKE) lint
+	$(MAKE) debug
 	$(MAKE) test
 	$(MAKE) release
 
