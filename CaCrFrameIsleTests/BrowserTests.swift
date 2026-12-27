@@ -54,6 +54,28 @@ struct BrowserTests {
         }
     }
 
+    @MainActor @Test func sidebarSelectionHandlesNeighborsAndDistantItemsAfterFiltering() async {
+        let directory = FileManager.default.temporaryDirectory
+        let items = (0..<10_000).map {
+            MediaItem(url: directory.appending(path: "IMG_\($0).jpg"), kind: .photo, folderAccess: nil)
+        }
+        let browser = BrowserModel()
+        browser.display(MediaLibrary(id: UUID(), items: items, folder: directory))
+        for target in [0, 1, 0, 9999, 9999, 9998, 9999, 400, 9990] {
+            browser.select(items[target].url)
+            #expect(browser.index == target && browser.selected?.id == items[target].url)
+        }
+        browser.query = "IMG_999"
+        await browser.filterTask?.value
+        #expect(browser.index == 1 && browser.visible.count == 11)
+        browser.select(items[999].url)
+        #expect(browser.index == 0)
+        browser.select(items[9990].url)
+        browser.select(nil)
+        browser.select(items[9989].url)
+        #expect(browser.index == 1 && browser.selected?.url == items[9990].url)
+    }
+
     @MainActor @Test func largeFiltersDiscardSupersededSnapshots() async throws {
         let folder = FileManager.default.temporaryDirectory
         let items = (1...10_000).map {

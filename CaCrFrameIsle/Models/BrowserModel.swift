@@ -235,7 +235,17 @@ final class BrowserModel {
 
 extension BrowserModel {
     func select(_ url: URL?) {
-        if let url, let match = visible.firstIndex(where: { $0.id == url }) { index = match }
+        guard let url else { return }
+        let items = visible
+        if let current = index, items.indices.contains(current) {
+            if items[current].id == url { return }
+            for candidate in [current + 1, current - 1]
+            where items.indices.contains(candidate) && items[candidate].id == url {
+                index = candidate
+                return
+            }
+        }
+        if let match = items.firstIndex(where: { $0.id == url }) { index = match }
     }
 
     func canMove(by offset: Int) -> Bool {
