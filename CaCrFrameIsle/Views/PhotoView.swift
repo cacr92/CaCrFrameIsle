@@ -51,6 +51,7 @@ final class PhotoScrollView: NSScrollView {
     private var sizing = Sizing.automatic
     private var turns = 0
     private var fittedSize = CGSize.zero
+    private var dragOrigin: CGPoint?
 
     weak var controls: PhotoControls?
     private var canvas = CGSize.zero
@@ -86,6 +87,10 @@ final class PhotoScrollView: NSScrollView {
             let click = NSClickGestureRecognizer(target: self, action: #selector(doubleClick(_:)))
             click.numberOfClicksRequired = 2
             photo.addGestureRecognizer(click)
+            let drag = NSPanGestureRecognizer(target: self, action: #selector(dragPhoto(_:)))
+            drag.buttonMask = 1
+            drag.delegate = self
+            photo.addGestureRecognizer(drag)
         }
         source = image
         sizing = .automatic
@@ -166,6 +171,7 @@ final class PhotoScrollView: NSScrollView {
     }
 
     private func resizePhoto() {
+        dragOrigin = nil
         fittedSize = bounds.size
         let size = photo.frame.size
         guard size.width > 0, size.height > 0, bounds.width > 0, bounds.height > 0 else { return }
@@ -224,6 +230,7 @@ final class PhotoScrollView: NSScrollView {
         guard factor.isFinite, factor > 0 else { return }
         let rect = contentView.bounds
         guard rect.width > 0, rect.height > 0 else { return }
+        dragOrigin = nil
         sizing = .manual
         let anchor = point ?? CGPoint(x: rect.midX, y: rect.midY)
         let scale = min(maxMagnification, max(minMagnification, magnification * factor))
@@ -232,8 +239,43 @@ final class PhotoScrollView: NSScrollView {
     }
 
     override func magnify(with event: NSEvent) {
+        dragOrigin = nil
         sizing = .manual
         super.magnify(with: event)
         requestDetail()
+    }
+}
+
+extension PhotoScrollView: NSGestureRecognizerDelegate {
+    private var canPan: Bool {
+        let viewport = contentView.bounds
+        return photo.frame.width > viewport.width || photo.frame.height > viewport.height
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: NSGestureRecognizer) -> Bool {
+        canPan
+    }
+
+    @objc private func dragPhoto(_ gesture: NSPanGestureRecognizer) {
+        pan(gesture.state, translation: gesture.translation(in: contentView))
+    }
+
+    func pan(_ state: NSGestureRecognizer.State, translation: CGPoint) {
+        switch state {
+        case .began:
+            dragOrigin = canPan ? contentView.bounds.origin : nil
+        case .changed, .ended:
+            break
+        default:
+            dragOrigin = nil
+            return
+        }
+        defer { if state == .ended { dragOrigin = nil } }
+        // 手势返回视口坐标系里的累计位移，缩放已计入转换，不能再次除以放大倍数。
+        guard let start = dragOrigin, translation.x.isFinite, translation.y.isFinite else { return }
+        var rect = contentView.bounds
+        rect.origin = CGPoint(x: start.x - translation.x, y: start.y - translation.y)
+        contentView.scroll(to: contentView.constrainBoundsRect(rect).origin)
+        reflectScrolledClipView(contentView)
     }
 }

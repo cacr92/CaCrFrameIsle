@@ -63,6 +63,52 @@ extension ViewerTests {
         }
     }
 
+    @Test func primaryDragPansOnlyOverflowAndResetsWithCanvas() async throws {
+        let url = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let result = try await MediaFile(url).loadPreview()
+        guard case .photo(let image) = result.preview else {
+            Issue.record("缺少测试图片")
+            return
+        }
+        let view = PhotoScrollView(frame: CGRect(x: 0, y: 0, width: 128, height: 128))
+        let size = CGSize(width: 512, height: 256)
+        view.show(image, originalSize: size)
+        view.show(image, originalSize: size)
+        view.layoutSubtreeIfNeeded()
+        let pans = try #require(view.documentView?.gestureRecognizers.compactMap { $0 as? NSPanGestureRecognizer })
+        let pan = try #require(pans.first)
+        #expect(pans.count == 1 && pan.buttonMask == 1 && pan.delegate === view)
+        #expect(!view.gestureRecognizerShouldBegin(pan))
+        view.zoom(by: 1.5)
+        let clip = view.contentView
+        let narrow = clip.bounds
+        #expect(view.gestureRecognizerShouldBegin(pan))
+        view.pan(.began, translation: .zero)
+        view.pan(.ended, translation: CGPoint(x: 1000, y: 1000))
+        #expect(abs(clip.bounds.minX) < 1 && abs(clip.bounds.minY - narrow.minY) < 1)
+        view.zoom(by: 4)
+        let start = clip.bounds.origin
+        view.pan(.began, translation: CGPoint(x: -2, y: -2))
+        view.pan(.changed, translation: CGPoint(x: -16, y: -10))
+        #expect(abs(clip.bounds.minX - start.x - 16) < 1)
+        #expect(abs(clip.bounds.minY - start.y - 10) < 1)
+        view.pan(.cancelled, translation: .zero)
+        let stopped = clip.bounds
+        view.pan(.changed, translation: .zero)
+        #expect(clip.bounds == stopped)
+        view.pan(.began, translation: .zero)
+        view.pan(.ended, translation: CGPoint(x: -1000, y: -1000))
+        #expect(abs(clip.bounds.maxX - size.width) < 1 && abs(clip.bounds.maxY - size.height) < 1)
+        view.pan(.began, translation: .zero)
+        view.rotate()
+        view.zoom(by: 4)
+        let rotated = clip.bounds
+        view.pan(.ended, translation: .zero)
+        #expect(clip.bounds == rotated)
+    }
+
     @Test func welcomeAndSavedFolderLayout() async throws {
         let browser = BrowserModel()
         try await withWindow(browser) { _, host in
