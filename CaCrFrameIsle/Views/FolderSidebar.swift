@@ -2,64 +2,66 @@ import SwiftUI
 
 struct FolderSidebar: View {
     let browser: BrowserModel
-    @State private var expanded = true
-
-    private var entries: [SavedFolder] { browser.folders.entries }
 
     var body: some View {
+        let entries = browser.folders.entries
+        let counts = entries.reduce(into: [String: Int]()) { $0[$1.name, default: 0] += 1 }
+        let selected = browser.library?.folder?.standardizedFileURL.path
         VStack(spacing: 6) {
-            HStack {
-                Button {
-                    expanded.toggle()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                            .font(.caption.bold())
-                        Text("文件夹")
-                        Text("\(entries.count)").monospacedDigit()
-                    }
+            HStack(spacing: 6) {
+                Group {
+                    Text("文件夹")
+                    Text("\(entries.count)").monospacedDigit()
                 }
-                .buttonStyle(.plain)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
-                .disabled(entries.isEmpty || browser.library == nil)
                 Spacer()
                 Button("添加文件夹…", systemImage: "folder.badge.plus") {
                     browser.choose(.folder)
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
+                .foregroundStyle(Color.accentColor)
                 .help("添加一个或多个文件夹 (⇧⌘O)")
                 .accessibilityIdentifier("addFolders")
             }
-            .padding(.horizontal, 14)
-            if (expanded || browser.library == nil) && !entries.isEmpty {
+            .padding(.horizontal, 16)
+            if entries.count > 1 {
+                FolderRow(browser: browser, entry: nil, selected: browser.library?.combined == true)
+                    .padding(.horizontal, 10)
+            }
+            ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 2) {
-                        if entries.count > 1 {
-                            folderRow(nil, selected: browser.library?.combined == true)
-                        }
                         ForEach(entries) { entry in
-                            folderRow(
-                                entry, selected: browser.library?.folder?.standardizedFileURL.path == entry.path)
+                            FolderRow(
+                                browser: browser, entry: entry, selected: selected == entry.path,
+                                showParent: counts[entry.name, default: 0] > 1)
                         }
                     }
                     .padding(.horizontal, 10)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .frame(maxHeight: browser.library == nil ? .infinity : 142)
-                .fixedSize(horizontal: false, vertical: browser.library != nil)
+                .onChange(of: selected, initial: true) {
+                    if let selected, let entry = entries.first(where: { $0.path == selected }) {
+                        proxy.scrollTo(entry.id)
+                    }
+                }
             }
         }
-        .padding(.top, 9)
+        .padding(.top, 12)
         .padding(.bottom, 6)
     }
+}
 
-    private func needsPath(_ entry: SavedFolder) -> Bool {
-        entries.contains { $0.name == entry.name && $0.id != entry.id }
-    }
+private struct FolderRow: View {
+    let browser: BrowserModel
+    let entry: SavedFolder?
+    let selected: Bool
+    var showParent = false
+    @State private var hovered = false
 
-    private func folderRow(_ entry: SavedFolder?, selected: Bool) -> some View {
+    var body: some View {
         HStack(spacing: 2) {
             Button {
                 browser.browse(entry)
@@ -72,10 +74,10 @@ struct FolderSidebar: View {
                         Text(entry?.name ?? "全部文件夹")
                             .fontWeight(selected ? .semibold : .regular)
                             .lineLimit(1).truncationMode(.middle)
-                        if let entry, let issue = entry.issue {
+                        if let issue = entry?.issue {
                             Label(issue, systemImage: "exclamationmark.triangle")
                                 .font(.caption2).foregroundStyle(.secondary)
-                        } else if let entry, needsPath(entry) {
+                        } else if let entry, showParent {
                             Text(entry.parent)
                                 .font(.caption2).foregroundStyle(.secondary)
                                 .lineLimit(1).truncationMode(.head)
@@ -83,7 +85,7 @@ struct FolderSidebar: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.vertical, 6)
+                .padding(.vertical, 5)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -98,10 +100,12 @@ struct FolderSidebar: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("文件夹选项")
+                .opacity(selected || hovered ? 1 : 0)
             }
         }
         .padding(.horizontal, 8)
         .background(selected ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 9))
+        .onHover { hovered = $0 }
         .contextMenu {
             if let entry { folderActions(entry) }
         }

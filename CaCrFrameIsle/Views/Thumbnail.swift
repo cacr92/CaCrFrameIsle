@@ -2,111 +2,6 @@ import AVFoundation
 import QuickLookThumbnailing
 import SwiftUI
 
-struct MediaSidebar: View {
-    @Bindable var browser: BrowserModel
-    @State private var videos = ThumbnailQueue(limit: 2)
-    let thumbnails: ThumbnailCache
-
-    var body: some View {
-        VStack(spacing: 0) {
-            FolderSidebar(browser: browser)
-            Divider()
-            HStack {
-                Text(browser.library?.combined == true ? "全部媒体" : "媒体")
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                Text("\(browser.visible.count)").monospacedDigit()
-            }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-            TextField("搜索文件名", text: $browser.query)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("filenameSearch")
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-            Picker("类型", selection: $browser.kind) {
-                Text("全部").tag(nil as MediaKind?)
-                ForEach(MediaKind.allCases, id: \.self) { kind in
-                    Text(kind.rawValue).tag(Optional(kind))
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 12)
-            .padding(.bottom, 8)
-            ScrollViewReader { proxy in
-                List(
-                    browser.visible,
-                    selection: Binding(
-                        get: { browser.selected?.id }, set: { browser.select($0) }
-                    )
-                ) { item in
-                    let selected = browser.selected?.id == item.id
-                    HStack(spacing: 10) {
-                        Thumbnail(item: item, videos: videos, cache: thumbnails)
-                            .id(item.previewID).id(item.cloudRevision)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.name).lineLimit(1).truncationMode(.middle)
-                                .foregroundStyle(
-                                    selected ? Color(nsColor: .alternateSelectedControlTextColor) : .primary)
-                            Text(subtitle(for: item))
-                                .lineLimit(1).truncationMode(.middle)
-                                .font(.caption)
-                                .foregroundStyle(
-                                    selected
-                                        ? Color(nsColor: .alternateSelectedControlTextColor).opacity(0.86)
-                                        : .secondary)
-                        }
-                    }
-                    .padding(.vertical, 3)
-                    .listRowBackground(
-                        RoundedRectangle(cornerRadius: 9)
-                            .fill(selected ? Color(nsColor: .selectedContentBackgroundColor) : Color.clear)
-                    )
-                    .tag(item.id)
-                    .help(item.url.path)
-                    .contextMenu {
-                        Button("在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
-                    }
-                }
-                .listStyle(.sidebar)
-                .onChange(of: browser.selected?.id) { _, id in
-                    if let id { proxy.scrollTo(id) }
-                }
-            }
-            Divider()
-            HStack {
-                Text("\((browser.index ?? -1) + 1) / \(browser.visible.count)")
-                    .monospacedDigit()
-                    .accessibilityIdentifier("position")
-                Spacer()
-                Button("清除筛选") {
-                    browser.clearFilters()
-                }
-                .buttonStyle(.link)
-                .disabled(browser.query.isEmpty && browser.kind == nil)
-            }
-            .font(.callout)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-        }
-    }
-
-    private func subtitle(for item: MediaItem) -> String {
-        let kind = item.kind.rawValue
-        let origin = browser.library?.combined == true ? item.folderAccess?.url.lastPathComponent : nil
-        let status: String =
-            switch item.cloud {
-            case .notDownloaded: "iCloud 未下载"
-            case .stale: "本地旧版"
-            case .unknown: "iCloud 状态未知"
-            case .local, .current: kind
-            }
-        return [status, origin].compactMap { $0 }.joined(separator: " · ")
-    }
-}
-
 /// 每个窗口的 Quick Look、图片回退和视频取帧各用一个队列，互不占用名额。
 actor ThumbnailQueue {
     private let limit: Int
@@ -340,7 +235,7 @@ struct ThumbnailImage: View {
     }
 }
 
-private struct Thumbnail: View {
+struct Thumbnail: View {
     let item: MediaItem
     let videos: ThumbnailQueue
     let cache: ThumbnailCache
@@ -359,9 +254,9 @@ private struct Thumbnail: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(width: 54, height: 42)
+        .frame(width: 84, height: 54)
         .background(.quaternary.opacity(0.5))
-        .clipShape(RoundedRectangle(cornerRadius: 5))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
         .accessibilityHidden(true)
         .task(id: request) {
             guard item.cloud.readable else { return }

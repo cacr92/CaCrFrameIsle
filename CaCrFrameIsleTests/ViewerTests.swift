@@ -228,7 +228,7 @@ struct ViewerTests {
         let deadline = ContinuousClock.now + .seconds(5)
         repeat {
             host.layoutSubtreeIfNeeded()
-            if let view = descendant(type, in: host), ready(view) { return view }
+            if let view = descendant(type, in: host, matching: ready) { return view }
             try await Task.sleep(for: .milliseconds(25))
         } while ContinuousClock.now < deadline
         let view = try #require(descendant(type, in: host), "Missing \(type) in the hosted view")
@@ -236,10 +236,12 @@ struct ViewerTests {
         return view
     }
 
-    private func descendant<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
-        if let match = view as? T { return match }
+    private func descendant<T: NSView>(
+        _ type: T.Type, in view: NSView, matching ready: (T) -> Bool = { _ in true }
+    ) -> T? {
+        if let match = view as? T, ready(match) { return match }
         for child in view.subviews {
-            if let match = descendant(type, in: child) { return match }
+            if let match = descendant(type, in: child, matching: ready) { return match }
         }
         return nil
     }

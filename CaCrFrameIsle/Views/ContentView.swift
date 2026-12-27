@@ -78,19 +78,22 @@ private struct MediaBrowser: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: visibility) {
-            Group {
-                if browser.library == nil {
-                    FolderSidebar(browser: browser)
-                } else {
-                    MediaSidebar(browser: browser, thumbnails: thumbnails)
+            FolderSidebar(browser: browser)
+                .navigationSplitViewColumnWidth(min: 180, ideal: 224, max: 360)
+        } detail: {
+            VStack(spacing: 0) {
+                preview
+                if browser.library != nil {
+                    MediaStrip(browser: browser, thumbnails: thumbnails)
                 }
             }
-            .navigationSplitViewColumnWidth(min: 214, ideal: 262, max: 400)
-        } detail: {
-            detail
-                .task(id: browser.automaticRefresh) { await browser.watchFolder() }
-                .navigationTitle(browser.selected?.name ?? "CaCrFrameIsle")
-                .toolbar { toolbar }
+            .background(.background, ignoresSafeAreaEdges: [])
+            .task(id: browser.automaticRefresh) { await browser.watchFolder() }
+            .navigationTitle(browser.selected?.name ?? "CaCrFrameIsle")
+            .toolbar { toolbar }
+        }
+        .onChange(of: browser.folders.entries.isEmpty, initial: true) {
+            columns = browser.folders.entries.isEmpty ? .detailOnly : .all
         }
         .toolbar(removing: hiddenTitle)
         .toolbar(browser.immersive ? .hidden : .automatic, for: .windowToolbar)
@@ -111,7 +114,7 @@ private struct MediaBrowser: View {
         }
     }
 
-    private var detail: some View {
+    private var preview: some View {
         ZStack(alignment: .top) {
             if let item = browser.selected {
                 MediaPreview(
@@ -125,9 +128,13 @@ private struct MediaBrowser: View {
             } else if browser.library == nil {
                 WelcomeView(browser: browser)
             } else {
-                ContentUnavailableView(
-                    "没有匹配的文件", systemImage: "magnifyingglass",
-                    description: Text("修改文件名或类型筛选条件。"))
+                ContentUnavailableView {
+                    Label("没有匹配的文件", systemImage: "magnifyingglass")
+                } description: {
+                    Text("修改文件名或类型筛选条件。")
+                } actions: {
+                    Button("清除筛选") { browser.clearFilters() }
+                }
             }
             if browser.immersive {
                 WindowDragArea().frame(height: 54)

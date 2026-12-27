@@ -257,3 +257,69 @@ extension ViewerTests {
         #expect(controls.visible)
     }
 }
+
+extension ViewerTests {
+    @Test func foldersAndThumbnailsScrollIndependently() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folders = try photoFolders(in: root)
+        let browser = BrowserModel()
+        browser.open(folders, directories: true)
+        await browser.load(try #require(browser.request))
+        try #require(browser.library?.combined == true && browser.visible.count == folders.count)
+        let last = try #require(browser.visible.last)
+        try await withWindow(browser) { window, host in
+            let photo = try await rendered(PhotoScrollView.self, in: host) {
+                $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
+            }
+            let sidebar = try await rendered(NSScrollView.self, in: host) {
+                !($0 is PhotoScrollView) && $0.documentVisibleRect.height > host.bounds.height / 2
+            }
+            let strip = try await rendered(NSScrollView.self, in: host) {
+                !($0 is PhotoScrollView) && $0.documentVisibleRect.width > host.bounds.width / 2
+            }
+            let preview = photo.convert(photo.bounds, to: host)
+            let foldersFrame = sidebar.convert(sidebar.bounds, to: host)
+            // 系统可将滚动容器延伸到透明侧栏下方，用首屏实际显示的文档区域核对边界。
+            let document = try #require(strip.documentView)
+            let thumbnails = document.convert(document.visibleRect, to: host)
+            #expect(foldersFrame.maxX <= thumbnails.minX)
+            #expect(foldersFrame.height > host.bounds.height * 0.75)
+            #expect(thumbnails.minY >= preview.maxY)
+            #expect(thumbnails.maxX <= preview.maxX)
+            #expect(thumbnails.width >= preview.width * 0.9)
+            let original = sidebar.documentVisibleRect
+            browser.select(last.id)
+            _ = try await rendered(NSScrollView.self, in: host) {
+                $0 === strip && $0.documentVisibleRect.minX > 0
+            }
+            #expect(browser.selected?.id == last.id)
+            #expect(sidebar.documentVisibleRect == original)
+            window.setContentSize(CGSize(width: 720, height: 440))
+            browser.query = "没有匹配项"
+            host.layoutSubtreeIfNeeded()
+            #expect(browser.selected == nil)
+            browser.clearFilters()
+            _ = try await rendered(PhotoScrollView.self, in: host) { !$0.bounds.isEmpty }
+            #expect(browser.selected?.id == browser.visible.first?.id)
+            let entry = try #require(browser.folders.entries.last)
+            browser.browse(entry)
+            _ = try await rendered(NSScrollView.self, in: host) {
+                browser.request == nil && $0 === sidebar && $0.documentVisibleRect.minY > 0
+            }
+            #expect(browser.visible.count == 1 && browser.selected?.id == last.id)
+        }
+    }
+
+    private func photoFolders(in root: URL) throws -> [URL] {
+        let source = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let folders = (1...30).map { root.appending(path: "相册\($0)", directoryHint: .isDirectory) }
+        for folder in folders {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: source, to: folder.appending(path: "封面.png"))
+        }
+        return folders
+    }
+}
