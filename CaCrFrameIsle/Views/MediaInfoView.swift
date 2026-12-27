@@ -3,6 +3,7 @@ import SwiftUI
 struct MediaInfoView: View {
     let item: MediaItem
     let details: MediaFile.Details?
+    var trackInfo: VideoTrackInfo?
 
     var body: some View {
         Form {
@@ -23,6 +24,16 @@ struct MediaInfoView: View {
                         LabeledContent("Alpha 通道", value: alpha ? "有" : "无")
                     }
                     if let duration = details.time { LabeledContent("时长", value: duration) }
+                    if let trackInfo, item.kind == .movie {
+                        if !trackInfo.codecs.isEmpty {
+                            LabeledContent("视频编码", value: trackInfo.codecs.joined(separator: "、"))
+                        }
+                        if let rate = trackInfo.nominalRate {
+                            let value = rate.formatted(.number.precision(.fractionLength(0...3)))
+                            LabeledContent("标称帧率", value: "\(value) fps")
+                                .help("视频轨标称值，逐场存储的视频可能报告场率。")
+                        }
+                    }
                     if let modified = details.modified {
                         LabeledContent("修改时间", value: modified.formatted(date: .numeric, time: .shortened))
                     }

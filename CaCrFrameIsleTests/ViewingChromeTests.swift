@@ -109,6 +109,43 @@ extension ViewerTests {
         #expect(clip.bounds == rotated)
     }
 
+    @Test func inspectorUsesExistingMovieAndDropsCancelledOrReplacedResults() async throws {
+        let folder = try #require(
+            Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
+        let url = folder.appending(path: "02-video.mp4")
+        let movie = MoviePlayback()
+        defer { movie.stop() }
+        movie.prepare(AVURLAsset(url: url), source: MediaFile(url), folder: nil)
+        let player = try #require(movie.player)
+        let item = try #require(player.currentItem)
+        #expect(movie.trackInfo == nil)
+        let cancelled = Task { await movie.loadTrackInfo() }
+        cancelled.cancel()
+        await cancelled.value
+        #expect(movie.trackInfo == nil)
+        await movie.loadTrackInfo()
+        #expect(movie.trackInfo?.codecs == ["H.264"])
+        #expect(movie.trackInfo?.nominalRate == 12)
+        #expect(player === movie.player && item === player.currentItem)
+        movie.prepare(AVURLAsset(url: url), source: MediaFile(url), folder: nil)
+        #expect(movie.trackInfo == nil && player.currentItem == nil)
+        let reading = Task { await movie.loadTrackInfo() }
+        await Task.yield()
+        movie.stop()
+        await reading.value
+        #expect(movie.player == nil && movie.trackInfo == nil)
+    }
+
+    @Test func codecNamesAndFrameRatesAreValidatedIndependently() {
+        let info = VideoTrackInfo(subtypes: [0, 0x2020_2020, 0x6876_6331, 0x6865_7631, 0x6176_3031], rate: .nan)
+        #expect(info.codecs == ["HEVC", "av01"] && info.nominalRate == nil)
+        for invalid: Float in [-1, 0, .infinity] {
+            #expect(VideoTrackInfo(subtypes: [], rate: invalid).nominalRate == nil)
+        }
+        let rate = VideoTrackInfo(subtypes: [], rate: 29.97)
+        #expect(rate.codecs.isEmpty && rate.nominalRate == 29.97)
+    }
+
     @Test func welcomeAndSavedFolderLayout() async throws {
         let browser = BrowserModel()
         try await withWindow(browser) { _, host in

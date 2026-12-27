@@ -143,7 +143,10 @@ struct MediaPreview: View {
         .environment(\.colorScheme, immersive ? .dark : colorScheme)
         .navigationSubtitle(immersive ? "" : summary)
         .inspector(isPresented: $showInfo) {
-            MediaInfoView(item: item, details: details)
+            MediaInfoView(item: item, details: details, trackInfo: movie.trackInfo)
+                .task(id: showInfo ? movie.player.map(ObjectIdentifier.init) : nil) {
+                    if showInfo { await movie.loadTrackInfo() }
+                }
                 .inspectorColumnWidth(min: 215, ideal: 250, max: 340)
         }
         .onChange(of: item.cloudRevision) {
