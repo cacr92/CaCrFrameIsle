@@ -112,12 +112,13 @@ make verify-installed
 在 Xcode 中使用 Release 配置构建或归档，会自动应用 [Release.xcconfig](Config/Release.xcconfig)。命令行运行 `make release`、`make check` 的发布阶段、`make package` 和 `make install` 走同一条构建路径。无需传入额外配置或手动改名。
 
 - **代码与资源**　Swift 采用全模块编译和 `-Osize`，链接时删除无用代码。资源目录以节省空间为目标，开启 PNG 压缩和文本信息清理。DMG 继续使用 UDZO 压缩。
-- **调试隔离**　Release 排除 `#if DEBUG` 分支，关闭测试支持、调试动态库、预览、覆盖率和断言，移除调试信息并剥离符号。调试输出应放在 `#if DEBUG` 内。Debug 及测试保留原始源码、类型名、调试符号和测试所需的插桩。
+- **调试隔离**　Release 排除 `#if DEBUG` 分支，关闭测试支持、调试动态库、预览、覆盖率和断言，移除调试信息并剥离符号。编译前检查 `CLANG_COVERAGE_MAPPING` 和 `SWIFT_SERIALIZE_DEBUGGING_OPTIONS` 均为 `NO`。调试输出应放在 `#if DEBUG` 内。
+- **测试覆盖率**　共享 Scheme 全局启用覆盖率会覆盖普通 Release 构建的设置。工程仅在 Debug 配置启用覆盖率映射，由测试脚本显式传入 `-enableCodeCoverage YES`。Debug 和测试保留原始源码、类型名、调试符号和调试选项。
 - **类型名混淆**　[生成脚本](script/prepare-release.sh) 使用 Xcode 工具链自带的 SwiftParser 和 SwiftSyntax 解析应用源码，在派生目录为符合条件的内部及私有非泛型类型改名，保留同作用域的编译期别名，并替换源文件标识。Swift 通过虚拟文件系统映射读取副本。每次 Release 都重新检查输入，副本内容变化会触发重新编译。仓库源码和应用运行时依赖保持不变。
 
 混淆保留入口、公开类型和带 `@objc` 等特性的类型，不处理字符串、方法名或所有运行时元数据。新增依赖类型名的反射、归档或跨语言调用时，需在 [混淆工具](script/ReleaseSources.swift) 中排除相关声明，并在 [回归检查](script/verify-release-sources.sh) 中补样本。当前应用未使用 App Intents，将来接入时需要删除 `LM_SKIP_METADATA_EXTRACTION` 设置。
 
-生成失败或关键优化开关被覆盖会中断构建。`make release` 还检查构建日志和[应用内的实际内容](script/verify-release.sh)。打包脚本先执行本轮构建与检查，再签名并复查只读挂载的镜像。遇到警告或错误时，查看 `.build/reports/release.log`，不要复用旧包。
+生成失败或关键优化开关被覆盖会中断构建。`make lint` 分别检查普通构建、归档和测试目标的生效设置。`make release` 还核对本轮生成阶段、Swift 编译参数和[应用内的实际内容](script/verify-release.sh)。打包脚本先执行本轮构建与检查，再签名并复查只读挂载的镜像。遇到警告或错误时，查看 `.build/reports/release.log`，不要复用旧包。
 
 ### 共享测试环境
 

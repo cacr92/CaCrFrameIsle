@@ -86,6 +86,16 @@ check_release() {
         echo 'Release 构建出现警告或错误，已停止交付。' >&2
         return 1
     fi
+    # 无源码变化时可以跳过编译，但每次都必须执行发布配置检查和混淆生成。
+    if ! grep -q '^Release 已生成 ' "$reports/release.log" || ! awk '
+        /\/swiftc / && / -module-name CaCrFrameIsle / {
+            if (!/ -no-serialize-debugging-options( |$)/ ||
+                / -(serialize-debugging-options|profile-coverage-mapping|profile-generate)( |$)/) exit 1
+        }
+    ' "$reports/release.log"; then
+        echo 'Release 生成阶段缺失或 Swift 编译参数含调试序列化、覆盖率插桩，请检查构建日志。' >&2
+        return 1
+    fi
     ./script/verify-app.sh "$app"
     ./script/verify-release.sh "$app"
 }
@@ -97,7 +107,7 @@ case "$mode" in
     ui) options+=(-only-testing:"${name}Tests/ViewerTests") ;;
     asan) options+=(-only-testing:"${name}Tests" -enableAddressSanitizer YES) ;;
     tsan) options+=(-only-testing:"${name}Tests" -enableThreadSanitizer YES) ;;
-    test) options+=(-only-testing:"${name}Tests" -enableCodeCoverage YES) ;;
+    test) options+=(-only-testing:"${name}Tests") ;;
 esac
 
 result="$reports/$mode.xcresult"
@@ -106,7 +116,8 @@ plan="$reports/$mode-plan.json"
 cases="$reports/$mode-cases.json"
 rm -f -- "$reports/$mode.json" "$plan" "$cases"
 if [[ "$mode" == test ]]; then rm -f -- "$reports/coverage.json"; fi
-options+=(-configuration Debug -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO)
+options+=(-configuration Debug -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO
+    -enableCodeCoverage YES)
 run_build -resultBundlePath "$result" test
 if grep -E '✘ (Suite|Test)|Restarting after unexpected exit' "$reports/$mode.log"; then
     echo 'Swift Testing 报告了失败或意外重启，请检查本轮日志。' >&2

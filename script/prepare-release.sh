@@ -14,6 +14,13 @@ if [[ ${SWIFT_OPTIMIZATION_LEVEL:-} != -Osize || ${SWIFT_COMPILATION_MODE:-} != 
     exit 1
 fi
 
+# 自定义 Swift 参数也不能重新打开覆盖率映射或调试选项序列化。
+if [[ ${CLANG_COVERAGE_MAPPING:-} != NO || ${SWIFT_SERIALIZE_DEBUGGING_OPTIONS:-} != NO ||
+      ${OTHER_SWIFT_FLAGS:-} =~ (^|[[:space:]])-(serialize-debugging-options|profile-coverage-mapping|profile-generate)($|[[:space:]]) ]]; then
+    echo 'error: Release 要求 CLANG_COVERAGE_MAPPING 和 SWIFT_SERIALIZE_DEBUGGING_OPTIONS 均为 NO，请检查覆盖设置和 Swift 参数。' >&2
+    exit 1
+fi
+
 output="${DERIVED_FILE_DIR:?}/ReleaseSources"
 host="$(dirname "$(xcrun --find swiftc)")/../lib/swift/host"
 mkdir -p "$output"

@@ -17,6 +17,9 @@ settings:
     CODE_SIGN_IDENTITY: "-"
     CODE_SIGN_STYLE: Manual
     CURRENT_PROJECT_VERSION: 1
+  configs:
+    Debug:
+      CLANG_COVERAGE_MAPPING: YES
 targets:
   CaCrFrameIsle:
     type: application
@@ -89,6 +92,8 @@ schemes:
       targets:
         CaCrFrameIsle: all
     test:
-      gatherCoverageData: true
+      # Scheme 全局启用覆盖率会覆盖普通 Release 构建的 CLANG_COVERAGE_MAPPING。
+      # 保留采集目标，由测试命令启用覆盖率。
+      gatherCoverageData: false
       coverageTargets: [CaCrFrameIsle]
       targets: [CaCrFrameIsleTests]

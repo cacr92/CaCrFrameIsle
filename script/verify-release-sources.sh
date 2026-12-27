@@ -35,28 +35,48 @@ CONFIGURATION=Debug DERIVED_FILE_DIR="$derived" ./script/prepare-release.sh
 # 读取工程实际生效的设置，在临时目录执行同一个构建阶段。
 settings=(-project CaCrFrameIsle.xcodeproj -scheme CaCrFrameIsle -destination generic/platform=macOS
     -derivedDataPath "$tmp/settings" -showBuildSettings -json)
-xcodebuild "${settings[@]}" -configuration Debug | jq -e '
-    .[0].buildSettings | .SWIFT_OPTIMIZATION_LEVEL == "-Onone" and .ENABLE_TESTABILITY == "YES" and
-    (.SWIFT_ACTIVE_COMPILATION_CONDITIONS | contains("DEBUG")) and
-    (.EXCLUDED_SOURCE_FILE_NAMES | contains("ReleaseInputs.swift")) and
-    (.OTHER_SWIFT_FLAGS // "" | contains("-vfsoverlay") | not)
-' >/dev/null
-xcodebuild "${settings[@]}" -configuration Release > "$tmp/release.json"
+# 只查询设置，不在本机构建或运行测试目标。Swift 默认会序列化调试选项，未显式设值时键可缺省。
+xcodebuild "${settings[@]}" -configuration Debug build > "$tmp/debug.json"
+xcodebuild "${settings[@]}" -configuration Debug build-for-testing -enableCodeCoverage YES > "$tmp/testing.json"
+jq -se '
+    def targets: map(.buildSettings.TARGET_NAME) | sort;
+    (.[0] | targets) == ["CaCrFrameIsle"] and
+    (.[1] | targets) == ["CaCrFrameIsle", "CaCrFrameIsleTests"] and
+    all(.[][].buildSettings;
+        .SWIFT_OPTIMIZATION_LEVEL == "-Onone" and .ENABLE_TESTABILITY == "YES" and
+        .ENABLE_CODE_COVERAGE == "YES" and .CLANG_COVERAGE_MAPPING == "YES" and
+        (.SWIFT_SERIALIZE_DEBUGGING_OPTIONS // "YES") == "YES" and
+        (.SWIFT_ACTIVE_COMPILATION_CONDITIONS | contains("DEBUG")) and
+        (.OTHER_SWIFT_FLAGS // "" | contains("-vfsoverlay") | not) and
+        (.TARGET_NAME != "CaCrFrameIsle" or (.EXCLUDED_SOURCE_FILE_NAMES | contains("ReleaseInputs.swift"))))
+' "$tmp/debug.json" "$tmp/testing.json" >/dev/null || { echo 'Debug 或测试目标的调试、覆盖率设置异常。' >&2; exit 1; }
+
+# Scheme 可能只覆盖普通构建，归档必须单独检查。
+for action in build archive; do
+    xcodebuild "${settings[@]}" -configuration Release "$action" > "$tmp/$action.json"
+    jq -e 'any(.[].buildSettings; .TARGET_NAME == "CaCrFrameIsle" and
+        .ENABLE_CODE_COVERAGE == "NO" and .CLANG_COVERAGE_MAPPING == "NO" and
+        .SWIFT_SERIALIZE_DEBUGGING_OPTIONS == "NO")' "$tmp/$action.json" >/dev/null ||
+        { echo "Release $action 未关闭覆盖率映射或调试选项序列化。" >&2; exit 1; }
+done
 fixture_settings=()
 while IFS= read -r setting; do
     fixture_settings+=("$setting")
-done < <(jq -r '.[0].buildSettings | to_entries[] |
-    select(.key | test("^(SWIFT_|ENABLE_|STRIP_|DEAD_CODE_STRIPPING|COMPRESS_PNG_FILES|ASSETCATALOG_COMPILER_OPTIMIZATION|OTHER_SWIFT_FLAGS|DEBUG_INFORMATION_FORMAT)")) |
-    "\(.key)=\(.value)"' "$tmp/release.json")
+done < <(jq -r '.[].buildSettings | select(.TARGET_NAME == "CaCrFrameIsle") | to_entries[] |
+    select(.key | test("^(SWIFT_|ENABLE_|STRIP_|CLANG_COVERAGE_MAPPING|DEAD_CODE_STRIPPING|COMPRESS_PNG_FILES|ASSETCATALOG_COMPILER_OPTIMIZATION|OTHER_SWIFT_FLAGS|DEBUG_INFORMATION_FORMAT)")) |
+    "\(.key)=\(.value)"' "$tmp/build.json")
 generate_fixture() {
     env "${fixture_settings[@]}" CONFIGURATION=Release SRCROOT="$tmp/源码 链接" DERIVED_FILE_DIR="$derived" \
         "$@" ./script/prepare-release.sh
 }
-if generate_fixture SWIFT_OPTIMIZATION_LEVEL=-Onone > "$tmp/override.log" 2>&1 ||
-    ! grep -q 'Release 生效设置' "$tmp/override.log"; then
-    echo 'Release 未拒绝优化级别覆盖。' >&2
-    exit 1
-fi
+for override in SWIFT_OPTIMIZATION_LEVEL=-Onone CLANG_COVERAGE_MAPPING=YES SWIFT_SERIALIZE_DEBUGGING_OPTIONS=YES \
+    'OTHER_SWIFT_FLAGS=-vfsoverlay overlay.json -Xfrontend -serialize-debugging-options' \
+    'OTHER_SWIFT_FLAGS=-vfsoverlay overlay.json -profile-coverage-mapping'; do
+    if generate_fixture "$override" > "$tmp/override.log" 2>&1 || ! grep -q '^error: Release ' "$tmp/override.log"; then
+        echo "Release 未拒绝参数覆盖 · $override" >&2
+        exit 1
+    fi
+done
 generate_fixture
 copies="$derived/ReleaseSources"
 grep -Fq 'typealias Model = T' "$copies"/*.swift
