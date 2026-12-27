@@ -71,13 +71,30 @@ struct MediaItem: Identifiable, Sendable {
     var id: URL { url }
     let name: String
 
+    // 仅供本次目录快照比较。资源标识的具体对象类型由文件系统决定。
+    enum FileIdentity: Hashable, Sendable {
+        case resource(Data)
+        case inode(volume: UInt64, number: UInt64)
+
+        init?(_ values: URLResourceValues) {
+            if let data = values.fileResourceIdentifier as? Data, !data.isEmpty {
+                self = .resource(data)
+                return
+            }
+            guard let volume = values.volumeIdentifier as? NSNumber,
+                let number = values.fileIdentifier, number != 0
+            else { return nil }
+            self = .inode(volume: volume.uint64Value, number: number)
+        }
+    }
+
     struct PreviewID: Hashable, Sendable {
         let url: URL
         let modified: Date?
         let created: Date?
         let size: Int?
         let cloud: CloudState
-        let identifier: Data?
+        let identifier: FileIdentity?
         let unknown: UUID?
     }
 
@@ -97,7 +114,7 @@ struct MediaItem: Identifiable, Sendable {
         name = url.lastPathComponent
         previewID = PreviewID(
             url: url, modified: values?.contentModificationDate, created: values?.creationDate,
-            size: values?.fileSize, cloud: cloud, identifier: values?.fileResourceIdentifier as? Data,
+            size: values?.fileSize, cloud: cloud, identifier: values.flatMap(FileIdentity.init),
             unknown: values?.contentModificationDate == nil || values?.fileSize == nil ? UUID() : nil)
     }
 }
@@ -133,6 +150,27 @@ struct MediaLibrary: Sendable, Identifiable {
         return Self(id: previous?.id ?? UUID(), items: items, folder: directory ? first.url : nil)
     }
 
+    // 只对完整的新旧列表判定唯一性，筛选隐藏的硬链接也会造成歧义。
+    func renamedURL(for item: MediaItem, from previous: Self) -> URL? {
+        guard id == previous.id, let directory = item.folderAccess?.url,
+            let identifier = item.previewID.identifier, item.cloud == .local
+        else { return nil }
+        func unique(_ snapshot: Self) -> MediaItem? {
+            var found: MediaItem?
+            for candidate in snapshot.items where candidate.previewID.identifier == identifier {
+                guard found == nil else { return nil }
+                found = candidate
+            }
+            return found
+        }
+        guard unique(previous)?.previewID == item.previewID,
+            !items.contains(where: { $0.url == item.url }),
+            let renamed = unique(self), renamed.folderAccess?.url == directory,
+            renamed.previewID.created == item.previewID.created, renamed.cloud == .local
+        else { return nil }
+        return renamed.url
+    }
+
     static func contents(of folder: MediaFile) throws -> [MediaItem] {
         let values = try folder.url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         guard values.isDirectory == true, values.isSymbolicLink != true else {
@@ -148,7 +186,8 @@ struct MediaLibrary: Sendable, Identifiable {
 
     private static let keys: Set<URLResourceKey> = [
         .isRegularFileKey, .isSymbolicLinkKey, .contentTypeKey,
-        .fileResourceIdentifierKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey,
+        .fileIdentifierKey, .volumeIdentifierKey, .fileResourceIdentifierKey, .contentModificationDateKey,
+        .creationDateKey, .fileSizeKey,
         .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey,
     ]
 

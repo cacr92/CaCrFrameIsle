@@ -217,9 +217,9 @@ final class BrowserModel {
     }
 
     func display(_ result: MediaLibrary) {
-        if library?.id == result.id {
+        if let previous = library, previous.id == result.id {
             library = result
-            refilter(keepNeighbors: true)
+            refilter(refreshing: previous)
         } else {
             automaticRefresh = false
             filterTask?.cancel()
@@ -231,7 +231,9 @@ final class BrowserModel {
             index = visible.indices.first
         }
     }
+}
 
+extension BrowserModel {
     func select(_ url: URL?) {
         if let url, let match = visible.firstIndex(where: { $0.id == url }) { index = match }
     }
@@ -245,16 +247,16 @@ final class BrowserModel {
         if canMove(by: offset) { index = index.map { $0 + offset } }
     }
 
-    private func refilter(keepNeighbors: Bool = false) {
+    private func refilter(refreshing previous: MediaLibrary? = nil) {
         // 刷新沿用目录 ID，每次重筛仍须取消旧任务，不能只按目录与搜索词判断。
         filterTask?.cancel()
         filterTask = nil
         guard let library else { return }
         let criteria = filter.normalized
         if criteria == Filter() {
-            apply(library.items, keepNeighbors: keepNeighbors)
+            apply(library.items, refreshing: previous)
         } else if library.items.count < 1024 {
-            apply(library.items.filter(criteria.matches), keepNeighbors: keepNeighbors)
+            apply(library.items.filter(criteria.matches), refreshing: previous)
         } else {
             filterTask = Task { [weak self] in
                 let matches = await criteria.matching(library.items)
@@ -262,20 +264,24 @@ final class BrowserModel {
                     filter.normalized == criteria
                 else { return }
                 filterTask = nil
-                apply(matches, keepNeighbors: keepNeighbors)
+                apply(matches, refreshing: previous)
             }
         }
     }
 
-    private func apply(_ matches: [MediaItem], keepNeighbors: Bool) {
+    private func apply(_ matches: [MediaItem], refreshing previous: MediaLibrary?) {
         let old = visible
-        let previous = selected?.id
+        let selection = selected
         visible = matches
-        if let match = visible.firstIndex(where: { $0.id == previous }) {
+        if let match = visible.firstIndex(where: { $0.id == selection?.id }) {
             index = match
-        } else if keepNeighbors, let current = index, !visible.isEmpty {
+        } else if let previous, let current = index, let selection, !visible.isEmpty {
             let positions = Dictionary(
                 uniqueKeysWithValues: visible.enumerated().map { ($0.element.id, $0.offset) })
+            if let url = library?.renamedURL(for: selection, from: previous), let match = positions[url] {
+                index = match
+                return
+            }
             let next = old.dropFirst(current + 1).lazy.compactMap { positions[$0.id] }.first
             let prior = old.prefix(current).reversed().lazy.compactMap { positions[$0.id] }.first
             index = next ?? prior ?? visible.indices.first

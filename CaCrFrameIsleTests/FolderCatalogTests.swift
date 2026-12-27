@@ -26,6 +26,45 @@ struct FolderCatalogTests {
         #expect(browser.request == nil && !browser.isLoading)
     }
 
+    @Test(arguments: ["单目录", "合并", "原有硬链接", "新硬链接", "跨目录", "筛选隐藏", "原路径替换"])
+    func refreshFollowsOnlyUniqueRenamesWithinSelectedDirectory(_ mode: String) async throws {
+        try await withFolders { left, right, _ in
+            let files = FileManager.default
+            let original = left.appending(path: "pic1.jpg")
+            let sibling = left.appending(path: "pic2.jpg")
+            let alias = left.appending(path: "隐藏的别名.jpg")
+            let target = (mode == "跨目录" ? right : left)
+                .appending(path: mode == "筛选隐藏" ? "另一张.jpg" : "pic9.jpg")
+            try Data([1]).write(to: original)
+            try Data([2]).write(to: sibling)
+            if mode == "原有硬链接" { try files.linkItem(at: original, to: alias) }
+            let browser = BrowserModel()
+            browser.open(mode == "单目录" ? [left] : [left, right], directories: true)
+            try await finish(browser)
+            browser.query = "pic"
+            browser.select(original)
+            let item = try #require(browser.selected)
+            try #require(item.previewID.identifier != nil)
+            try files.moveItem(at: original, to: target)
+            if mode == "原有硬链接" { try files.removeItem(at: alias) }
+            if mode == "新硬链接" { try files.linkItem(at: target, to: alias) }
+            if mode == "原路径替换" { try Data([3]).write(to: original) }
+            browser.refresh()
+            try await finish(browser)
+            switch mode {
+            case "单目录", "合并":
+                #expect(browser.selected?.url == target)
+                #expect(browser.selected?.previewID.identifier == item.previewID.identifier)
+            case "原路径替换":
+                #expect(browser.selected?.url == original)
+            default:
+                #expect(browser.selected?.url == sibling)
+            }
+            #expect(browser.selected?.previewID != item.previewID)
+            #expect(browser.query == "pic")
+        }
+    }
+
     @Test func realReadOnlyBookmarksReopenSelectedDirectories() async throws {
         try await withFolders { left, right, defaults in
             let browser = BrowserModel(folders: FolderCatalog(defaults: defaults))
