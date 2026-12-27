@@ -178,6 +178,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 8B4BDE0E29C2F3133AA2EE24 /* Build configuration list for PBXNativeTarget "CaCrFrameIsleTests" */;
 			buildPhases = (
+				AE48D7FF704A46039712B346 /* 检查隔离测试环境 */,
 				B24B59BA609A71DC7E701246 /* Sources */,
 				2A5DF578900D1297567E562F /* Resources */,
 			);
@@ -248,6 +249,28 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		AE48D7FF704A46039712B346 /* 检查隔离测试环境 */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "检查隔离测试环境";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "# 即使使用隐藏的测试窗口，TEST_HOST 也会启动 SwiftUI 应用。\nif [[ ! $(/usr/sbin/sysctl -n hw.model) =~ ^VirtualMac[0-9]+,[0-9]+$ ]] ||\n   [[ ${FRAMEISLE_GITHUB_HOSTED:-} != YES && ! $(cd \"$SRCROOT\" && pwd -P) =~ ^/private/tmp/macos-tests\\.cacrframeisle\\.[a-zA-Z0-9]+$ ]]; then\n    echo 'error: 请通过 make test 在共享测试机中运行，禁止占用当前桌面。' >&2\n    exit 2\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		76CA235014CDEB922648DA55 /* Sources */ = {

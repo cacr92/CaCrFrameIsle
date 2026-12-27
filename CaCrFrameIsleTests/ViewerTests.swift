@@ -190,18 +190,28 @@ struct ViewerTests {
             #expect(host.window == nil)
             #expect(!window.isVisible && !window.isKeyWindow && !window.isMainWindow)
         }
-        let view = try await rendered(PhotoScrollView.self, in: host)
+        // SwiftUI may insert the scroll view before AppKit has published its first viewport.
+        let view = try await rendered(PhotoScrollView.self, in: host) { scroll in
+            scroll.window === window && scroll.controls?.scroll === scroll
+                && !scroll.bounds.isEmpty && !scroll.contentView.bounds.isEmpty
+                && (scroll.controls?.pixelLimit ?? 0) > 0
+        }
+        let controls = try #require(view.controls)
         let initial = try #require(view.source)
         #expect(initial.width < 4096)
         view.rotate()
-        view.zoom(by: 15)
+        // Target an absolute scale so the requested pixels do not depend on the initial fit or display.
+        view.zoom(by: 1 / view.magnification)
         let scale = view.magnification
+        try #require(abs(scale - 1) < 0.000001)
         let offset = view.contentView.bounds.origin
         let deadline = ContinuousClock.now + .seconds(6)
         while view.source?.width != 4096 && ContinuousClock.now < deadline {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(25))
         }
+        #expect(controls.scroll === view)
+        #expect(controls.pixelLimit == 4096)
         #expect(view.source?.width == 4096)
         #expect(view.documentView?.frame.size == CGSize(width: 2048, height: 4096))
         #expect(view.magnification == scale)
@@ -212,14 +222,18 @@ struct ViewerTests {
         #expect(view.source?.width == 4096)
     }
 
-    private func rendered<T: NSView>(_ type: T.Type, in host: NSView) async throws -> T {
+    private func rendered<T: NSView>(
+        _ type: T.Type, in host: NSView, ready: (T) -> Bool = { _ in true }
+    ) async throws -> T {
         let deadline = ContinuousClock.now + .seconds(5)
         repeat {
             host.layoutSubtreeIfNeeded()
-            if let view = descendant(type, in: host) { return view }
+            if let view = descendant(type, in: host), ready(view) { return view }
             try await Task.sleep(for: .milliseconds(25))
         } while ContinuousClock.now < deadline
-        return try #require(descendant(type, in: host), "Missing \(type) in the hosted view")
+        let view = try #require(descendant(type, in: host), "Missing \(type) in the hosted view")
+        try #require(ready(view), "The hosted view did not finish its initial layout")
+        return view
     }
 
     private func descendant<T: NSView>(_ type: T.Type, in view: NSView) -> T? {

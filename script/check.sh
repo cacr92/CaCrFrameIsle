@@ -4,9 +4,49 @@ cd "$(dirname "$0")/.."
 
 name=CaCrFrameIsle
 mode=${1:-test}
+hosted=NO
 reports="$PWD/.build/reports"
 mkdir -p "$reports"
+case "$mode" in
+    project|release) ;;
+    unit|ui|test|tsan|asan|test-all)
+        # Swift Testing 的 TEST_HOST 会启动应用，所有测试模式共用同一个隔离入口。
+        if [[ -n ${MACOS_TEST_PROJECT:-} || -n ${MACOS_TEST_RESULTS:-} ]]; then
+            if [[ ${MACOS_TEST_PROJECT:-} != cacrframeisle ||
+                ! $(/usr/sbin/sysctl -n hw.model) =~ ^VirtualMac[0-9]+,[0-9]+$ ||
+                ! $(pwd -P) =~ ^/private/tmp/macos-tests\.cacrframeisle\.[a-zA-Z0-9]+$ ||
+                ${MACOS_TEST_RESULTS:-} != "$PWD/results" ]]; then
+                echo '拒绝在共享测试机的独立任务目录之外执行测试。' >&2
+                exit 2
+            fi
+            reports=$MACOS_TEST_RESULTS
+            export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        elif [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted &&
+            $(/usr/sbin/sysctl -n hw.model) =~ ^VirtualMac[0-9]+,[0-9]+$ ]]; then
+            # 版本工作流已有独立的 macOS 桌面，无需嵌套虚拟机。
+            hosted=YES
+        else
+            inputs=(--input project.yml --input script/verify-tests.jq)
+            while IFS= read -r -d '' file; do
+                inputs+=(--input "$file")
+            done < <(git ls-files -z --cached --others --exclude-standard -- "$name" "${name}Tests" \
+                Config Fixtures "$name.xcodeproj/project.pbxproj" "$name.xcodeproj/xcshareddata" \
+                "$name.xcodeproj/project.xcworkspace/contents.xcworkspacedata")
+            exec macos-test-vm run --project cacrframeisle --script script/check.sh \
+                --output "$reports" "${inputs[@]}" -- "$mode"
+        fi
+        if [[ $mode == test-all ]]; then
+            status=0
+            for suite in unit ui test asan tsan; do
+                ./script/check.sh "$suite" || status=1
+            done
+            exit "$status"
+        fi
+        ;;
+    *) echo '未知检查模式。' >&2; exit 2 ;;
+esac
 options=(-project "$name.xcodeproj" -scheme "$name" -derivedDataPath "$PWD/.build")
+if [[ ${hosted:-} == YES ]]; then options+=(FRAMEISLE_GITHUB_HOSTED=YES); fi
 
 # 界面自动化可能切换用户输入法。只允许进程内控件测试和专用样本。
 if grep -En 'bundle\.ui-testing|\.xctest/(XCUI|UITest)' project.yml "$name.xcodeproj/project.pbxproj" ||
@@ -52,7 +92,6 @@ case "$mode" in
     asan) options+=(-only-testing:"${name}Tests" -enableAddressSanitizer YES) ;;
     tsan) options+=(-only-testing:"${name}Tests" -enableThreadSanitizer YES) ;;
     test) options+=(-only-testing:"${name}Tests" -enableCodeCoverage YES) ;;
-    *) echo '请选择 project、unit、ui、test、asan、tsan 或 release。' >&2; exit 2 ;;
 esac
 
 result="$reports/$mode.xcresult"

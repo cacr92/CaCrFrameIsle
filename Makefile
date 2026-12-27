@@ -1,4 +1,4 @@
-.PHONY: setup setup-signing generate run format lint unit ui test asan tsan release check package install verify-installed
+.PHONY: setup setup-signing generate run format lint unit ui test test-all asan tsan release check package install verify-installed
 
 SWIFT_DIRS := CaCrFrameIsle CaCrFrameIsleTests
 
@@ -28,8 +28,9 @@ lint:
 	actionlint
 	plutil -lint CaCrFrameIsle/Resources/Info.plist Config/CaCrFrameIsle.entitlements CaCrFrameIsle.xcodeproj/project.pbxproj
 	./script/check.sh project
+	./script/verify-isolation.sh
 
-unit ui test asan tsan release:
+unit ui test test-all asan tsan release:
 	./script/check.sh $@
 
 check:

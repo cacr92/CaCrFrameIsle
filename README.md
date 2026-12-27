@@ -27,6 +27,7 @@
 
 ```sh
 make setup           # 安装 Brewfile 里的开发工具
+macos-test-vm status # 查看本机共享测试机的状态
 make check           # 静态检查、全部测试和通用 Release 构建
 make setup-signing   # 首次打包时创建本项目的本机签名身份
 make install         # 生成 DMG，从镜像安装并验证
@@ -83,7 +84,7 @@ make verify-installed
 
 ## 开发与测试
 
-应用运行时只依赖 Apple 系统框架。打开 `CaCrFrameIsle.xcodeproj` 并选择 `CaCrFrameIsle`，按 ⌘R 运行或 ⌘U 测试。命令行入口由 [Makefile](Makefile) 维护。
+应用运行时只依赖 Apple 系统框架。测试统一使用 [Makefile](Makefile)。本项目的 Swift Testing 目标会启动应用，因此连模型测试也会在后台的共享 macOS 测试机上运行。本机可以继续使用鼠标、键盘和剪贴板。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -93,8 +94,15 @@ make verify-installed
 | `make unit` / `make ui` | 分别运行模型与预览测试、进程内界面组件测试 |
 | `make test` | 运行全部测试，核对用例清单，检查应用行覆盖率至少为 80% |
 | `make tsan` / `make asan` | 分别检查数据竞争、内存访问错误，两个命令顺序执行 |
+| `make test-all` | 在一次排队中顺序执行模型、组件、全量覆盖率、ASan、TSan 检查 |
 | `make release` | 校验 arm64 和 x86_64 的实际签名权限、强化运行时、应用标识、图标和版本 |
 | `make check` | 依次执行 `lint`、`test` 和 `release`，不安装应用 |
+
+### 共享测试环境
+
+所有本地测试入口共用 `macos-test-vm`，项目标识为 `cacrframeisle`。工作机 `macos-test-runner` 按项目排队，基础镜像 `macos-xcode-27.3-base` 仅用于克隆。开发机已统一安装调度工具，其他机器需先配置同一工具并执行 `macos-test-vm setup`。SwiftLint、工程检查及 Release 构建留在本机，版本 CI 使用 GitHub 托管的独立 macOS 测试机。
+
+测试脚本会在排队前固定当前工作区的构建输入和样本，不共享宿主机目录和剪贴板。即使用例只操作不可见窗口，直接在 Xcode 按 ⌘U 也会尝试启动应用。为防止抢占焦点，测试目标会拒绝普通工作区的直接测试。遇到环境故障时先排查本次日志，不回退到用户桌面。
 
 ### 测试分工
 
@@ -105,9 +113,9 @@ make verify-installed
 | 视频轨尺寸与时长、缩放边界、旋转前后原文件字节 | [PreviewTests](CaCrFrameIsleTests/PreviewTests.swift) |
 | 关闭最后一个窗口时的退出策略、欢迎页布局、图片与视频切换、信息面板、播放器绑定与解绑 | [ViewerTests](CaCrFrameIsleTests/ViewerTests.swift) |
 
-所有用例都在 Swift Testing 单元测试目标内运行。组件测试直接操作进程内视图和隐藏窗口，只读取测试样本与临时文件，不模拟键鼠、切换输入法或操作剪贴板。系统文件面板、真实快捷键、触控板手势、访达联动和全屏播放仍需手动验收。
+所有用例都在 Swift Testing 单元测试目标内运行。组件测试直接操作进程内视图和隐藏窗口，只读取测试样本与临时文件，不模拟键鼠、切换输入法或操作剪贴板。自动化报告会区分组件验证与系统文件面板、真实快捷键、触控板手势、访达联动和全屏播放等系统边界。测试无需用户配合，也不申请任何系统权限。
 
-[检查脚本](script/check.sh)将日志、`.xcresult`、测试清单、用例结果和覆盖率写入 `.build/reports/`。遇到失败可先查看对应的 `<模式>.log`，再用 Xcode 打开同名 `.xcresult`。清单与实际完成的用例不一致、范围内有禁用或跳过的用例、参数化用例失败时，检查都会报错。
+[检查脚本](script/check.sh)将日志、`.xcresult`、测试清单、用例结果和覆盖率写入本机的 `.build/reports/cacrframeisle/<运行编号>/artifacts/`。同一运行目录还包含输入快照摘要和虚拟机日志。GitHub Actions 中报告仍位于 `.build/reports/`。遇到失败可先查看对应的 `<模式>.log`，再用 Xcode 打开同名 `.xcresult`。清单与实际完成的用例不一致、范围内有禁用或跳过的用例、参数化用例失败时，检查都会报错。
 
 ### 工程与版本
 
