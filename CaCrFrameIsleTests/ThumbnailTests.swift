@@ -5,6 +5,36 @@ import Testing
 @testable import CaCrFrameIsle
 
 extension ViewerTests {
+    @Test func placeholderRequiresCurrentLocalPhotoAndExactSidebarKey() async throws {
+        let url = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let item = MediaItem(url: url, kind: .photo, folderAccess: nil)
+        let cache = ThumbnailCache()
+        let loaded = try await MediaFile(url).loadPreview(maxPixel: 80)
+        guard case .photo(let image) = loaded.preview else {
+            Issue.record("缺少图片样本")
+            return
+        }
+        let request = ThumbnailRequest(url: url, scale: 2)
+        var small = request
+        small.size = CGSize(width: 32, height: 32)
+        _ = await cache.image(for: item, request: small) { image }
+        #expect(cache.cachedPhoto(for: item, scale: 2) == nil)
+        _ = await cache.image(for: item, request: request) { image }
+        #expect(cache.cachedPhoto(for: item, scale: 2) === image)
+        #expect(cache.cachedPhoto(for: item, scale: 1) == nil)
+        #expect(ThumbnailCache().cachedPhoto(for: item, scale: 2) == nil)
+        for other in [
+            MediaItem(url: url, kind: .photo, folderAccess: nil),
+            MediaItem(url: url, kind: .movie, folderAccess: nil),
+            MediaItem(url: url, kind: .photo, folderAccess: nil, cloud: .current),
+        ] {
+            #expect(cache.cachedPhoto(for: other, scale: 2) == nil)
+        }
+        #expect(cache.subscriberCount == 0)
+    }
+
     @Test func quickLookLimitsDistinctRequestsAndCancelsQueuedWork() async throws {
         let folder = try #require(
             Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))

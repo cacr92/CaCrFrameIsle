@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// 每个侧栏独有，只在内存中保存小图，不持有已完成请求的文件访问对象。
+/// 每个浏览窗口独有，只在内存中保存小图，不持有已完成请求的文件访问对象。
 @MainActor
 final class ThumbnailCache {
     let quickLook = ThumbnailQueue(limit: 4)
@@ -12,6 +12,14 @@ final class ThumbnailCache {
         let scale: CGFloat
         let width: CGFloat
         let height: CGFloat
+
+        init(_ item: MediaItem, _ request: ThumbnailRequest) {
+            source = item.previewID
+            kind = request.kind
+            scale = request.scale
+            width = request.size.width
+            height = request.size.height
+        }
     }
 
     private struct Flight {
@@ -31,6 +39,12 @@ final class ThumbnailCache {
         self.byteLimit = byteLimit
     }
 
+    /// 预览只借用已有小图，不改变淘汰顺序，不触发生成或访问云端文件。
+    func cachedPhoto(for item: MediaItem, scale: CGFloat) -> CGImage? {
+        guard item.kind == .photo, item.cloud == .local else { return nil }
+        return images[Key(item, ThumbnailRequest(url: item.url, scale: scale))]
+    }
+
     func image(
         for item: MediaItem, request: ThumbnailRequest,
         generate: @escaping @MainActor () async -> CGImage?
@@ -38,9 +52,7 @@ final class ThumbnailCache {
         guard !Task.isCancelled, item.cloud.readable, request.url == item.url else { return nil }
         // 云端项目每次都要重新确认下载状态。
         guard item.cloud == .local else { return await generate() }
-        let key = Key(
-            source: item.previewID, kind: request.kind, scale: request.scale,
-            width: request.size.width, height: request.size.height)
+        let key = Key(item, request)
         if let image = images[key] {
             order.removeAll { $0 == key }
             order.append(key)

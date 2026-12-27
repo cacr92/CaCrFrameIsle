@@ -5,7 +5,7 @@ import SwiftUI
 struct MediaSidebar: View {
     @Bindable var browser: BrowserModel
     @State private var videos = ThumbnailQueue(limit: 2)
-    @State private var thumbnails = ThumbnailCache()
+    let thumbnails: ThumbnailCache
 
     var body: some View {
         VStack(spacing: 0) {

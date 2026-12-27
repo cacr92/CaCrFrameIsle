@@ -1,10 +1,38 @@
 import AVKit
 import SwiftUI
 
+/// 仅存在于首次加载分支，不参与正式画布、缩放、拍摄信息或高清升级。
+private struct PhotoLoading: View {
+    let item: MediaItem
+    let thumbnails: ThumbnailCache?
+    @Environment(\.displayScale) private var scale
+    @State private var ready = false
+
+    var body: some View {
+        VStack(spacing: 14) {
+            if ready, let image = thumbnails?.cachedPhoto(for: item, scale: scale) {
+                Image(decorative: image, scale: scale)
+                    .resizable().scaledToFit()
+                    .frame(maxWidth: 180, maxHeight: 180)
+                    .accessibilityHidden(true)
+                ProgressView("正在加载图片…").controlSize(.small)
+            } else {
+                ProgressView()
+            }
+        }
+        .task {
+            guard item.cloud == .local, thumbnails != nil else { return }
+            try? await Task.sleep(for: PhotoDecoder.settlingTime)
+            if !Task.isCancelled { ready = true }
+        }
+    }
+}
+
 struct MediaPreview: View {
     let item: MediaItem
     let decoder: PhotoDecoder
     @Binding var showInfo: Bool
+    var thumbnails: ThumbnailCache?
     var immersive = false
     var viewingControls: ViewingControls?
     var manualRefreshID: UUID?
@@ -70,7 +98,7 @@ struct MediaPreview: View {
                         Button("重新尝试", action: retry)
                     }
                 } else if item.kind == .photo {
-                    ProgressView()
+                    PhotoLoading(item: item, thumbnails: thumbnails)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background {
                             GeometryReader { proxy in

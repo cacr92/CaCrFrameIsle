@@ -52,6 +52,7 @@ struct ContentView: View {
 
 private struct MediaBrowser: View {
     @State private var decoder = PhotoDecoder()
+    @State private var thumbnails = ThumbnailCache()
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var controls = ViewingControls()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -81,7 +82,7 @@ private struct MediaBrowser: View {
                 if browser.library == nil {
                     FolderSidebar(browser: browser)
                 } else {
-                    MediaSidebar(browser: browser)
+                    MediaSidebar(browser: browser, thumbnails: thumbnails)
                 }
             }
             .navigationSplitViewColumnWidth(min: 214, ideal: 262, max: 400)
@@ -114,7 +115,8 @@ private struct MediaBrowser: View {
         ZStack(alignment: .top) {
             if let item = browser.selected {
                 MediaPreview(
-                    item: item, decoder: decoder, showInfo: inspector, immersive: browser.immersive,
+                    item: item, decoder: decoder, showInfo: inspector, thumbnails: thumbnails,
+                    immersive: browser.immersive,
                     viewingControls: controls, manualRefreshID: browser.manualRefreshID
                 )
                 .id(item.previewID)
