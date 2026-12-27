@@ -5,6 +5,11 @@ struct MediaPreview: View {
     let item: MediaItem
     let decoder: PhotoDecoder
     @Binding var showInfo: Bool
+    var immersive = false
+    var viewingControls: ViewingControls?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var backdrop: CGImage?
     @State private var file: MediaFile?
     @State private var image: CGImage?
     @State private var movie = MoviePlayback()
@@ -20,6 +25,13 @@ struct MediaPreview: View {
         guard let width = details?.width, let height = details?.height else { return nil }
         return CGSize(width: width, height: height)
     }
+
+    private var summary: String {
+        guard let details else { return "" }
+        return [details.dimensions, details.time, details.size].compactMap { $0 }.joined(separator: "  ·  ")
+    }
+
+    private var showTools: Bool { !immersive || viewingControls?.visible != false }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -42,6 +54,10 @@ struct MediaPreview: View {
                     )
                     .accessibilityLabel(item.name)
                     .task(id: limit) { await upgrade(to: limit) }
+                    .task {
+                        let sample = await PhotoBackdrop.sample(image)
+                        if !Task.isCancelled { backdrop = sample }
+                    }
                 } else if let player = movie.player {
                     MoviePlayerView(player: player)
                 } else if failed || movie.failed {
@@ -70,52 +86,29 @@ struct MediaPreview: View {
                     .foregroundStyle(.secondary)
                     .padding(.bottom, 6)
             }
-            Divider()
-            HStack {
-                Text(item.name)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .accessibilityIdentifier("previewName")
-                Spacer()
-                if let details {
-                    Text(
-                        [details.dimensions, details.time, details.size].compactMap { $0 }.joined(
-                            separator: "  ·  ")
-                    )
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .accessibilityIdentifier("mediaSummary")
-                }
-            }
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
         }
-        .toolbar {
+        .padding(.bottom, !immersive && item.kind == .photo ? 72 : 0)
+        .background {
+            if let backdrop, !immersive { PhotoBackdrop(sample: backdrop) }
+        }
+        .overlay(alignment: .bottom) {
             if image != nil {
-                ToolbarItemGroup {
-                    Button("缩小", systemImage: "minus.magnifyingglass") { controls.scroll?.zoom(by: 0.8) }
-                        .keyboardShortcut("-")
-                        .accessibilityIdentifier("zoomOut")
-                    Button("放大", systemImage: "plus.magnifyingglass") { controls.scroll?.zoom(by: 1.25) }
-                        .keyboardShortcut("=")
-                        .accessibilityIdentifier("zoomIn")
-                    Button("适应窗口", systemImage: "arrow.down.right.and.arrow.up.left") { controls.scroll?.fit() }
-                        .keyboardShortcut("0")
-                        .accessibilityIdentifier("fit")
-                    Button("向右旋转", systemImage: "rotate.right") { controls.scroll?.rotate() }
-                        .keyboardShortcut("r")
-                        .accessibilityIdentifier("rotate")
-                    if details?.hasAlpha == true {
-                        Toggle("透明区域棋盘格", systemImage: "checkerboard.rectangle", isOn: $showCheckerboard)
-                            .toggleStyle(.button)
-                            .help("显示或隐藏透明区域的棋盘格")
-                            .accessibilityIdentifier("transparencyGrid")
-                    }
+                PhotoTools(
+                    controls: controls, hasAlpha: details?.hasAlpha == true, showCheckerboard: $showCheckerboard
+                )
+                .onHover { hovering in
+                    if immersive { viewingControls?.hovering = hovering }
                 }
+                .padding(.bottom, 14)
+                .opacity(showTools ? 1 : 0)
+                .allowsHitTesting(showTools)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showTools)
             }
         }
+        // 检查器会为内容建立独立的安全区，无边框时让媒体本身也延伸至窗口顶边。
+        .ignoresSafeArea(.container, edges: immersive ? .all : [])
+        .environment(\.colorScheme, immersive ? .dark : colorScheme)
+        .navigationSubtitle(immersive ? "" : summary)
         .inspector(isPresented: $showInfo) {
             MediaInfoView(item: item, details: details)
                 .inspectorColumnWidth(min: 215, ideal: 250, max: 340)

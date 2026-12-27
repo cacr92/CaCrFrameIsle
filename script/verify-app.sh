@@ -32,6 +32,7 @@ for arch in arm64 x86_64; do
         plutil -convert json -o - - |
         jq -e '. == {
             "com.apple.security.app-sandbox": true,
+            "com.apple.security.files.bookmarks.app-scope": true,
             "com.apple.security.files.user-selected.read-only": true
         }' >/dev/null || { echo "$arch 的沙盒权限缺失或带有额外权限。" >&2; exit 1; }
 done

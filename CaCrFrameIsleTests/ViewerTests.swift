@@ -222,7 +222,7 @@ struct ViewerTests {
         #expect(view.source?.width == 4096)
     }
 
-    private func rendered<T: NSView>(
+    func rendered<T: NSView>(
         _ type: T.Type, in host: NSView, ready: (T) -> Bool = { _ in true }
     ) async throws -> T {
         let deadline = ContinuousClock.now + .seconds(5)
@@ -386,4 +386,4 @@ extension ViewerTests {
     }
 }
 
-private final class ViewerFixtures {}
+final class ViewerFixtures {}

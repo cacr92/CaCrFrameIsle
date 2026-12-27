@@ -9,13 +9,15 @@ struct MediaSidebar: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            FolderSidebar(browser: browser)
+            Divider()
             HStack {
-                Image(systemName: browser.library?.folder == nil ? "photo.stack" : "folder")
-                Text(browser.library?.folder?.lastPathComponent ?? "所选文件")
-                    .font(.headline).lineLimit(1)
+                Text(browser.library?.combined == true ? "全部媒体" : "媒体")
+                    .font(.subheadline.weight(.semibold))
                 Spacer()
-                Text("\(browser.visible.count)").monospacedDigit().foregroundStyle(.secondary)
+                Text("\(browser.visible.count)").monospacedDigit()
             }
+            .foregroundStyle(.secondary)
             .padding(.horizontal, 14)
             .padding(.top, 10)
             TextField("搜索文件名", text: $browser.query)
@@ -40,18 +42,30 @@ struct MediaSidebar: View {
                         get: { browser.selected?.id }, set: { browser.select($0) }
                     )
                 ) { item in
+                    let selected = browser.selected?.id == item.id
                     HStack(spacing: 10) {
                         Thumbnail(item: item, videos: videos, cache: thumbnails)
                             .id(item.previewID).id(item.cloudRevision)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.name).lineLimit(1).truncationMode(.middle)
+                                .foregroundStyle(
+                                    selected ? Color(nsColor: .alternateSelectedControlTextColor) : .primary)
                             Text(subtitle(for: item))
+                                .lineLimit(1).truncationMode(.middle)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(
+                                    selected
+                                        ? Color(nsColor: .alternateSelectedControlTextColor).opacity(0.86)
+                                        : .secondary)
                         }
                     }
                     .padding(.vertical, 3)
+                    .listRowBackground(
+                        RoundedRectangle(cornerRadius: 9)
+                            .fill(selected ? Color(nsColor: .selectedContentBackgroundColor) : Color.clear)
+                    )
                     .tag(item.id)
+                    .help(item.url.path)
                     .contextMenu {
                         Button("在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
                     }
@@ -80,12 +94,16 @@ struct MediaSidebar: View {
     }
 
     private func subtitle(for item: MediaItem) -> String {
-        switch item.cloud {
-        case .notDownloaded: "\(item.kind.rawValue) · iCloud 未下载"
-        case .stale: "\(item.kind.rawValue) · 本地旧版"
-        case .unknown: "\(item.kind.rawValue) · iCloud 状态未知"
-        case .local, .current: item.kind.rawValue
-        }
+        let kind = item.kind.rawValue
+        let origin = browser.library?.combined == true ? item.folderAccess?.url.lastPathComponent : nil
+        let status: String =
+            switch item.cloud {
+            case .notDownloaded: "iCloud 未下载"
+            case .stale: "本地旧版"
+            case .unknown: "iCloud 状态未知"
+            case .local, .current: kind
+            }
+        return [status, origin].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

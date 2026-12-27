@@ -8,10 +8,10 @@ struct ContentView: View {
         // 任务可能延后启动，必须使用与任务标识对应的请求。
         let request = browser.request
         Group {
-            if browser.library == nil {
-                welcome
+            if browser.library == nil && browser.folders.entries.isEmpty {
+                WelcomeView(browser: browser)
             } else {
-                MediaBrowser(browser: browser).id(browser.library?.id)
+                MediaBrowser(browser: browser)
             }
         }
         .frame(minWidth: 720, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
@@ -19,10 +19,10 @@ struct ContentView: View {
         .fileImporter(
             isPresented: $browser.isPicking,
             allowedContentTypes: browser.picker == .files ? [.image, .movie] : [.folder],
-            allowsMultipleSelection: browser.picker == .files
+            allowsMultipleSelection: true
         ) { result in
             switch result {
-            case .success(let urls): browser.open(urls)
+            case .success(let urls): browser.open(urls, directories: browser.picker == .folder)
             case .failure(let error): browser.openError = error.localizedDescription
             }
         }
@@ -30,7 +30,7 @@ struct ContentView: View {
             if let request { await browser.load(request) }
         }
         .overlay {
-            if browser.isLoading {
+            if browser.isLoading && browser.library != nil {
                 ProgressView("正在读取…")
                     .padding(24)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
@@ -48,84 +48,147 @@ struct ContentView: View {
             Text(browser.openError ?? "")
         }
     }
-
-    private var welcome: some View {
-        VStack(spacing: 12) {
-            Image(nsImage: NSApplication.shared.applicationIconImage)
-                .resizable()
-                .frame(width: 128, height: 128)
-                .accessibilityHidden(true)
-            Text("CaCrFrameIsle")
-                .font(.system(size: 30, weight: .semibold, design: .rounded))
-            Text("打开图片、视频或整个文件夹。原文件会保持不变。")
-                .foregroundStyle(.secondary)
-            HStack(spacing: 12) {
-                Button("打开文件夹…", systemImage: "folder") { browser.choose(.folder) }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("openFolder")
-                Button("打开文件…", systemImage: "photo.on.rectangle") { browser.choose(.files) }
-                    .accessibilityIdentifier("openFiles")
-            }
-            .controlSize(.large)
-            .padding(.top, 12)
-        }
-        .padding()
-    }
 }
 
 private struct MediaBrowser: View {
     @State private var decoder = PhotoDecoder()
+    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var controls = ViewingControls()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Bindable var browser: BrowserModel
 
+    private var visibility: Binding<NavigationSplitViewVisibility> {
+        Binding(
+            get: { browser.immersive ? .detailOnly : columns },
+            set: { if !browser.immersive { columns = $0 } })
+    }
+
+    private var hiddenTitle: ToolbarDefaultItemKind? {
+        if #available(macOS 15, *), browser.immersive { return .title }
+        return nil
+    }
+
+    private var inspector: Binding<Bool> {
+        Binding(
+            get: { !browser.immersive && browser.showInfo },
+            set: { if !browser.immersive { browser.showInfo = $0 } })
+    }
+
     var body: some View {
-        NavigationSplitView {
-            MediaSidebar(browser: browser)
-                .navigationSplitViewColumnWidth(min: 205, ideal: 248, max: 400)
-        } detail: {
+        NavigationSplitView(columnVisibility: visibility) {
             Group {
-                if let item = browser.selected {
-                    MediaPreview(item: item, decoder: decoder, showInfo: $browser.showInfo)
-                        .id(item.previewID)
+                if browser.library == nil {
+                    FolderSidebar(browser: browser)
                 } else {
-                    ContentUnavailableView(
-                        "没有匹配的文件", systemImage: "magnifyingglass",
-                        description: Text("修改文件名或类型筛选条件。"))
+                    MediaSidebar(browser: browser)
                 }
             }
-            .task(id: browser.automaticRefresh) { await browser.watchFolder() }
-            .navigationTitle(browser.selected?.name ?? "CaCrFrameIsle")
-            .toolbar {
-                ToolbarItemGroup(placement: .navigation) {
-                    Menu("打开", systemImage: "folder") {
-                        Button("打开文件…") { browser.choose(.files) }
-                        Button("打开文件夹…") { browser.choose(.folder) }
-                        if browser.library?.folder != nil {
-                            Divider()
-                            Toggle("自动刷新当前文件夹", isOn: $browser.automaticRefresh)
-                        }
+            .navigationSplitViewColumnWidth(min: 214, ideal: 262, max: 400)
+        } detail: {
+            detail
+                .task(id: browser.automaticRefresh) { await browser.watchFolder() }
+                .navigationTitle(browser.selected?.name ?? "CaCrFrameIsle")
+                .toolbar { toolbar }
+        }
+        .toolbar(removing: hiddenTitle)
+        .toolbar(browser.immersive ? .hidden : .automatic, for: .windowToolbar)
+        .ignoresSafeArea(.container, edges: browser.immersive ? .all : [])
+        .background { ViewingWindow(immersive: browser.immersive) }
+        .onChange(of: browser.immersive, initial: true) {
+            controls.hovering = false
+            controls.reveal()
+        }
+        .onChange(of: voiceOver) {
+            if voiceOver { controls.reveal() }
+        }
+        .onChange(of: browser.selected?.id) {
+            if browser.immersive && browser.selected == nil { browser.immersive = false }
+        }
+        .task(id: browser.immersive && controls.visible && !voiceOver) {
+            if browser.immersive && controls.visible && !voiceOver { await controls.hideWhenIdle() }
+        }
+    }
+
+    private var detail: some View {
+        ZStack(alignment: .top) {
+            if let item = browser.selected {
+                MediaPreview(
+                    item: item, decoder: decoder, showInfo: inspector, immersive: browser.immersive,
+                    viewingControls: controls
+                )
+                .id(item.previewID)
+            } else if browser.library == nil {
+                WelcomeView(browser: browser)
+            } else {
+                ContentUnavailableView(
+                    "没有匹配的文件", systemImage: "magnifyingglass",
+                    description: Text("修改文件名或类型筛选条件。"))
+            }
+            if browser.immersive {
+                WindowDragArea().frame(height: 54)
+                ViewingHeader(browser: browser, controls: controls)
+                    .environment(\.colorScheme, .dark)
+                    .opacity(controls.visible ? 1 : 0)
+                    .allowsHitTesting(controls.visible)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: controls.visible)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea(.container, edges: browser.immersive ? .all : [])
+        .background { if browser.immersive { Color.black.ignoresSafeArea() } }
+        .onContinuousHover { phase in
+            if browser.immersive, case .active = phase { controls.reveal() }
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .navigation) {
+            Menu("打开", systemImage: "folder") {
+                Button("添加文件夹…", systemImage: "folder.badge.plus") { browser.choose(.folder) }
+                Button("打开文件…", systemImage: "photo.on.rectangle") { browser.choose(.files) }
+                if !browser.folders.entries.isEmpty {
+                    Divider()
+                    if browser.folders.entries.count > 1 {
+                        Button("全部文件夹", systemImage: "square.grid.2x2") { browser.browse() }
                     }
-                    if browser.library?.folder != nil {
-                        Button("刷新文件夹", systemImage: "arrow.clockwise") { browser.refresh() }
-                            .disabled(browser.request != nil)
-                            .help("刷新文件夹")
-                            .accessibilityIdentifier("refreshFolder")
+                    ForEach(browser.folders.entries) { entry in
+                        Button(entry.path) { browser.browse(entry) }
                     }
-                    Button("上一个", systemImage: "chevron.left") { browser.move(by: -1) }
-                        .disabled(!browser.canMove(by: -1))
-                        .keyboardShortcut(.leftArrow, modifiers: .command)
-                        .accessibilityIdentifier("previous")
-                    Button("下一个", systemImage: "chevron.right") { browser.move(by: 1) }
-                        .disabled(!browser.canMove(by: 1))
-                        .keyboardShortcut(.rightArrow, modifiers: .command)
-                        .accessibilityIdentifier("next")
                 }
-                ToolbarItem {
-                    Toggle("文件信息", systemImage: "info.circle", isOn: $browser.showInfo)
-                        .disabled(browser.selected == nil)
-                        .keyboardShortcut("i")
-                        .accessibilityIdentifier("showInfo")
+                if browser.library?.folder != nil {
+                    Divider()
+                    Toggle("自动刷新当前文件夹", isOn: $browser.automaticRefresh)
                 }
             }
+            if browser.library?.folder != nil || browser.library?.combined == true {
+                Button("刷新文件夹", systemImage: "arrow.clockwise") { browser.refresh() }
+                    .disabled(browser.request != nil)
+                    .help("刷新文件夹")
+                    .accessibilityIdentifier("refreshFolder")
+            }
+        }
+        ToolbarItemGroup {
+            Button("上一个", systemImage: "chevron.left") { browser.move(by: -1) }
+                .disabled(!browser.canMove(by: -1))
+                .help("上一个 (⌘←)")
+                .accessibilityIdentifier("previous")
+            Button("下一个", systemImage: "chevron.right") { browser.move(by: 1) }
+                .disabled(!browser.canMove(by: 1))
+                .help("下一个 (⌘→)")
+                .accessibilityIdentifier("next")
+        }
+        ToolbarItemGroup {
+            Button("无边框查看", systemImage: "arrow.up.left.and.arrow.down.right") {
+                browser.immersive = true
+            }
+            .disabled(browser.selected == nil)
+            .help("无边框查看 (⇧⌘F)")
+            .accessibilityIdentifier("immersive")
+            Toggle("文件信息", systemImage: "info.circle", isOn: inspector)
+                .disabled(browser.selected == nil || browser.immersive)
+                .keyboardShortcut("i")
+                .accessibilityIdentifier("showInfo")
         }
     }
 }

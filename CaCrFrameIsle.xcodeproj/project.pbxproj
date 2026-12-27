@@ -9,22 +9,31 @@
 /* Begin PBXBuildFile section */
 		021718E0B8D6FFD1CBC470A0 /* MediaSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E5349F8C73CA588FEE02D77 /* MediaSidebar.swift */; };
 		09647176E7613BBAC4656B69 /* MediaFileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C9ED0FF4079886B407E56AE /* MediaFileTests.swift */; };
+		17BFE6C66D6CFC6A7664832D /* BrowserModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4FA278F33BD16A80EA52C29 /* BrowserModel.swift */; };
 		23EEBAD7AD70AC8D6E4C0E62 /* PreviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F2F9EE2F2EC3E47A3050AA5 /* PreviewTests.swift */; };
 		2C432BEB7F71DCB1C7341053 /* MoviePlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DC1AE715283093FA68A4E50 /* MoviePlayerView.swift */; };
 		39909F5EFE3C5967283ECEBA /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E389DDE2AC86CE4A5E244C67 /* ContentView.swift */; };
 		44A4C211F82FCECA17FE992B /* CaCrFrameIsleApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52D4D47323EC9C44CA6C70C5 /* CaCrFrameIsleApp.swift */; };
+		55C4ED2DF65CEB9275478022 /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B63302224E621E3FFE0A5154 /* WelcomeView.swift */; };
 		5D8707D7E3A68A98FAF7D555 /* ViewerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0424D0F7CF1B63D07B8D84BF /* ViewerTests.swift */; };
+		623306C1A99E540D33A94D7F /* FolderCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E04776AD30B9541A1946F04D /* FolderCatalogTests.swift */; };
+		63CF8FCA4CA45806B2AD985E /* ViewingChromeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40B959C940289A9921AA4CA0 /* ViewingChromeTests.swift */; };
 		7277AAA4129633C37C5D9DE0 /* MediaPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDE40C84CB5F3BAA29789BCF /* MediaPreview.swift */; };
 		7889EE85F9E2EAA73CCEEFE8 /* ReleaseInputs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D77DA47E9AF37C4E4A316ED /* ReleaseInputs.swift */; };
 		807DAFA23FB8B950E15C8A65 /* Fixtures in Resources */ = {isa = PBXBuildFile; fileRef = F97ED1F28FC4AFB8C5256994 /* Fixtures */; };
+		836F93502B864F87FFE9C70C /* FolderCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51673364A445475087250C4E /* FolderCatalog.swift */; };
 		855C0AD40945E97D9FBEB8FB /* FolderWatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 330F92375D31BD97401EEBEC /* FolderWatchTests.swift */; };
 		868EF230F0A6B2A3D7DF5247 /* ThumbnailCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C1082F6D5FEC274540E2913 /* ThumbnailCache.swift */; };
 		883EFE84B0FC638A9BAF6EE4 /* PhotoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D8461BE39B5702F507CC94E /* PhotoView.swift */; };
 		8F95DE3C3528D2547DCE5DB1 /* FolderWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C00A3DF2566DC1CB730D8A5 /* FolderWatch.swift */; };
+		92AABE3206AD722D59518608 /* ViewingChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43798281F972A3C528C78A00 /* ViewingChrome.swift */; };
 		A198D130A2C5B15D7EF89D2F /* MediaFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 086EE0397EAF54AA34BA1984 /* MediaFile.swift */; };
+		A66C07247F7A7397B4C73A07 /* FolderSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 482F33C159C7D1F004420ADF /* FolderSidebar.swift */; };
+		B41B359B5C2206FCE69B0D0F /* PhotoTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 557055B966AAB1741CB6A990 /* PhotoTools.swift */; };
 		D12C326A9F57F29C71E17300 /* MediaInfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3ACA3821B77341B234C02B4 /* MediaInfoView.swift */; };
 		D2A2472D13FA44B0E98A03B9 /* MediaLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0391DA9372434102855772D7 /* MediaLibrary.swift */; };
 		D66904CDB4647BDBF7A5F5E3 /* BrowserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AAE8B2D17E60D8C4B25F238 /* BrowserTests.swift */; };
+		F22DDE146CCE4E582844CA74 /* FolderScan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 310BA5666F8AB1C067C17175 /* FolderScan.swift */; };
 		F8673ECD661B5F775B6223E0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CC2E96B9951EECD378AC6CE9 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -48,18 +57,27 @@
 		2D8461BE39B5702F507CC94E /* PhotoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoView.swift; sourceTree = "<group>"; };
 		2DC1AE715283093FA68A4E50 /* MoviePlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoviePlayerView.swift; sourceTree = "<group>"; };
 		2F2F9EE2F2EC3E47A3050AA5 /* PreviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewTests.swift; sourceTree = "<group>"; };
+		310BA5666F8AB1C067C17175 /* FolderScan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderScan.swift; sourceTree = "<group>"; };
 		330F92375D31BD97401EEBEC /* FolderWatchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderWatchTests.swift; sourceTree = "<group>"; };
 		38C5F85C18DD29EF92D669B9 /* CaCrFrameIsle.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CaCrFrameIsle.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		40B959C940289A9921AA4CA0 /* ViewingChromeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewingChromeTests.swift; sourceTree = "<group>"; };
+		43798281F972A3C528C78A00 /* ViewingChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewingChrome.swift; sourceTree = "<group>"; };
+		482F33C159C7D1F004420ADF /* FolderSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderSidebar.swift; sourceTree = "<group>"; };
 		4AAE8B2D17E60D8C4B25F238 /* BrowserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserTests.swift; sourceTree = "<group>"; };
 		4C00A3DF2566DC1CB730D8A5 /* FolderWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderWatch.swift; sourceTree = "<group>"; };
+		51673364A445475087250C4E /* FolderCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderCatalog.swift; sourceTree = "<group>"; };
 		52D4D47323EC9C44CA6C70C5 /* CaCrFrameIsleApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaCrFrameIsleApp.swift; sourceTree = "<group>"; };
+		557055B966AAB1741CB6A990 /* PhotoTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoTools.swift; sourceTree = "<group>"; };
 		5C1082F6D5FEC274540E2913 /* ThumbnailCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailCache.swift; sourceTree = "<group>"; };
 		7D77DA47E9AF37C4E4A316ED /* ReleaseInputs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseInputs.swift; sourceTree = "<group>"; };
 		B0DE98A198D9FF3A572BAE0C /* Version.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Version.xcconfig; sourceTree = "<group>"; };
+		B63302224E621E3FFE0A5154 /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
 		BDE40C84CB5F3BAA29789BCF /* MediaPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPreview.swift; sourceTree = "<group>"; };
 		C3ACA3821B77341B234C02B4 /* MediaInfoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaInfoView.swift; sourceTree = "<group>"; };
 		CC2E96B9951EECD378AC6CE9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E04776AD30B9541A1946F04D /* FolderCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderCatalogTests.swift; sourceTree = "<group>"; };
 		E389DDE2AC86CE4A5E244C67 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		E4FA278F33BD16A80EA52C29 /* BrowserModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserModel.swift; sourceTree = "<group>"; };
 		F5F0C3E24B82AF2BC524AE68 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 		F97ED1F28FC4AFB8C5256994 /* Fixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Fixtures; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
@@ -84,6 +102,9 @@
 		7423922042299E34B665D3ED /* Models */ = {
 			isa = PBXGroup;
 			children = (
+				E4FA278F33BD16A80EA52C29 /* BrowserModel.swift */,
+				51673364A445475087250C4E /* FolderCatalog.swift */,
+				310BA5666F8AB1C067C17175 /* FolderScan.swift */,
 				4C00A3DF2566DC1CB730D8A5 /* FolderWatch.swift */,
 				086EE0397EAF54AA34BA1984 /* MediaFile.swift */,
 				0391DA9372434102855772D7 /* MediaLibrary.swift */,
@@ -123,10 +144,12 @@
 			isa = PBXGroup;
 			children = (
 				4AAE8B2D17E60D8C4B25F238 /* BrowserTests.swift */,
+				E04776AD30B9541A1946F04D /* FolderCatalogTests.swift */,
 				330F92375D31BD97401EEBEC /* FolderWatchTests.swift */,
 				0C9ED0FF4079886B407E56AE /* MediaFileTests.swift */,
 				2F2F9EE2F2EC3E47A3050AA5 /* PreviewTests.swift */,
 				0424D0F7CF1B63D07B8D84BF /* ViewerTests.swift */,
+				40B959C940289A9921AA4CA0 /* ViewingChromeTests.swift */,
 			);
 			path = CaCrFrameIsleTests;
 			sourceTree = "<group>";
@@ -156,12 +179,16 @@
 			isa = PBXGroup;
 			children = (
 				E389DDE2AC86CE4A5E244C67 /* ContentView.swift */,
+				482F33C159C7D1F004420ADF /* FolderSidebar.swift */,
 				C3ACA3821B77341B234C02B4 /* MediaInfoView.swift */,
 				BDE40C84CB5F3BAA29789BCF /* MediaPreview.swift */,
 				0E5349F8C73CA588FEE02D77 /* MediaSidebar.swift */,
 				2DC1AE715283093FA68A4E50 /* MoviePlayerView.swift */,
+				557055B966AAB1741CB6A990 /* PhotoTools.swift */,
 				2D8461BE39B5702F507CC94E /* PhotoView.swift */,
 				5C1082F6D5FEC274540E2913 /* ThumbnailCache.swift */,
+				43798281F972A3C528C78A00 /* ViewingChrome.swift */,
+				B63302224E621E3FFE0A5154 /* WelcomeView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -313,8 +340,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				17BFE6C66D6CFC6A7664832D /* BrowserModel.swift in Sources */,
 				44A4C211F82FCECA17FE992B /* CaCrFrameIsleApp.swift in Sources */,
 				39909F5EFE3C5967283ECEBA /* ContentView.swift in Sources */,
+				836F93502B864F87FFE9C70C /* FolderCatalog.swift in Sources */,
+				F22DDE146CCE4E582844CA74 /* FolderScan.swift in Sources */,
+				A66C07247F7A7397B4C73A07 /* FolderSidebar.swift in Sources */,
 				8F95DE3C3528D2547DCE5DB1 /* FolderWatch.swift in Sources */,
 				A198D130A2C5B15D7EF89D2F /* MediaFile.swift in Sources */,
 				D12C326A9F57F29C71E17300 /* MediaInfoView.swift in Sources */,
@@ -322,9 +353,12 @@
 				7277AAA4129633C37C5D9DE0 /* MediaPreview.swift in Sources */,
 				021718E0B8D6FFD1CBC470A0 /* MediaSidebar.swift in Sources */,
 				2C432BEB7F71DCB1C7341053 /* MoviePlayerView.swift in Sources */,
+				B41B359B5C2206FCE69B0D0F /* PhotoTools.swift in Sources */,
 				883EFE84B0FC638A9BAF6EE4 /* PhotoView.swift in Sources */,
 				7889EE85F9E2EAA73CCEEFE8 /* ReleaseInputs.swift in Sources */,
 				868EF230F0A6B2A3D7DF5247 /* ThumbnailCache.swift in Sources */,
+				92AABE3206AD722D59518608 /* ViewingChrome.swift in Sources */,
+				55C4ED2DF65CEB9275478022 /* WelcomeView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -333,10 +367,12 @@
 			buildActionMask = 2147483647;
 			files = (
 				D66904CDB4647BDBF7A5F5E3 /* BrowserTests.swift in Sources */,
+				623306C1A99E540D33A94D7F /* FolderCatalogTests.swift in Sources */,
 				855C0AD40945E97D9FBEB8FB /* FolderWatchTests.swift in Sources */,
 				09647176E7613BBAC4656B69 /* MediaFileTests.swift in Sources */,
 				23EEBAD7AD70AC8D6E4C0E62 /* PreviewTests.swift in Sources */,
 				5D8707D7E3A68A98FAF7D555 /* ViewerTests.swift in Sources */,
+				63CF8FCA4CA45806B2AD985E /* ViewingChromeTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -525,6 +561,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/CaCrFrameIsle.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;

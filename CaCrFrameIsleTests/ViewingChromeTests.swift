@@ -1,0 +1,120 @@
+import AVKit
+import SwiftUI
+import Testing
+
+@testable import CaCrFrameIsle
+
+extension ViewerTests {
+    private func withWindow(
+        _ browser: BrowserModel, run: @MainActor (NSWindow, NSHostingView<ContentView>) async throws -> Void
+    ) async throws {
+        let host = NSHostingView(rootView: ContentView(browser: browser))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1060, height: 700),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.contentView = host
+        defer {
+            window.contentView = nil
+            #expect(host.window == nil)
+            #expect(!window.isVisible && !window.isKeyWindow && !window.isMainWindow)
+        }
+        try await run(window, host)
+    }
+
+    private func recordLayout(_ host: NSView, name: String) throws {
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let data = try #require(bitmap.representation(using: .png, properties: [:]))
+        Attachment.record(data, named: name)
+    }
+
+    @Test func welcomeAndSavedFolderLayout() async throws {
+        let browser = BrowserModel()
+        try await withWindow(browser) { _, host in
+            try await Task.sleep(for: .milliseconds(150))
+            try recordLayout(host, name: "Welcome.png")
+            let folder = try #require(
+                Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
+            browser.open([folder])
+            _ = try await rendered(PhotoScrollView.self, in: host) { $0.controls?.pixelLimit != 0 }
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(browser.folders.entries.count == 1)
+            try recordLayout(host, name: "Library.png")
+            browser.forget(try #require(browser.folders.entries.first))
+            host.layoutSubtreeIfNeeded()
+            #expect(browser.library == nil && browser.folders.entries.isEmpty)
+        }
+    }
+
+    @Test func immersiveKeepsPhotoAndPlayerAndRestoresWindow() async throws {
+        let folder = try #require(
+            Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
+        let browser = BrowserModel()
+        browser.open([folder])
+        try await withWindow(browser) { window, host in
+            let photo = try await rendered(PhotoScrollView.self, in: host) {
+                $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
+            }
+            let original = window.standardWindowButton(.closeButton)?.isHidden
+            let title = window.titleVisibility
+            let transparency = window.titlebarAppearsTransparent
+            photo.rotate()
+            photo.zoom(by: 1.5)
+            let zoom = photo.magnification
+            let size = photo.documentView?.frame.size
+            browser.showInfo = true
+            host.layoutSubtreeIfNeeded()
+            browser.immersive = true
+            _ = try await rendered(ViewingWindow.Anchor.self, in: host) { $0.immersive && $0.window === window }
+            let expanded = try await rendered(PhotoScrollView.self, in: host) { $0.bounds.width > 960 }
+            #expect(expanded === photo)
+            #expect(expanded.magnification == zoom && expanded.documentView?.frame.size == size)
+            #expect(window.titlebarAppearsTransparent && window.titleVisibility == .hidden)
+            #expect(window.standardWindowButton(.closeButton)?.isHidden == true)
+            #expect(window.styleMask.contains([.resizable, .fullSizeContentView]))
+            try recordLayout(host, name: "Immersive.png")
+            browser.move(by: 1)
+            let movie = try await rendered(AVPlayerView.self, in: host) { $0.player?.currentItem != nil }
+            let player = try #require(movie.player)
+            browser.immersive = false
+            _ = try await rendered(ViewingWindow.Anchor.self, in: host) { !$0.immersive }
+            #expect(browser.showInfo)
+            #expect(movie.player === player && player.currentItem != nil)
+            #expect(window.standardWindowButton(.closeButton)?.isHidden == original)
+            #expect(window.titlebarAppearsTransparent == transparency && window.titleVisibility == title)
+            browser.move(by: -1)
+            _ = try await rendered(PhotoScrollView.self, in: host)
+            #expect(movie.player == nil)
+        }
+    }
+
+    @Test func detachedChromeRestoresOnlyItsOwnWindow() {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+            styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        let style = window.styleMask
+        let anchor = ViewingWindow.Anchor()
+        anchor.immersive = true
+        window.contentView = anchor
+        #expect(window.standardWindowButton(.closeButton)?.isHidden == true)
+        #expect(window.titlebarAppearsTransparent)
+        window.contentView = nil
+        #expect(window.styleMask == style)
+        #expect(window.standardWindowButton(.closeButton)?.isHidden == false)
+        #expect(anchor.window == nil)
+        #expect(!window.isVisible && !window.isKeyWindow && !window.isMainWindow)
+    }
+
+    @Test func viewingControlsCanHideWakeAndCancel() async {
+        let controls = ViewingControls()
+        await controls.hideWhenIdle()
+        #expect(!controls.visible)
+        controls.reveal()
+        #expect(controls.visible)
+        let timer = Task { await controls.hideWhenIdle() }
+        timer.cancel()
+        await timer.value
+        #expect(controls.visible)
+    }
+}

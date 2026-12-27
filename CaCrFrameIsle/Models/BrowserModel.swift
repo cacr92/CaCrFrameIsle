@@ -1,0 +1,282 @@
+import Foundation
+
+/// 各窗口独立选择和筛选。筛选时尽量保留原先选中的 URL。
+@MainActor @Observable
+final class BrowserModel {
+    let folders: FolderCatalog
+
+    init(folders: FolderCatalog = FolderCatalog()) {
+        self.folders = folders
+    }
+
+    private(set) var library: MediaLibrary?
+    private(set) var visible: [MediaItem] = []
+    private(set) var index: Int?
+    private struct Filter: Equatable, Sendable {
+        var query = ""
+        var kind: MediaKind?
+
+        var normalized: Self {
+            Self(query: query.trimmingCharacters(in: .whitespacesAndNewlines), kind: kind)
+        }
+
+        func matches(_ item: MediaItem) -> Bool {
+            (kind == nil || kind == item.kind) && (query.isEmpty || item.name.localizedStandardContains(query))
+        }
+
+        // 在非主执行器上处理大列表，连续输入时及时放弃旧结果。
+        func matching(_ items: [MediaItem]) async -> [MediaItem] {
+            var result: [MediaItem] = []
+            for item in items {
+                if Task.isCancelled { break }
+                if matches(item) { result.append(item) }
+            }
+            return result
+        }
+    }
+
+    @ObservationIgnored private(set) var filterTask: Task<Void, Never>?
+
+    deinit { filterTask?.cancel() }
+
+    private var filter = Filter() {
+        didSet {
+            if filter.normalized != oldValue.normalized { refilter() }
+        }
+    }
+
+    var query: String {
+        get { filter.query }
+        set { filter.query = newValue }
+    }
+
+    var kind: MediaKind? {
+        get { filter.kind }
+        set { filter.kind = newValue }
+    }
+
+    func clearFilters() {
+        filter = Filter()
+    }
+
+    var showInfo = false
+    var immersive = false
+    var openError: String?
+    var isLoading = false
+    var picker: Picker = .files
+    var isPicking = false
+    var request: OpenRequest?
+    @ObservationIgnored private var refreshQueued = false
+    var automaticRefresh = false {
+        didSet {
+            if !automaticRefresh {
+                refreshQueued = false
+                if request?.automatic == true { request = nil }
+            }
+        }
+    }
+
+    enum Picker {
+        case files, folder
+    }
+
+    struct OpenRequest: Identifiable, Sendable {
+        let id = UUID()
+        let urls: [URL]
+        var refreshing: MediaLibrary?
+        var automatic = false
+        var directories = false
+        var external = false
+        var saved: [SavedFolder]?
+        var restoring = false
+    }
+
+    var selected: MediaItem? {
+        guard let index, visible.indices.contains(index) else { return nil }
+        return visible[index]
+    }
+
+    func choose(_ picker: Picker) {
+        self.picker = picker
+        isPicking = true
+    }
+
+    func open(_ urls: [URL], directories: Bool = false) {
+        guard !urls.isEmpty else { return }
+        refreshQueued = false
+        request = OpenRequest(urls: urls, directories: directories)
+    }
+
+    // 访达可能把一批同类项目逐个交给 onOpenURL。合并尚未完成的同类打开请求。
+    func openExternal(_ url: URL) {
+        var urls = [url]
+        if let request, request.external, request.urls.first?.hasDirectoryPath == url.hasDirectoryPath {
+            urls = request.urls + urls
+        }
+        refreshQueued = false
+        request = OpenRequest(urls: urls, external: true)
+    }
+
+    func restoreFolders() {
+        guard library == nil, request == nil, !folders.entries.isEmpty else { return }
+        let last = folders.entries.first { $0.id == folders.lastFolder }
+        browse(last, restoring: true)
+    }
+
+    func browse(_ entry: SavedFolder? = nil, restoring: Bool = false) {
+        guard !folders.entries.isEmpty else { return }
+        refreshQueued = false
+        request = OpenRequest(urls: [], saved: entry.map { [$0] } ?? folders.entries, restoring: restoring)
+    }
+
+    func forget(_ entry: SavedFolder) {
+        folders.remove(entry)
+        if request?.saved != nil || request?.refreshing != nil {
+            request = nil
+            isLoading = false
+            refreshQueued = false
+        }
+        guard let library, library.combined || library.folder?.standardizedFileURL.path == entry.path else {
+            return
+        }
+        let remaining = library.combined ? library.items.filter { $0.folderAccess?.url.path != entry.path } : []
+        if remaining.isEmpty {
+            automaticRefresh = false
+            filterTask?.cancel()
+            filterTask = nil
+            self.library = nil
+            visible = []
+            index = nil
+            clearFilters()
+            immersive = false
+            showInfo = false
+            if request == nil { restoreFolders() }
+        } else {
+            let single = folders.entries.count == 1
+            display(
+                MediaLibrary(
+                    id: library.id, items: remaining,
+                    folder: single ? remaining.first?.folderAccess?.url : nil, combined: !single))
+        }
+    }
+
+    func refresh(automatic: Bool = false) {
+        guard let library, !automatic || automaticRefresh else { return }
+        if library.combined, !automatic, request == nil, !folders.entries.isEmpty {
+            request = OpenRequest(urls: [], refreshing: library, saved: folders.entries)
+            return
+        }
+        guard let folder = library.folder else { return }
+        if let request {
+            if automatic && request.refreshing?.id == library.id { refreshQueued = true }
+            return
+        }
+        request = OpenRequest(urls: [folder], refreshing: library, automatic: automatic)
+    }
+
+    private func finish(_ pending: OpenRequest) {
+        guard request?.id == pending.id else { return }
+        isLoading = false
+        request = nil
+        if refreshQueued {
+            refreshQueued = false
+            if !Task.isCancelled { refresh(automatic: true) }
+        }
+    }
+
+    func load(_ pending: OpenRequest) async {
+        guard request?.id == pending.id else { return }
+        defer { finish(pending) }
+        guard !Task.isCancelled else { return }
+        isLoading = !pending.automatic
+        do {
+            let known = folders.entries
+            if let saved = pending.saved, !saved.allSatisfy(known.contains) { return }
+            let scan = try await FolderScan.read(pending, known: known, bookmarks: folders.bookmarks)
+            guard request?.id == pending.id, !Task.isCancelled else { return }
+            let result = scan.library
+            guard folders.apply(scan, basedOn: known, restoring: pending.restoring) else { return }
+            guard !result.items.isEmpty else {
+                if pending.automatic || pending.restoring { return }
+                openError =
+                    scan.updates.first?.issue
+                    ?? (result.folder == nil ? "请选择可读取的图片或视频。" : "这个文件夹的当前层级没有可浏览的图片或视频。")
+                return
+            }
+            display(result)
+            if !pending.automatic { openError = nil }
+        } catch {
+            if !Task.isCancelled && request?.id == pending.id && !pending.automatic {
+                openError = error.localizedDescription
+            }
+        }
+    }
+
+    func display(_ result: MediaLibrary) {
+        if library?.id == result.id {
+            library = result
+            refilter(keepNeighbors: true)
+        } else {
+            automaticRefresh = false
+            filterTask?.cancel()
+            filterTask = nil
+            library = nil
+            clearFilters()
+            library = result
+            visible = result.items
+            index = visible.indices.first
+        }
+    }
+
+    func select(_ url: URL?) {
+        if let url, let match = visible.firstIndex(where: { $0.id == url }) { index = match }
+    }
+
+    func canMove(by offset: Int) -> Bool {
+        guard let index else { return false }
+        return visible.indices.contains(index + offset)
+    }
+
+    func move(by offset: Int) {
+        if canMove(by: offset) { index = index.map { $0 + offset } }
+    }
+
+    private func refilter(keepNeighbors: Bool = false) {
+        // 刷新沿用目录 ID，每次重筛仍须取消旧任务，不能只按目录与搜索词判断。
+        filterTask?.cancel()
+        filterTask = nil
+        guard let library else { return }
+        let criteria = filter.normalized
+        if criteria == Filter() {
+            apply(library.items, keepNeighbors: keepNeighbors)
+        } else if library.items.count < 1024 {
+            apply(library.items.filter(criteria.matches), keepNeighbors: keepNeighbors)
+        } else {
+            filterTask = Task { [weak self] in
+                let matches = await criteria.matching(library.items)
+                guard !Task.isCancelled, let self, self.library?.id == library.id,
+                    filter.normalized == criteria
+                else { return }
+                filterTask = nil
+                apply(matches, keepNeighbors: keepNeighbors)
+            }
+        }
+    }
+
+    private func apply(_ matches: [MediaItem], keepNeighbors: Bool) {
+        let old = visible
+        let previous = selected?.id
+        visible = matches
+        if let match = visible.firstIndex(where: { $0.id == previous }) {
+            index = match
+        } else if keepNeighbors, let current = index, !visible.isEmpty {
+            let positions = Dictionary(
+                uniqueKeysWithValues: visible.enumerated().map { ($0.element.id, $0.offset) })
+            let next = old.dropFirst(current + 1).lazy.compactMap { positions[$0.id] }.first
+            let prior = old.prefix(current).reversed().lazy.compactMap { positions[$0.id] }.first
+            index = next ?? prior ?? visible.indices.first
+        } else {
+            index = visible.indices.first
+        }
+    }
+}

@@ -4,6 +4,7 @@ import SwiftUI
 final class PhotoControls {
     @ObservationIgnored weak var scroll: PhotoScrollView?
     var pixelLimit = 0
+    var scale: CGFloat = 1
 }
 
 struct PhotoView: NSViewRepresentable {
@@ -54,6 +55,7 @@ final class PhotoScrollView: NSScrollView {
     weak var controls: PhotoControls?
     private var canvas = CGSize.zero
     private var requested = 0
+    private var reportedScale: CGFloat = 0
     var showCheckerboard = false {
         didSet {
             if oldValue != showCheckerboard { updateImage(reset: false) }
@@ -89,6 +91,9 @@ final class PhotoScrollView: NSScrollView {
         sizing = .automatic
         turns = 0
         drawsBackground = false
+        // 视口由 SwiftUI 排好，避免滚动视图再为隐藏的工具栏留出顶部空间。
+        automaticallyAdjustsContentInsets = false
+        contentInsets = NSEdgeInsets()
         contentView = CenteredClipView()
         contentView.drawsBackground = false
         hasVerticalScroller = true
@@ -175,12 +180,15 @@ final class PhotoScrollView: NSScrollView {
         guard controls != nil, bounds.width > 0, bounds.height > 0 else { return }
         let length = max(canvas.width, canvas.height) * magnification
         let limit = MediaFile.pixelLimit(for: length, scale: window?.backingScaleFactor ?? 1)
-        guard limit != requested else { return }
+        let scale = magnification / nativeScale
+        guard limit != requested || scale != reportedScale else { return }
         requested = limit
+        reportedScale = scale
         // 等本轮布局完成后再通知 SwiftUI，连续缩放只保留最后的需求。
         Task { @MainActor [weak self] in
-            guard let self, requested == limit else { return }
-            controls?.pixelLimit = limit
+            guard let self, requested == limit, reportedScale == scale else { return }
+            if controls?.pixelLimit != limit { controls?.pixelLimit = limit }
+            controls?.scale = scale
         }
     }
 
