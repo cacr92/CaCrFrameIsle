@@ -1,3 +1,4 @@
+import ImageIO
 import QuickLookThumbnailing
 import SwiftUI
 import Testing
@@ -5,6 +6,95 @@ import Testing
 @testable import CaCrFrameIsle
 
 extension ViewerTests {
+    @Test func photoFallbackOnlyHandlesExplicitLocalGenerationFailure() async throws {
+        let url = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let cache = ThumbnailCache()
+        let request = ThumbnailRequest(url: url, scale: 1)
+        let original = try Data(contentsOf: url)
+        let image = await request.load(access: nil, quickLook: cache.quickLook, photos: cache.photos) { _ in
+            throw QLThumbnailError(.generationFailed)
+        }
+        let thumbnail = try #require(image)
+        #expect(max(thumbnail.width, thumbnail.height) == 80)
+        let denied = CocoaError(.fileReadNoPermission)
+        let errors: [Error] = [
+            denied, QLThumbnailError(.requestCancelled), QLThumbnailError(.noCachedThumbnail),
+            QLThumbnailError(.generationFailed, userInfo: [NSUnderlyingErrorKey: denied]),
+            QLThumbnailError(.generationFailed, userInfo: [NSMultipleUnderlyingErrorsKey: [denied]]),
+        ]
+        for error in errors {
+            let result = await request.load(access: nil, photos: cache.photos) { _ in throw error }
+            #expect(result == nil)
+        }
+        for status: CloudState in [.unknown, .notDownloaded, .current, .stale] {
+            let result = await request.load(access: nil, cloud: status, photos: cache.photos) { _ in
+                throw QLThumbnailError(.generationFailed)
+            }
+            #expect(result == nil)
+        }
+        let empty = await request.load(access: nil, photos: cache.photos) { _ in nil }
+        #expect(empty == nil)
+        let existing = await request.load(access: nil, photos: cache.photos) { _ in thumbnail }
+        #expect(existing === thumbnail)
+        #expect(try Data(contentsOf: url) == original)
+    }
+
+    @Test func localFallbackRespectsOrientationLimitsAndFileType() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let manager = FileManager.default
+        try manager.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let url = root.appending(path: "rotated.jpg")
+        let image = try #require(
+            CGContext(
+                data: nil, width: 640, height: 320, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?.makeImage())
+        let output = try #require(CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(output, image, [kCGImagePropertyOrientation: 6] as CFDictionary)
+        try #require(CGImageDestinationFinalize(output))
+        let request = ThumbnailRequest(url: url, scale: 4)
+        let decoded = await request.localPhotoThumbnail()
+        #expect(decoded?.width == 128 && decoded?.height == 256)
+        let link = root.appending(path: "link.jpg")
+        let disguised = root.appending(path: "fake.png")
+        let broken = root.appending(path: "broken.png")
+        try manager.createSymbolicLink(at: link, withDestinationURL: url)
+        try manager.copyItem(at: url, to: disguised)
+        try Data("bad".utf8).write(to: broken)
+        for skipped in [link, disguised, broken, root] {
+            let result = await ThumbnailRequest(url: skipped, scale: 1).localPhotoThumbnail()
+            #expect(result == nil)
+        }
+        let invalid = await ThumbnailRequest(url: url, scale: .nan).localPhotoThumbnail()
+        #expect(invalid == nil)
+    }
+
+    @Test func queuedPhotoFallbackIsCancellableAndReleasesQuickLook() async throws {
+        let url = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let photos = ThumbnailCache().photos
+        let quickLook = ThumbnailQueue(limit: 1)
+        try #require(await photos.acquire())
+        let request = ThumbnailRequest(url: url, scale: 2)
+        let pending = Task {
+            await request.load(access: nil, quickLook: quickLook, photos: photos) { _ in
+                throw QLThumbnailError(.generationFailed)
+            }
+        }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while await photos.waitingCount == 0 && ContinuousClock.now < deadline { await Task.yield() }
+        #expect(await photos.waitingCount == 1)
+        #expect(await quickLook.acquire())
+        await quickLook.release()
+        pending.cancel()
+        #expect(await pending.value == nil)
+        #expect(await photos.waitingCount == 0)
+        await photos.release()
+    }
+
     @Test func placeholderRequiresCurrentLocalPhotoAndExactSidebarKey() async throws {
         let url = try #require(
             Bundle(for: ViewerFixtures.self).url(

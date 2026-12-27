@@ -1,10 +1,14 @@
 import CoreGraphics
+import Darwin
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// 每个浏览窗口独有，只在内存中保存小图，不持有已完成请求的文件访问对象。
 @MainActor
 final class ThumbnailCache {
     let quickLook = ThumbnailQueue(limit: 4)
+    let photos = ThumbnailQueue(limit: 1)
 
     private struct Key: Hashable {
         let source: MediaItem.PreviewID
@@ -100,5 +104,54 @@ final class ThumbnailCache {
         images[key] = image
         order.append(key)
         bytes += cost
+    }
+}
+
+extension ThumbnailRequest {
+    // 排队结束后重新读取文件状态。只允许本地普通文件，不能因回退读取离线占位内容。
+    private func eligiblePhotoType() -> UTType? {
+        var fresh = url
+        fresh.removeAllCachedResourceValues()
+        let keys: Set<URLResourceKey> = [
+            .volumeIsLocalKey, .isRegularFileKey, .isSymbolicLinkKey, .isUbiquitousItemKey,
+            .isReadableKey, .contentTypeKey, .ubiquitousItemDownloadingStatusKey,
+        ]
+        guard fresh.isFileURL, let values = try? fresh.resourceValues(forKeys: keys),
+            values.volumeIsLocal == true, values.isRegularFile == true, values.isSymbolicLink == false,
+            // 本地文件在沙盒中可能没有云端资源键，同时检查文件管理器和下方的占位标记。
+            values.isUbiquitousItem != true, values.ubiquitousItemDownloadingStatus == nil,
+            !FileManager.default.isUbiquitousItem(at: fresh), values.isReadable == true,
+            let type = values.contentType, [UTType.jpeg, .png, .heic].contains(type)
+        else { return nil }
+        var metadata = stat()
+        let available = fresh.withUnsafeFileSystemRepresentation { path in
+            guard let path, lstat(path, &metadata) == 0 else { return false }
+            return metadata.st_mode & S_IFMT == S_IFREG && metadata.st_flags & UInt32(SF_DATALESS) == 0
+        }
+        guard available, metadata.st_size > 0, metadata.st_size <= 64 * 1024 * 1024 else { return nil }
+        return type
+    }
+
+    func localPhotoThumbnail() async -> CGImage? {
+        let width = size.width * scale
+        let height = size.height * scale
+        guard !Task.isCancelled, width.isFinite, height.isFinite, width >= 1, height >= 1,
+            let type = eligiblePhotoType(), !Task.isCancelled,
+            let source = CGImageSourceCreateWithURL(
+                url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+            CGImageSourceGetType(source) as String? == type.identifier,
+            CGImageSourceGetCount(source) == 1, CGImageSourceGetPrimaryImageIndex(source) == 0,
+            let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let columns = info[kCGImagePropertyPixelWidth] as? Int, columns > 0,
+            let rows = info[kCGImagePropertyPixelHeight] as? Int, rows > 0,
+            columns <= 64_000_000 / rows, !Task.isCancelled
+        else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: Int(min(256, max(width, height)).rounded(.up)),
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 }

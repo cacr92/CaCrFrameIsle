@@ -107,7 +107,7 @@ struct MediaSidebar: View {
     }
 }
 
-/// 每个窗口的 Quick Look 与视频取帧各用一个队列，互不占用名额。
+/// 每个窗口的 Quick Look、图片回退和视频取帧各用一个队列，互不占用名额。
 actor ThumbnailQueue {
     private let limit: Int
 
@@ -261,6 +261,7 @@ struct ThumbnailRequest: Equatable, Sendable {
         cloud: CloudState = .local,
         quickLook: ThumbnailQueue = ThumbnailQueue(limit: 4),
         videos: ThumbnailQueue? = nil,
+        photos: ThumbnailQueue? = nil,
         generate: @MainActor (QLThumbnailGenerator.Request) async throws -> CGImage? = { request in
             try await withCheckedThrowingContinuation { continuation in
                 QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { result, error in
@@ -288,8 +289,11 @@ struct ThumbnailRequest: Equatable, Sendable {
         case .failure(let error):
             guard let failure = error as? QLThumbnailError,
                 failure.code == .generationFailed || failure.code == .noCachedThumbnail,
-                (error as NSError).userInfo[NSUnderlyingErrorKey] == nil
+                (error as NSError).underlyingErrors.isEmpty
             else { return nil }
+            if kind == .photo, cloud == .local, failure.code == .generationFailed, let photos {
+                return await photos.run { await localPhotoThumbnail() }
+            }
         case .success(nil):
             break
         }
@@ -362,9 +366,11 @@ private struct Thumbnail: View {
         .task(id: request) {
             guard item.cloud.readable else { return }
             let quickLook = cache.quickLook
+            let photos = cache.photos
             let result = await cache.image(for: item, request: request) { [item, videos] in
                 await request.load(
-                    access: item.folderAccess, cloud: item.cloud, quickLook: quickLook, videos: videos)
+                    access: item.folderAccess, cloud: item.cloud, quickLook: quickLook, videos: videos,
+                    photos: photos)
             }
             if !Task.isCancelled { preview = result }
         }
