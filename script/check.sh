@@ -80,8 +80,14 @@ run_build() {
 }
 
 check_release() {
+    local app="$PWD/.build/Build/Products/Release/$name.app"
     run_build -configuration Release -destination 'generic/platform=macOS' build
-    ./script/verify-app.sh "$PWD/.build/Build/Products/Release/$name.app"
+    if grep -Ei '(^|[[:space:]])(warning|error):' "$reports/release.log"; then
+        echo 'Release 构建出现警告或错误，已停止交付。' >&2
+        return 1
+    fi
+    ./script/verify-app.sh "$app"
+    ./script/verify-release.sh "$app"
 }
 
 case "$mode" in

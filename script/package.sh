@@ -10,6 +10,8 @@ esac
 
 name=CaCrFrameIsle
 identity=$(./script/signing.sh id)
+# 直接调用打包脚本也要重建并检查当前源码，不能复用上一次成功留下的应用。
+./script/check.sh release
 dmg="$name-$(./script/version.sh).dmg"
 mkdir -p dist
 work=$(mktemp -d "$PWD/dist/.package.XXXXXXXX")
@@ -48,6 +50,7 @@ fi
 mounted=true
 [[ "$(readlink "$mount/Applications")" == /Applications ]] || { echo '缺少应用程序快捷方式。' >&2; exit 1; }
 ./script/verify-app.sh "$mount/$name.app" "$identity"
+./script/verify-release.sh "$mount/$name.app"
 (cd "$work" && shasum -a 256 "$dmg" > "$dmg.sha256")
 mv -f "$work/$dmg" "$work/$dmg.sha256" dist/
 echo "已生成 dist/$dmg 和 dist/$dmg.sha256"

@@ -15,6 +15,7 @@
 		44A4C211F82FCECA17FE992B /* CaCrFrameIsleApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52D4D47323EC9C44CA6C70C5 /* CaCrFrameIsleApp.swift */; };
 		5D8707D7E3A68A98FAF7D555 /* ViewerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0424D0F7CF1B63D07B8D84BF /* ViewerTests.swift */; };
 		7277AAA4129633C37C5D9DE0 /* MediaPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDE40C84CB5F3BAA29789BCF /* MediaPreview.swift */; };
+		7889EE85F9E2EAA73CCEEFE8 /* ReleaseInputs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D77DA47E9AF37C4E4A316ED /* ReleaseInputs.swift */; };
 		807DAFA23FB8B950E15C8A65 /* Fixtures in Resources */ = {isa = PBXBuildFile; fileRef = F97ED1F28FC4AFB8C5256994 /* Fixtures */; };
 		855C0AD40945E97D9FBEB8FB /* FolderWatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 330F92375D31BD97401EEBEC /* FolderWatchTests.swift */; };
 		868EF230F0A6B2A3D7DF5247 /* ThumbnailCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C1082F6D5FEC274540E2913 /* ThumbnailCache.swift */; };
@@ -53,15 +54,25 @@
 		4C00A3DF2566DC1CB730D8A5 /* FolderWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderWatch.swift; sourceTree = "<group>"; };
 		52D4D47323EC9C44CA6C70C5 /* CaCrFrameIsleApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaCrFrameIsleApp.swift; sourceTree = "<group>"; };
 		5C1082F6D5FEC274540E2913 /* ThumbnailCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailCache.swift; sourceTree = "<group>"; };
+		7D77DA47E9AF37C4E4A316ED /* ReleaseInputs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseInputs.swift; sourceTree = "<group>"; };
 		B0DE98A198D9FF3A572BAE0C /* Version.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Version.xcconfig; sourceTree = "<group>"; };
 		BDE40C84CB5F3BAA29789BCF /* MediaPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPreview.swift; sourceTree = "<group>"; };
 		C3ACA3821B77341B234C02B4 /* MediaInfoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaInfoView.swift; sourceTree = "<group>"; };
 		CC2E96B9951EECD378AC6CE9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		E389DDE2AC86CE4A5E244C67 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		F5F0C3E24B82AF2BC524AE68 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 		F97ED1F28FC4AFB8C5256994 /* Fixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Fixtures; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
+		16024078326208FCD88F4074 /* $(DERIVED_FILE_DIR) */ = {
+			isa = PBXGroup;
+			children = (
+				7D77DA47E9AF37C4E4A316ED /* ReleaseInputs.swift */,
+			);
+			path = "$(DERIVED_FILE_DIR)";
+			sourceTree = "<group>";
+		};
 		4863BA2638C10C9518BDE772 /* App */ = {
 			isa = PBXGroup;
 			children = (
@@ -102,6 +113,7 @@
 		8F3A2055B36C0942BF978B22 /* Config */ = {
 			isa = PBXGroup;
 			children = (
+				F5F0C3E24B82AF2BC524AE68 /* Release.xcconfig */,
 				B0DE98A198D9FF3A572BAE0C /* Version.xcconfig */,
 			);
 			path = Config;
@@ -123,6 +135,7 @@
 			isa = PBXGroup;
 			children = (
 				F97ED1F28FC4AFB8C5256994 /* Fixtures */,
+				16024078326208FCD88F4074 /* $(DERIVED_FILE_DIR) */,
 				8F0505C58880C993741EA701 /* CaCrFrameIsle */,
 				9192DC70A86F275308F91060 /* CaCrFrameIsleTests */,
 				8F3A2055B36C0942BF978B22 /* Config */,
@@ -160,6 +173,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = DBC6AA8DBB4AD9F94CB20E97 /* Build configuration list for PBXNativeTarget "CaCrFrameIsle" */;
 			buildPhases = (
+				FDAB0477C36A51E83D168AFB /* 生成 Release 混淆副本 */,
 				76CA235014CDEB922648DA55 /* Sources */,
 				C3259107FDFCAC18227E9937 /* Resources */,
 			);
@@ -270,6 +284,28 @@
 			shellPath = /bin/bash;
 			shellScript = "# 即使使用隐藏的测试窗口，TEST_HOST 也会启动 SwiftUI 应用。\nif [[ ! $(/usr/sbin/sysctl -n hw.model) =~ ^VirtualMac[0-9]+,[0-9]+$ ]] ||\n   [[ ${FRAMEISLE_GITHUB_HOSTED:-} != YES && ! $(cd \"$SRCROOT\" && pwd -P) =~ ^/private/tmp/macos-tests\\.cacrframeisle\\.[a-zA-Z0-9]+$ ]]; then\n    echo 'error: 请通过 make test 在共享测试机中运行，禁止占用当前桌面。' >&2\n    exit 2\nfi\n";
 		};
+		FDAB0477C36A51E83D168AFB /* 生成 Release 混淆副本 */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "生成 Release 混淆副本";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/ReleaseSources/overlay.json",
+				"$(DERIVED_FILE_DIR)/ReleaseInputs.swift",
+			);
+			runOnlyForDeploymentPostprocessing = 1;
+			shellPath = /bin/bash;
+			shellScript = "if [[ \"$CONFIGURATION\" == Release ]]; then\n  exec \"$SRCROOT/script/prepare-release.sh\"\nfi\n";
+			showEnvVarsInLog = 0;
+		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -287,6 +323,7 @@
 				021718E0B8D6FFD1CBC470A0 /* MediaSidebar.swift in Sources */,
 				2C432BEB7F71DCB1C7341053 /* MoviePlayerView.swift in Sources */,
 				883EFE84B0FC638A9BAF6EE4 /* PhotoView.swift in Sources */,
+				7889EE85F9E2EAA73CCEEFE8 /* ReleaseInputs.swift in Sources */,
 				868EF230F0A6B2A3D7DF5247 /* ThumbnailCache.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -465,6 +502,7 @@
 		};
 		99D5928F7E5D9F3030D6F038 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = F5F0C3E24B82AF2BC524AE68 /* Release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Config/CaCrFrameIsle.entitlements;
@@ -491,6 +529,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
+				EXCLUDED_SOURCE_FILE_NAMES = "$(inherited) ReleaseInputs.swift";
 				INFOPLIST_FILE = CaCrFrameIsle/Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

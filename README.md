@@ -90,13 +90,25 @@ make verify-installed
 | --- | --- |
 | `make run` | 构建并启动当前工作树中的 Debug 应用 |
 | `make generate` | 用 XcodeGen 根据 [project.yml](project.yml) 生成工程和共享 Scheme |
-| `make format` / `make lint` | 格式化 Swift 源码，或检查格式、SwiftLint、ShellCheck、actionlint、plist 和工程一致性 |
+| `make format` / `make lint` | 格式化 Swift 源码，或检查格式、SwiftLint、ShellCheck、actionlint、plist、工程一致性、构建配置和混淆样本 |
 | `make unit` / `make ui` | 分别运行模型与预览测试、进程内界面组件测试 |
 | `make test` | 运行全部测试，核对用例清单，检查应用行覆盖率至少为 80% |
 | `make tsan` / `make asan` | 分别检查数据竞争、内存访问错误，两个命令顺序执行 |
 | `make test-all` | 在一次排队中顺序执行模型、组件、全量覆盖率、ASan、TSan 检查 |
-| `make release` | 校验 arm64 和 x86_64 的实际签名权限、强化运行时、应用标识、图标和版本 |
+| `make release` | 构建通用应用，逐架构校验签名权限、强化运行时、符号剥离和混淆结果，并核对资源、标识、图标和版本 |
 | `make check` | 依次执行 `lint`、`test` 和 `release`，不安装应用 |
+
+### Release 构建与打包
+
+在 Xcode 中使用 Release 配置构建或归档，会自动应用 [Release.xcconfig](Config/Release.xcconfig)。命令行运行 `make release`、`make check` 的发布阶段、`make package` 和 `make install` 走同一条构建路径。无需传入额外配置或手动改名。
+
+- **代码与资源**　Swift 采用全模块编译和 `-Osize`，链接时删除无用代码。资源目录以节省空间为目标，开启 PNG 压缩和文本信息清理。DMG 继续使用 UDZO 压缩。
+- **调试隔离**　Release 排除 `#if DEBUG` 分支，关闭测试支持、调试动态库、预览、覆盖率和断言，移除调试信息并剥离符号。调试输出应放在 `#if DEBUG` 内。Debug 及测试保留原始源码、类型名、调试符号和测试所需的插桩。
+- **类型名混淆**　[生成脚本](script/prepare-release.sh) 使用 Xcode 工具链自带的 SwiftParser 和 SwiftSyntax 解析应用源码，在派生目录为符合条件的内部及私有非泛型类型改名，保留同作用域的编译期别名，并替换源文件标识。Swift 通过虚拟文件系统映射读取副本。每次 Release 都重新检查输入，副本内容变化会触发重新编译。仓库源码和应用运行时依赖保持不变。
+
+混淆保留入口、公开类型和带 `@objc` 等特性的类型，不处理字符串、方法名或所有运行时元数据。新增依赖类型名的反射、归档或跨语言调用时，需在 [混淆工具](script/ReleaseSources.swift) 中排除相关声明，并在 [回归检查](script/verify-release-sources.sh) 中补样本。当前应用未使用 App Intents，将来接入时需要删除 `LM_SKIP_METADATA_EXTRACTION` 设置。
+
+生成失败或关键优化开关被覆盖会中断构建。`make release` 还检查构建日志和[应用内的实际内容](script/verify-release.sh)。打包脚本先执行本轮构建与检查，再签名并复查只读挂载的镜像。遇到警告或错误时，查看 `.build/reports/release.log`，不要复用旧包。
 
 ### 共享测试环境
 

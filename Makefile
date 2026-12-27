@@ -1,6 +1,6 @@
 .PHONY: setup setup-signing generate run format lint unit ui test test-all asan tsan release check package install verify-installed
 
-SWIFT_DIRS := CaCrFrameIsle CaCrFrameIsleTests
+SWIFT_DIRS := CaCrFrameIsle CaCrFrameIsleTests script/ReleaseSources.swift
 
 setup:
 	brew bundle install --file=Brewfile --no-upgrade
@@ -29,6 +29,7 @@ lint:
 	plutil -lint CaCrFrameIsle/Resources/Info.plist Config/CaCrFrameIsle.entitlements CaCrFrameIsle.xcodeproj/project.pbxproj
 	./script/check.sh project
 	./script/verify-isolation.sh
+	./script/verify-release-sources.sh
 
 unit ui test test-all asan tsan release:
 	./script/check.sh $@
@@ -38,7 +39,7 @@ check:
 	$(MAKE) test
 	$(MAKE) release
 
-package install: release
+package install:
 	./script/package.sh $@
 
 verify-installed:

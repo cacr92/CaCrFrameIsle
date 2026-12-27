@@ -46,6 +46,13 @@
 2. 在确认不会影响其他任务后，将本地 `main` 仅以快进方式同步到 `origin/main`，核对本地 `main`、`origin/main` 和远端 `refs/heads/main` 的 SHA 完全一致。若有未提交改动阻碍同步、历史分叉或远端不可用，先解决同步问题再提交。不得覆盖、暂存或清理其他任务的改动，不得强制修改分支指针。
 3. 同步完成后，在隔离工作树将本任务对齐最新 `main`。基线有变动时重新验证，核对待提交差异和提交范围，再用中文提交。推送前若远端再次前进，重复同步、对齐和验证。推送后安全快进本地 `main`，复核两端 SHA 与工作树状态。
 
+## Release 构建与打包
+
+- [Release 配置](Config/Release.xcconfig) 仅挂在应用目标的 Release 上。Xcode 的 Release 构建、归档和所有打包入口必须执行全模块 `-Osize` 优化、无用代码删除、资源目录空间优化、PNG 压缩与文本清理、调试代码移除、符号剥离和类型名混淆。调试日志、测试入口和开发专用代码放在 `#if DEBUG` 内。禁止把 Release 设置或生成的源码带入 Debug、测试和消毒器构建。
+- 在 [project.yml](project.yml) 保留 Release 的 `DEPLOYMENT_POSTPROCESSING` 和编译前生成阶段的联动。普通 Release 构建与 Archive 都要运行 [生成脚本](script/prepare-release.sh)。[混淆工具](script/ReleaseSources.swift) 只向派生目录写副本、映射和编译输入摘要。映射同时覆盖 Xcode 传入的路径和解析符号链接后的真实路径，回归检查须验证编译器实际读到混淆类型。禁止改写原文件、提交副本或在生成失败后退回普通源码。
+- 新增按名称查找、反射、持久化或对外暴露的类型时，先排除需要固定名称的声明并补回归样本。引入 App Intents 时恢复元数据提取。
+- 修改发布流程时用 `make lint` 检查两种配置和混淆样本，执行 `make test-all` 和 `make check`。另验一次从干净目录直接归档和只改生成工具后的增量构建。本机有签名身份时用 `make package` 复核只读挂载的 DMG。打包、安装和直接调用 [打包脚本](script/package.sh) 都必须先构建并校验当前 Release，遇到警告、错误、未混淆或调试与测试残留时停止交付。
+
 ## 本机签名与安装
 
 - Debug、`make check` 和 CI 使用临时签名，不创建或导入证书。只有本机打包需要固定身份，首次用 `make setup-signing`。检查登录钥匙串中证书与私钥组成的身份，自签名身份可能不在 `security find-identity -v` 的列表中。缺失、重名或过期时停止打包，不降级签名、不调整系统信任。

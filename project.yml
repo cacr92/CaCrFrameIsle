@@ -21,10 +21,31 @@ targets:
   CaCrFrameIsle:
     type: application
     platform: macOS
+    configFiles:
+      Release: Config/Release.xcconfig
     sources:
       - path: CaCrFrameIsle
         excludes:
           - Resources/Info.plist
+      # Swift 驱动不会追踪 VFS 映射的内容变化，用生成的摘要让增量构建重新编译。
+      - path: "$(DERIVED_FILE_DIR)/ReleaseInputs.swift"
+        type: file
+        optional: true
+        buildPhase: sources
+        createIntermediateGroups: false
+    preBuildScripts:
+      - name: 生成 Release 混淆副本
+        shell: /bin/bash
+        runOnlyWhenInstalling: true
+        basedOnDependencyAnalysis: false
+        showEnvVars: false
+        outputFiles:
+          - "$(DERIVED_FILE_DIR)/ReleaseSources/overlay.json"
+          - "$(DERIVED_FILE_DIR)/ReleaseInputs.swift"
+        script: |
+          if [[ "$CONFIGURATION" == Release ]]; then
+            exec "$SRCROOT/script/prepare-release.sh"
+          fi
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cacr.frameisle
@@ -34,6 +55,8 @@ targets:
         ENABLE_USER_SELECTED_FILES: readonly
         ENABLE_HARDENED_RUNTIME: YES
       configs:
+        Debug:
+          EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) ReleaseInputs.swift"
         Release:
           CODE_SIGN_ENTITLEMENTS: Config/CaCrFrameIsle.entitlements
           CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
