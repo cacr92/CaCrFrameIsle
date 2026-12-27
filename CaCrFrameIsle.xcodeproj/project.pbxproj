@@ -15,6 +15,7 @@
 		2C432BEB7F71DCB1C7341053 /* MoviePlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DC1AE715283093FA68A4E50 /* MoviePlayerView.swift */; };
 		2EDB2EBDE6B6988C0DB415F3 /* UpdateSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43BC05C5FA6E9AB68C9EE4B9 /* UpdateSettings.swift */; };
 		39909F5EFE3C5967283ECEBA /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E389DDE2AC86CE4A5E244C67 /* ContentView.swift */; };
+		4181225D74ABD9981C88032A /* TestApplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73EBBA2EAD35032289CC1B0A /* TestApplication.swift */; };
 		44A4C211F82FCECA17FE992B /* CaCrFrameIsleApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52D4D47323EC9C44CA6C70C5 /* CaCrFrameIsleApp.swift */; };
 		55C4ED2DF65CEB9275478022 /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B63302224E621E3FFE0A5154 /* WelcomeView.swift */; };
 		5D8707D7E3A68A98FAF7D555 /* ViewerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0424D0F7CF1B63D07B8D84BF /* ViewerTests.swift */; };
@@ -81,6 +82,7 @@
 		557055B966AAB1741CB6A990 /* PhotoTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoTools.swift; sourceTree = "<group>"; };
 		56D401FC8978A537F4ABB0B1 /* Thumbnail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Thumbnail.swift; sourceTree = "<group>"; };
 		5C1082F6D5FEC274540E2913 /* ThumbnailCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailCache.swift; sourceTree = "<group>"; };
+		73EBBA2EAD35032289CC1B0A /* TestApplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestApplication.swift; sourceTree = "<group>"; };
 		7D77DA47E9AF37C4E4A316ED /* ReleaseInputs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseInputs.swift; sourceTree = "<group>"; };
 		8003BE690B6293F24F798F63 /* Sparkle-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Sparkle-LICENSE.txt"; sourceTree = "<group>"; };
 		963672D1A0373EE87CD42128 /* SoftwareUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoftwareUpdates.swift; sourceTree = "<group>"; };
@@ -176,6 +178,7 @@
 				0C9ED0FF4079886B407E56AE /* MediaFileTests.swift */,
 				2F2F9EE2F2EC3E47A3050AA5 /* PreviewTests.swift */,
 				3D238DCDFF6101B9CFA2201D /* SoftwareUpdatesTests.swift */,
+				73EBBA2EAD35032289CC1B0A /* TestApplication.swift */,
 				18B2BCF9C062CA8599A9BDC0 /* ThumbnailTests.swift */,
 				0424D0F7CF1B63D07B8D84BF /* ViewerTests.swift */,
 				40B959C940289A9921AA4CA0 /* ViewingChromeTests.swift */,
@@ -403,6 +406,7 @@
 				883EFE84B0FC638A9BAF6EE4 /* PhotoView.swift in Sources */,
 				7889EE85F9E2EAA73CCEEFE8 /* ReleaseInputs.swift in Sources */,
 				1374323B71337D171C771326 /* SoftwareUpdates.swift in Sources */,
+				4181225D74ABD9981C88032A /* TestApplication.swift in Sources */,
 				874B5E8B93617B0981E18252 /* Thumbnail.swift in Sources */,
 				868EF230F0A6B2A3D7DF5247 /* ThumbnailCache.swift in Sources */,
 				2EDB2EBDE6B6988C0DB415F3 /* UpdateSettings.swift in Sources */,
@@ -600,6 +604,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
+				EXCLUDED_SOURCE_FILE_NAMES = "$(inherited) TestApplication.swift";
 				INFOPLIST_FILE = CaCrFrameIsle/Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

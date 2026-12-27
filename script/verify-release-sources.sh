@@ -42,11 +42,14 @@ if grep -rEn --include='*.swift' '^[[:space:]]*([@[:alnum:]_]+[[:space:]]+)*impo
 fi
 # 只查询设置，不在本机构建或运行测试目标。Swift 默认会序列化调试选项，未显式设值时键可缺省。
 xcodebuild "${settings[@]}" -configuration Debug build > "$tmp/debug.json"
-xcodebuild "${settings[@]}" -configuration Debug build-for-testing -enableCodeCoverage YES > "$tmp/testing.json"
+xcodebuild "${settings[@]}" -configuration Debug build-for-testing -enableCodeCoverage YES \
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$(inherited) FRAMEISLE_TEST_HOST" > "$tmp/testing.json"
 jq -se '
     def targets: map(.buildSettings.TARGET_NAME) | sort;
     (.[0] | targets) == ["CaCrFrameIsle"] and
     (.[1] | targets) == ["CaCrFrameIsle", "CaCrFrameIsleTests"] and
+    (.[0][0].buildSettings.SWIFT_ACTIVE_COMPILATION_CONDITIONS | contains("FRAMEISLE_TEST_HOST") | not) and
+    all(.[1][].buildSettings; .SWIFT_ACTIVE_COMPILATION_CONDITIONS | contains("FRAMEISLE_TEST_HOST")) and
     all(.[][].buildSettings;
         .LM_SKIP_METADATA_EXTRACTION == "YES" and
         .SWIFT_OPTIMIZATION_LEVEL == "-Onone" and .ENABLE_TESTABILITY == "YES" and
@@ -55,16 +58,17 @@ jq -se '
         (.SWIFT_ACTIVE_COMPILATION_CONDITIONS | contains("DEBUG")) and
         (.OTHER_SWIFT_FLAGS // "" | contains("-vfsoverlay") | not) and
         (.TARGET_NAME != "CaCrFrameIsle" or (.EXCLUDED_SOURCE_FILE_NAMES | contains("ReleaseInputs.swift"))))
-' "$tmp/debug.json" "$tmp/testing.json" >/dev/null || { echo 'Debug 或测试目标的 App Intents 元数据、调试或覆盖率设置异常。' >&2; exit 1; }
+' "$tmp/debug.json" "$tmp/testing.json" >/dev/null || { echo 'Debug 或测试目标的宿主、App Intents 元数据、调试或覆盖率设置异常。' >&2; exit 1; }
 
 # Scheme 可能只覆盖普通构建，归档必须单独检查。
 for action in build archive; do
     xcodebuild "${settings[@]}" -configuration Release "$action" > "$tmp/$action.json"
     jq -e 'any(.[].buildSettings; .TARGET_NAME == "CaCrFrameIsle" and
         .LM_SKIP_METADATA_EXTRACTION == "YES" and
+        (.EXCLUDED_SOURCE_FILE_NAMES | contains("TestApplication.swift")) and
         .ENABLE_CODE_COVERAGE == "NO" and .CLANG_COVERAGE_MAPPING == "NO" and
         .SWIFT_SERIALIZE_DEBUGGING_OPTIONS == "NO")' "$tmp/$action.json" >/dev/null ||
-        { echo "Release $action 未关闭 App Intents 元数据提取、覆盖率映射或调试选项序列化。" >&2; exit 1; }
+        { echo "Release $action 的测试入口隔离、App Intents 元数据、覆盖率或调试选项设置异常。" >&2; exit 1; }
 done
 fixture_settings=()
 while IFS= read -r setting; do

@@ -142,16 +142,10 @@ extension ThumbnailRequest {
             CGImageSourceGetType(source) as String? == type.identifier,
             CGImageSourceGetCount(source) == 1, CGImageSourceGetPrimaryImageIndex(source) == 0,
             let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-            let columns = info[kCGImagePropertyPixelWidth] as? Int, columns > 0,
-            let rows = info[kCGImagePropertyPixelHeight] as? Int, rows > 0,
+            let (columns, rows) = MediaFile.dimensions(info),
             columns <= 64_000_000 / rows, !Task.isCancelled
         else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: Int(min(256, max(width, height)).rounded(.up)),
-            kCGImageSourceShouldCacheImmediately: true,
-        ]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        let limit = Int(min(256, max(width, height)).rounded(.up))
+        return MediaFile.decodeThumbnail(source, at: 0, width: columns, height: rows, limit: limit)
     }
 }

@@ -1,7 +1,9 @@
 import AppKit
 import SwiftUI
 
-@main
+#if !FRAMEISLE_TEST_HOST
+    @main
+#endif
 struct CaCrFrameIsleApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var folders = FolderCatalog(defaults: .standard)

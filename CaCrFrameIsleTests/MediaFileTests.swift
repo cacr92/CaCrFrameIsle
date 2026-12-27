@@ -146,8 +146,54 @@ struct MediaFileTests {
         // ImageIO 可缩小 HEIF 主图。两幅图的宽高比分别为 1 和 2，可以独立确认选图与原始尺寸。
         let ratio = expectedIndex + 1
         #expect(preview.width == ratio * preview.height)
+        #expect(preview.width <= ratio * 64 && preview.height <= 64)
         #expect(result.details.width == ratio * 64)
         #expect(result.details.height == 64)
+        #expect(result.pixelLimit == MediaFile.previewLimit)
+
+        // 96 介于 HEIC 首图和主图长边之间，32 小于两者。两次都应按主图比例缩小。
+        for limit in [96, 32] {
+            let reduced = try await MediaFile(url).loadPreview(maxPixel: limit)
+            guard case .photo(let image) = reduced.preview else {
+                Issue.record("多图文件应支持限尺寸预览")
+                return
+            }
+            #expect(image.width == min(64, limit) && image.width == ratio * image.height)
+            #expect(reduced.pixelLimit == limit)
+            #expect(reduced.details.width == result.details.width)
+            #expect(reduced.details.height == result.details.height)
+        }
+    }
+
+    @Test(arguments: [UTType.heic, .png])
+    func smallPhotoUsesSourceSizeForPreviewAndFallback(_ type: UTType) async throws {
+        let suffix = try #require(type.preferredFilenameExtension)
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).\(suffix)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let image = try #require(
+            CGContext(
+                data: nil, width: 64, height: 96, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?
+                .makeImage())
+        let output = try #require(
+            CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(output, image, nil)
+        try #require(CGImageDestinationFinalize(output))
+        let original = try Data(contentsOf: url)
+        let file = MediaFile(url)
+        let full = try await file.loadPreview()
+        let reduced = try await file.loadPreview(maxPixel: 48)
+        guard case .photo(let preview) = full.preview, case .photo(let small) = reduced.preview else {
+            Issue.record("小图应生成预览")
+            return
+        }
+        #expect(preview.width == 64 && preview.height == 96)
+        #expect(full.pixelLimit == MediaFile.previewLimit)
+        #expect(small.width == 32 && small.height == 48)
+        #expect(reduced.details.width == 64 && reduced.details.height == 96)
+        let fallback = await ThumbnailRequest(url: url, scale: 4).localPhotoThumbnail()
+        #expect(fallback?.width == 64 && fallback?.height == 96)
+        #expect(try Data(contentsOf: url) == original)
     }
 
     @Test func cloudStateKeepsLocalAndUncertainFilesDistinct() async throws {

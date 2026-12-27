@@ -137,7 +137,7 @@ Debug 和 Release 构建遇到警告或错误时会停止，完整日志分别�
 
 混淆保留入口、公开类型和带 `@objc` 等特性的类型，不处理字符串、方法名或所有运行时元数据。新增依赖类型名的反射、归档或跨语言调用时，需在 [混淆工具](script/ReleaseSources.swift) 中排除相关声明，并在 [回归检查](script/verify-release-sources.sh) 中补样本。
 
-应用和测试均未使用 App Intents。Debug 在 [project.yml](project.yml) 中跳过元数据提取，Release 在 [Release.xcconfig](Config/Release.xcconfig) 中单独设置。接入 App Intents 时，删除两处 `LM_SKIP_METADATA_EXTRACTION`，同步更新[构建检查](script/verify-release-sources.sh)，再运行 `make generate` 和 `make check`。
+应用和测试均未使用 App Intents。Debug 在 [project.yml](project.yml) 中跳过元数据提取，Release 在 [Release.xcconfig](Config/Release.xcconfig) 中单独设置。接入 App Intents 时，删除两处 `LM_SKIP_METADATA_EXTRACTION`，重新评估[测试宿主](CaCrFrameIsleTests/TestApplication.swift)的注册逻辑，同步更新[构建检查](script/verify-release-sources.sh)，再运行 `make generate` 和 `make check`。
 
 生成失败或关键优化开关被覆盖会中断构建。`make lint` 分别检查普通构建、归档和测试目标的生效设置。`make release` 还核对本轮生成阶段、Swift 编译参数和[应用内的实际内容](script/verify-release.sh)。打包脚本先执行本轮构建与检查，再签名并复查只读挂载的镜像。遇到警告或错误时，查看 `.build/reports/release.log`，不要复用旧包。
 
@@ -165,6 +165,8 @@ Debug 和 Release 构建遇到警告或错误时会停止，完整日志分别�
 所有本地测试入口共用 `macos-test-vm`，项目标识为 `cacrframeisle`。工作机 `macos-test-runner` 按项目排队，基础镜像 `macos-xcode-27.3-base` 仅用于克隆。开发机已统一安装调度工具，其他机器需先配置同一工具并执行 `macos-test-vm setup`。SwiftLint、工程检查及 Release 构建留在本机，版本 CI 使用 GitHub 托管的独立 macOS 测试机。
 
 测试脚本会在排队前固定当前工作区的构建输入和样本，不共享宿主机目录和剪贴板。即使用例只操作不可见窗口，直接在 Xcode 按 ⌘U 也会尝试启动应用。为防止抢占焦点，测试目标会拒绝普通工作区的直接测试。遇到环境故障时先排查本次日志，不回退到用户桌面。
+
+AppKit 在创建应用单例时会向 `com.apple.linkd.autoShortcut` 自动注册。测试使用临时签名，缺少该服务要求的 Team ID。仅隔离测试命令启用 `FRAMEISLE_TEST_HOST`，由测试专用的 `NSApplication` 子类接管 AppKit 的非公开注册入口，再启动原有 SwiftUI 应用。普通 Debug 保留默认入口，Release 排除该文件。升级系统后须复核此行为。测试执行与清单枚举的输出原样保留，任何模式再次出现该连接或 ImageIO 缩略图尺寸越界都会失败。
 
 ### 测试分工
 

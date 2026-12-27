@@ -11,6 +11,7 @@ import Testing
 struct ViewerTests {
     @Test func appDelegateRequestsTerminationAfterLastWindowCloses() throws {
         let app = NSApplication.shared
+        #expect(app is FrameIsleTestApplication)
         let delegate = try #require(app.delegate)
         let shouldQuit = delegate.applicationShouldTerminateAfterLastWindowClosed?(app)
         #expect(shouldQuit == true)

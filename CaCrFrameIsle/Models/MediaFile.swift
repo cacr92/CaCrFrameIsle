@@ -214,6 +214,34 @@ final class MediaFile: Sendable {
         return pixelLimit(for: max(image.width, image.height), scale: fit)
     }
 
+    static func dimensions(_ properties: [CFString: Any]) -> (width: Int, height: Int)? {
+        guard let width = properties[kCGImagePropertyPixelWidth] as? Int, width > 0,
+            let height = properties[kCGImagePropertyPixelHeight] as? Int, height > 0
+        else { return nil }
+        return (width, height)
+    }
+
+    // 只有需要降采样时才传尺寸上限。小图仍由 ImageIO 处理方向，预览档位另行保留。
+    static func decodeThumbnail(
+        _ source: CGImageSource, at index: Int, width: Int, height: Int, limit: Int
+    ) -> CGImage? {
+        var options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        if limit < max(width, height) {
+            // HEIF 主图不在首位时，ImageIO 仍用首图尺寸校验上限。只约束请求，不改变主图索引。
+            var pixels = limit
+            if index != 0 {
+                let first = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+                if let size = first.flatMap(dimensions) { pixels = min(pixels, max(size.width, size.height)) }
+            }
+            options[kCGImageSourceThumbnailMaxPixelSize] = pixels
+        }
+        return CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary)
+    }
+
     func loadPreview(
         decoder: PhotoDecoder = PhotoDecoder(), maxPixel: Int = MediaFile.previewLimit,
         viewportPixels: CGSize? = nil, cloud: CloudState = .local,
@@ -262,9 +290,7 @@ final class MediaFile: Sendable {
         let index = CGImageSourceGetPrimaryImageIndex(source)
         guard (0..<CGImageSourceGetCount(source)).contains(index),
             let info = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
-            let width = info[kCGImagePropertyPixelWidth] as? Int,
-            let height = info[kCGImagePropertyPixelHeight] as? Int,
-            width > 0, height > 0
+            let (width, height) = Self.dimensions(info)
         else { throw PreviewFailure(status: CGImageSourceGetStatus(source)) }
         let orientation = info[kCGImagePropertyOrientation] as? Int ?? 1
         let rotated = (5...8).contains(orientation)
@@ -274,14 +300,8 @@ final class MediaFile: Sendable {
         let oriented = CGSize(width: displayWidth, height: displayHeight)
         let fitted = viewportPixels.map { Self.fittedPixelLimit(for: oriented, in: $0) } ?? Self.previewLimit
         let limit = max(1, min(maxPixel, fitted))
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: limit,
-            kCGImageSourceShouldCacheImmediately: true,
-        ]
         try Task.checkCancellation()
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary)
+        guard let image = Self.decodeThumbnail(source, at: index, width: width, height: height, limit: limit)
         else { throw PreviewFailure(status: CGImageSourceGetStatusAtIndex(source, index)) }
         try Task.checkCancellation()
         if let identifier = CGImageSourceGetType(source) {

@@ -85,9 +85,15 @@ run_build() {
 }
 
 check_build() {
+    local executables="$PWD/.build/Build/Products/$1/$name.app/Contents/MacOS"
     run_build -configuration "$1" -destination "$2" build
     if grep -Ei '(^|[[:space:]])(warning|error):' "$reports/$mode.log"; then
         echo "$1 构建出现警告或错误，请检查 $reports/$mode.log。" >&2
+        return 1
+    fi
+    # Debug 的应用实现通常位于 .debug.dylib。两种普通构建都不能带上测试子类及其注册入口。
+    if LC_ALL=C grep -alE 'FrameIsleTestApplication|_registerApplicationWithUIIntelligence' "$executables/$name"*; then
+        echo "$1 构建含有隔离测试专用的应用入口。" >&2
         return 1
     fi
 }
@@ -129,7 +135,7 @@ cases="$reports/$mode-cases.json"
 rm -f -- "$reports/$mode.json" "$plan" "$cases"
 if [[ "$mode" == test ]]; then rm -f -- "$reports/coverage.json"; fi
 options+=(-configuration Debug -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO
-    -enableCodeCoverage YES)
+    -enableCodeCoverage YES "SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$(inherited) FRAMEISLE_TEST_HOST")
 run_build -resultBundlePath "$result" test
 if grep -E '✘ (Suite|Test)|Restarting after unexpected exit' "$reports/$mode.log"; then
     echo 'Swift Testing 报告了失败或意外重启，请检查本轮日志。' >&2
@@ -157,7 +163,14 @@ if [[ "$mode" == test ]]; then
     }
 fi
 
-# 测试运行时日志混有系统服务消息。用构建结果核对诊断，另查未计入 xcresult 的元数据警告。
+# 原样保留执行和枚举两次启动的输出。即使用例全部通过，也要检查宿主启动和图片解码。
+if grep -nE 'com\.apple\.linkd\.autoShortcut|kCGImageSourceThumbnailMaxPixelSize: .*larger than image-dimension' \
+    "$reports/$mode.log"; then
+    echo "$mode 出现自动快捷指令连接或 ImageIO 缩略图尺寸错误，请检查完整日志。" >&2
+    exit 1
+fi
+
+# 用构建结果核对诊断，另查未计入 xcresult 的元数据警告。
 if grep -Ei 'appintentsmetadataprocessor.*warning:' "$reports/$mode.log" ||
     ! xcrun xcresulttool get build-results --path "$result" |
         jq -e '.errorCount == 0 and .warningCount == 0 and .analyzerWarningCount == 0' >/dev/null; then

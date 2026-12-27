@@ -37,6 +37,8 @@ targets:
       - path: CaCrFrameIsle
         excludes:
           - Resources/Info.plist
+      # 测试入口只属于宿主，普通 Debug 不启用，Release 不编译。
+      - path: CaCrFrameIsleTests/TestApplication.swift
       # Swift 驱动不会追踪 VFS 映射的内容变化，用生成的摘要让增量构建重新编译。
       - path: "$(DERIVED_FILE_DIR)/ReleaseInputs.swift"
         type: file
@@ -70,6 +72,7 @@ targets:
           EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) ReleaseInputs.swift"
         Release:
           CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+          EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) TestApplication.swift"
   CaCrFrameIsleTests:
     type: bundle.unit-test
     preBuildScripts:
@@ -86,6 +89,8 @@ targets:
     platform: macOS
     sources:
       - path: CaCrFrameIsleTests
+        excludes:
+          - TestApplication.swift
       - path: Fixtures
         type: folder
     dependencies:
