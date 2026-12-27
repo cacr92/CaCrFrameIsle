@@ -42,6 +42,12 @@ struct MediaInfoView: View {
                     if let focalLength = details.focalLength {
                         LabeledContent("焦距", value: "\(focalLength.formatted()) mm")
                     }
+                    if let equivalent = details.equivalentFocalLength {
+                        LabeledContent("35 mm 等效焦距", value: "\(equivalent) mm")
+                    }
+                    if let bias = details.exposureBiasText {
+                        LabeledContent("曝光补偿", value: bias)
+                    }
                     if let value = details.exposureText {
                         LabeledContent("曝光", value: value)
                     }

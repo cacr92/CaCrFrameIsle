@@ -40,6 +40,32 @@ struct MediaFileTests {
         #expect(details.exposureText?.hasPrefix("1/") == false)
     }
 
+    @Test func signedBiasAndEquivalentFocalLengthStayOptional() {
+        var details = MediaFile.Details(bytes: 1)
+        func read(_ exif: [CFString: Any]) {
+            details.readImageProperties([kCGImagePropertyExifDictionary: exif])
+        }
+        for bias in [-1.0, 0, 1] {
+            read([kCGImagePropertyExifExposureBiasValue: bias])
+            #expect(details.hasCaptureInfo)
+            #expect(details.exposureBiasText == "\(bias > 0 ? "+" : "")\(bias.formatted()) EV")
+        }
+        for invalid in [Double.infinity, .nan, -.infinity] {
+            read([kCGImagePropertyExifExposureBiasValue: invalid])
+            #expect(details.exposureBiasText == nil && !details.hasCaptureInfo)
+        }
+        for invalid in [0.0, -1, 1.25, .infinity, 65536] {
+            read([kCGImagePropertyExifFocalLenIn35mmFilm: invalid])
+            #expect(!details.hasCaptureInfo)
+        }
+        read([kCGImagePropertyExifFocalLenIn35mmFilm: 50])
+        #expect(details.hasCaptureInfo && details.equivalentFocalLength == 50)
+        read([kCGImagePropertyExifFocalLenIn35mmFilm: 50, kCGImagePropertyExifFocalLength: 50])
+        #expect(details.focalLength == 50 && details.equivalentFocalLength == nil)
+        read([:])
+        #expect(!details.hasCaptureInfo)
+    }
+
     @Test func colorMetadataIsOptionalAndIndependentOfCapture() {
         var details = MediaFile.Details(bytes: 0)
         details.readImageProperties([
@@ -227,6 +253,8 @@ extension MediaFileTests {
                 kCGImagePropertyExifFNumber: 2.8,
                 kCGImagePropertyExifExposureTime: 0.01,
                 kCGImagePropertyExifFocalLength: 50.0,
+                kCGImagePropertyExifFocalLenIn35mmFilm: 75,
+                kCGImagePropertyExifExposureBiasValue: -0.5,
             ] as [CFString: Any],
         ]
         CGImageDestinationAddImage(output, image, properties as CFDictionary)
@@ -251,6 +279,8 @@ extension MediaFileTests {
         #expect(result.details.aperture == 2.8)
         #expect(result.details.exposure == 0.01)
         #expect(result.details.focalLength == 50)
+        #expect(result.details.equivalentFocalLength == 75)
+        #expect(result.details.exposureBias == -0.5)
         let data = try Data(contentsOf: url)
         #expect(result.details.bytes == Int64(data.count))
     }

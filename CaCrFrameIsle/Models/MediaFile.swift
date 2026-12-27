@@ -88,6 +88,16 @@ final class MediaFile: Sendable {
         var aperture: Double?
         var exposure: Double?
         var focalLength: Double?
+        var equivalentFocalLength: Int?
+        var exposureBias: Double?
+
+        var exposureBiasText: String? {
+            guard let exposureBias, exposureBias.isFinite else { return nil }
+            if exposureBias == 0 { return "0 EV" }
+            let value = exposureBias.formatted(
+                .number.precision(abs(exposureBias) < 0.01 ? .significantDigits(1...2) : .fractionLength(0...2)))
+            return "\(exposureBias > 0 ? "+" : "")\(value) EV"
+        }
 
         var exposureText: String? {
             guard let exposure, exposure.isFinite, exposure > 0 else { return nil }
@@ -108,11 +118,14 @@ final class MediaFile: Sendable {
                 else { return nil }
                 return value
             }
-            func positive(_ key: CFString) -> Double? {
+            func finite(_ key: CFString) -> Double? {
                 let value = exif?[key]
                 let number = (value as? NSNumber) ?? (value as? [NSNumber])?.first
-                guard let result = number?.doubleValue, result.isFinite, result > 0 else { return nil }
+                guard let result = number?.doubleValue, result.isFinite else { return nil }
                 return result
+            }
+            func positive(_ key: CFString) -> Double? {
+                finite(key).flatMap { $0 > 0 ? $0 : nil }
             }
             bitDepth = (info[kCGImagePropertyDepth] as? Int).flatMap { $0 > 0 ? $0 : nil }
             colorModel = text(info[kCGImagePropertyColorModel])
@@ -123,6 +136,10 @@ final class MediaFile: Sendable {
             captured = text(exif?[kCGImagePropertyExifDateTimeOriginal])
             aperture = positive(kCGImagePropertyExifFNumber)
             focalLength = positive(kCGImagePropertyExifFocalLength)
+            let equivalent = positive(kCGImagePropertyExifFocalLenIn35mmFilm)
+            equivalentFocalLength =
+                equivalent == focalLength ? nil : equivalent.flatMap { UInt16(exactly: $0).map(Int.init) }
+            exposureBias = finite(kCGImagePropertyExifExposureBiasValue)
             exposure = positive(kCGImagePropertyExifExposureTime)
             let rating = positive(kCGImagePropertyExifISOSpeedRatings).flatMap { UInt16(exactly: $0) }
             iso = rating.map { Int($0) }
@@ -135,7 +152,7 @@ final class MediaFile: Sendable {
 
         var hasCaptureInfo: Bool {
             camera != nil || lens != nil || captured != nil || iso != nil || aperture != nil
-                || exposureText != nil || focalLength != nil
+                || exposureText != nil || focalLength != nil || equivalentFocalLength != nil || exposureBias != nil
         }
 
         var dimensions: String? {
