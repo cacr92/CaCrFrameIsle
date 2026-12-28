@@ -199,7 +199,7 @@ struct MediaLibrary: Sendable, Identifiable {
         self.folder = folder
         self.combined = combined
         self.sources = sources
-        origins = combined ? Self.sourceNames(in: items) : [:]
+        origins = combined ? Self.sourceNames(for: Set(items.lazy.compactMap { $0.folderAccess?.url })) : [:]
     }
 
     func sourceName(for item: MediaItem) -> String? {
@@ -368,8 +368,7 @@ struct MediaLibrary: Sendable, Identifiable {
 
 extension MediaLibrary {
     // 按完整目录快照计算一次，过滤和滚动时复用。只有重名的一组才继续向上取父目录。
-    private static func sourceNames(in items: [MediaItem]) -> [URL: String] {
-        let urls = Set(items.lazy.compactMap { $0.folderAccess?.url })
+    static func sourceNames(for urls: Set<URL>) -> [URL: String] {
         var remaining = Dictionary(uniqueKeysWithValues: urls.map { ($0, $0.pathComponents) })
         var names = [URL: String]()
         var depth = 1

@@ -1,5 +1,18 @@
 #if DEBUG && FRAMEISLE_TEST_HOST
     import AppKit
+    import SwiftUI
+
+    /// 只在隔离测试宿主中标记重试按钮的实际布局，不模拟点击或访问系统辅助功能。
+    struct PreviewRetryMarker: NSViewRepresentable {
+        final class Anchor: NSView {}
+
+        func makeNSView(context: Context) -> Anchor { Anchor() }
+        func updateNSView(_ view: Anchor, context: Context) {}
+
+        func sizeThatFits(_ proposal: ProposedViewSize, nsView: Anchor, context: Context) -> CGSize? {
+            proposal.replacingUnspecifiedDimensions()
+        }
+    }
 
     /// 仅由隔离测试命令编入 TEST_HOST。先建立 AppKit 单例，再走与应用相同的 SwiftUI 入口。
     @main

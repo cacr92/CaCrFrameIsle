@@ -1,5 +1,44 @@
 import SwiftUI
 
+struct RevealFileButton: View {
+    let item: MediaItem
+
+    var body: some View {
+        Button {
+            NSWorkspace.shared.activateFileViewerSelecting([item.url])
+        } label: {
+            Label {
+                Text("在访达中显示")
+            } icon: {
+                Image(systemName: "folder").foregroundStyle(Color.accentColor)
+            }
+        }
+        .help(item.url.path)
+        .accessibilityIdentifier("revealFile")
+    }
+}
+
+/// 短值靠右对齐。窄面板或较长的镜头、描述文件名称换行后与字段名对齐。
+private struct PropertyStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let label = configuration.label.foregroundStyle(.secondary)
+        let value = configuration.content.foregroundStyle(.primary).textSelection(.enabled)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                label.fixedSize()
+                Spacer(minLength: 8)
+                value.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                label
+                value.fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct MediaInfoView: View {
     let item: MediaItem
     let details: MediaFile.Details?
@@ -23,14 +62,11 @@ struct MediaInfoView: View {
                     .help(companion.url.lastPathComponent)
                     .accessibilityIdentifier("openCompanion")
                 }
-                Button("在访达中显示", systemImage: "folder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([item.url])
-                }
-                .accessibilityIdentifier("revealFile")
+                RevealFileButton(item: item)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .padding(.vertical, 10)
         }
     }
 
@@ -45,23 +81,30 @@ struct MediaInfoView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.name)
                     .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
                     .lineLimit(2)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
                     .help(item.name)
                 if let folder = item.folderAccess?.url {
-                    Label(origin ?? folder.lastPathComponent, systemImage: "folder")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(folder.path)
+                    Label {
+                        Text(origin ?? folder.lastPathComponent)
+                    } icon: {
+                        Image(systemName: "folder").foregroundStyle(Color.accentColor)
+                    }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(folder.path)
+                } else {
+                    Text(item.kind.rawValue).font(.callout).foregroundStyle(.secondary)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
-        .padding(.top, 16)
+        .padding(.top, 12)
     }
 
     @ViewBuilder private func tracks(_ info: VideoTrackInfo) -> some View {
@@ -96,7 +139,7 @@ struct MediaInfoView: View {
         Form {
             Section("文件信息") {
                 if let type = details?.imageType {
-                    LabeledContent("图像格式", value: type.preferredFilenameExtension?.uppercased() ?? type.identifier)
+                    LabeledContent("图片格式", value: type.preferredFilenameExtension?.uppercased() ?? type.identifier)
                 } else if !item.url.pathExtension.isEmpty {
                     LabeledContent("扩展名", value: item.url.pathExtension.uppercased())
                 } else {
@@ -105,7 +148,7 @@ struct MediaInfoView: View {
                 if let details {
                     if let dimensions = details.dimensions { LabeledContent("尺寸", value: dimensions) }
                     if let duration = details.time { LabeledContent("时长", value: duration) }
-                    LabeledContent("大小", value: details.size)
+                    LabeledContent("文件大小", value: details.size)
                     if let modified = details.modified {
                         LabeledContent("修改时间", value: modified.formatted(date: .numeric, time: .shortened))
                     }
@@ -116,14 +159,14 @@ struct MediaInfoView: View {
                     if let model = details.colorModel { LabeledContent("颜色模型", value: model) }
                     if let depth = details.bitDepth { LabeledContent("每通道位深", value: "\(depth) 位") }
                     if let alpha = details.hasAlpha { LabeledContent("Alpha 通道", value: alpha ? "有" : "无") }
-                    if let profile = details.profile { LabeledContent("色彩描述文件", value: profile) }
+                    if let profile = details.profile { LabeledContent("描述文件", value: profile) }
                 }
             }
             if let preview, item.kind == .photo { HistogramSection(image: preview, model: histogram) }
             if let trackInfo, item.kind == .movie { tracks(trackInfo) }
             if let details, item.kind == .photo, details.hasCaptureInfo {
                 Section("拍摄信息") {
-                    if let captured = details.captured { LabeledContent("时间", value: captured) }
+                    if let captured = details.captureTimeText { LabeledContent("拍摄时间", value: captured) }
                     if let camera = details.camera { LabeledContent("相机", value: camera) }
                     if let lens = details.lens { LabeledContent("镜头", value: lens) }
                     if let iso = details.iso { LabeledContent("ISO", value: String(iso)) }
@@ -138,18 +181,25 @@ struct MediaInfoView: View {
                         LabeledContent("曝光补偿", value: bias)
                     }
                     if let value = details.exposureText {
-                        LabeledContent("曝光", value: value)
+                        LabeledContent("曝光时间", value: value)
                     }
                 }
             }
         }
         .formStyle(.grouped)
+        .labeledContentStyle(PropertyStyle())
         .monospacedDigit()
     }
 }
 
-private extension MediaFile.Details {
-    var hasColorInfo: Bool {
+extension MediaFile.Details {
+    // EXIF 时间未必带有时区。只调整日期分隔符，保留原始钟点和偏移量。
+    var captureTimeText: String? {
+        captured?.replacingOccurrences(
+            of: #"^([0-9]{4}):([0-9]{2}):([0-9]{2})(?=\s|$)"#, with: "$1-$2-$3", options: .regularExpression)
+    }
+
+    fileprivate var hasColorInfo: Bool {
         bitDepth != nil || colorModel != nil || profile != nil || hasAlpha != nil
     }
 }

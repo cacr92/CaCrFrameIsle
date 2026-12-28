@@ -122,7 +122,7 @@ struct FolderScan: Sendable {
         var accesses = [UUID: MediaFile]()
         for var entry in targets {
             try Task.checkCancellation()
-            entry.issue = nil
+            entry.status = nil
             do {
                 let (access, renew) = try open(entry, retained: retained, picked: picked, bookmarks: bookmarks)
                 let url = access.url
@@ -142,14 +142,14 @@ struct FolderScan: Sendable {
                 if let bookmark = validBookmark(entry, access: access, renew: renew, bookmarks: bookmarks) {
                     entry.bookmark = bookmark
                 } else {
-                    entry.issue = saveIssue
+                    entry.status = .notSaved
                 }
-                if files.isEmpty && entry.issue == nil { entry.issue = "当前层级没有图片或视频" }
+                if files.isEmpty && entry.status == nil { entry.status = .empty }
                 items += files
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                entry.issue = "无法访问，请连接磁盘或重新添加"
+                entry.status = .unavailable
             }
             updates.append(entry)
         }
@@ -166,12 +166,10 @@ struct FolderScan: Sendable {
     }
 
     private static func merge(_ data: Data?, into entry: inout SavedFolder, picked: Bool) {
-        guard let data, entry.issue == saveIssue || picked else { return }
+        guard let data, entry.status == .notSaved || picked else { return }
         entry.bookmark = data
-        if entry.issue == saveIssue { entry.issue = nil }
+        if entry.status == .notSaved { entry.status = nil }
     }
-
-    private static let saveIssue = "无法保存授权，请重新添加"
 
     private static func validBookmark(
         _ entry: SavedFolder, access: MediaFile, renew: Bool, bookmarks: FolderBookmarks
@@ -198,9 +196,9 @@ struct FolderScan: Sendable {
                 continue
             }
             aliases[other.id] = entry.id
-            if entry.issue == Self.saveIssue && !stale {
+            if entry.status == .notSaved && !stale {
                 updates[index].bookmark = other.bookmark
-                updates[index].issue = nil
+                updates[index].status = nil
             }
         }
     }

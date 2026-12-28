@@ -67,10 +67,15 @@ extension ViewerTests {
         let browser = BrowserModel()
         browser.display(try await MediaLibrary.read([folder]))
         let original = try #require(browser.selected)
-        try await withWindow(browser) { _, host in
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(500))
+        try await withWindow(browser) { window, host in
+            window.appearance = NSAppearance(named: .aqua)
+            window.setContentSize(CGSize(width: 720, height: 440))
+            let retry = try await rendered(PreviewRetryMarker.Anchor.self, in: host) {
+                $0.window === window && !$0.bounds.isEmpty
+            }
+            #expect(host.bounds.contains(retry.convert(retry.bounds, to: host)))
             #expect(browser.manualRefreshID == nil)
+            try recordLayout(host, name: original.kind == .photo ? "PhotoError.png" : "VideoError.png")
             try data.write(to: url)
             try manager.setAttributes(stamp, ofItemAtPath: url.path)
             browser.refresh()

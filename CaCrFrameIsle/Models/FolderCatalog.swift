@@ -5,7 +5,8 @@ struct SavedFolder: Identifiable, Equatable, Sendable {
     let id: UUID
     var path: String
     var bookmark: Data?
-    var issue: String?
+    var status: Issue?
+    var issue: String? { status?.rawValue }
     var directoryID: String?
 
     static func identity(of url: URL) -> String? {
@@ -17,8 +18,31 @@ struct SavedFolder: Identifiable, Equatable, Sendable {
         return "\(volume)/\(number)"
     }
 
+    enum Issue: String, Sendable {
+        case empty = "当前层级没有图片或视频"
+        case unavailable = "无法访问文件夹"
+        case notSaved = "未保存访问权限"
+
+        var label: String {
+            switch self {
+            case .empty: "没有图片或视频"
+            case .unavailable: "无法访问"
+            case .notSaved: rawValue
+            }
+        }
+
+        var guidance: String {
+            switch self {
+            case .empty: "这里只显示当前文件夹中的图片和视频。请直接添加存放文件的子文件夹。"
+            case .unavailable: "请确认磁盘已连接，或重新添加这个文件夹。"
+            case .notSaved: "下次打开应用时可能需要重新添加这个文件夹。"
+            }
+        }
+    }
+
     var name: String { (path as NSString).lastPathComponent }
     var parent: String { (path as NSString).deletingLastPathComponent }
+    fileprivate var directory: URL { URL(filePath: path, directoryHint: .isDirectory) }
 
     init(url: URL) {
         id = UUID()
@@ -62,7 +86,10 @@ struct FolderBookmarks: Sendable {
 @MainActor @Observable
 final class FolderCatalog {
     private static let key = "savedFolders.v1"
-    private(set) var entries: [SavedFolder] = []
+    private(set) var entries: [SavedFolder] = [] {
+        didSet { updateNames() }
+    }
+    private var names: [URL: String] = [:]
     private(set) var lastFolder: UUID?
     private let defaults: UserDefaults?
     let bookmarks: FolderBookmarks
@@ -78,9 +105,19 @@ final class FolderCatalog {
         entries = records.compactMap(SavedFolder.init).filter {
             ids.insert($0.id).inserted && paths.insert($0.path).inserted
         }
+        updateNames()
         if let key = value["active"] as? String {
             lastFolder = entries.first { $0.id.uuidString == key }?.id
         }
+    }
+
+    // 侧栏与打开菜单包含离线目录，仅在列表变化时按路径计算，不访问磁盘。
+    private func updateNames() {
+        names = MediaLibrary.sourceNames(for: Set(entries.map(\.directory)))
+    }
+
+    func displayName(for entry: SavedFolder) -> String {
+        names[entry.directory] ?? entry.name
     }
 
     func apply(_ scan: FolderScan, basedOn known: [SavedFolder], restoring: Bool) -> Bool {

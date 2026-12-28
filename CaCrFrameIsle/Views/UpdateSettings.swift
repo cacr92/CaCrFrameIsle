@@ -21,23 +21,23 @@ struct UpdateSettings: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("CaCrFrameIsle").font(.system(.title2, design: .rounded, weight: .bold))
-                    Text("版本 \(SoftwareUpdates.version)").font(.callout).foregroundStyle(.secondary)
+                    Text("版本 \(SoftwareUpdates.version)")
+                        .font(.callout).monospacedDigit().foregroundStyle(.secondary)
                 }
                 Spacer()
-                CheckForUpdatesButton(updates: updates)
-                    .controlSize(.large)
+                CheckForUpdatesButton(updates: updates).controlSize(.large)
             }
             GroupBox {
                 VStack(alignment: .leading, spacing: 12) {
                     option(
                         "自动检查更新",
-                        detail: "应用运行期间每天检查一次。",
+                        detail: "应用运行时，每天检查一次。",
                         isOn: Binding(get: { updates.automaticChecks }, set: updates.setAutomaticChecks)
                     )
                     Divider()
                     option(
                         "自动下载并安装更新",
-                        detail: updates.automaticChecks ? "在后台下载更新，退出应用时完成安装。" : "开启自动检查后可用。",
+                        detail: updates.automaticChecks ? "在后台下载，退出应用时安装。" : "请先开启自动检查更新。",
                         isOn: Binding(get: { updates.automaticDownloads }, set: updates.setAutomaticDownloads)
                     )
                     .disabled(!updates.automaticChecks)
@@ -45,15 +45,22 @@ struct UpdateSettings: View {
                 .padding(8)
             }
             .disabled(updates.startError != nil)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 10) {
                 if let error = updates.startError {
-                    Text(error).foregroundStyle(.red)
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
-                    if let date = updates.lastCheck {
-                        Text("上次检查 \(date.formatted(date: .abbreviated, time: .shortened))")
-                    } else {
-                        Text("尚未检查更新")
+                    Label {
+                        if let date = updates.lastCheck {
+                            Text("上次检查 \(date.formatted(date: .numeric, time: .shortened))")
+                                .monospacedDigit()
+                        } else {
+                            Text("尚未检查更新")
+                        }
+                    } icon: {
+                        Image(systemName: "clock")
                     }
                     Spacer()
                     if let url = URL(string: "https://github.com/cacr92/CaCrFrameIsle/releases") {
@@ -63,7 +70,9 @@ struct UpdateSettings: View {
                                 Image(systemName: "arrow.up.right").font(.caption)
                             }
                         }
+                        .fixedSize()
                         .foregroundStyle(.tint)
+                        .help("在浏览器中查看 GitHub 发布记录")
                     }
                 }
             }
@@ -75,17 +84,18 @@ struct UpdateSettings: View {
     }
 
     private func option(_ title: String, detail: String, isOn: Binding<Bool>) -> some View {
-        HStack {
+        Toggle(isOn: isOn) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).fontWeight(.medium)
-                Text(detail).font(.callout).foregroundStyle(.secondary)
+                Text(title).fontWeight(.semibold)
+                Text(detail)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .accessibilityHidden(true)
-            Spacer()
-            Toggle(title, isOn: isOn)
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .accessibilityHint(detail)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .toggleStyle(.switch)
+        .accessibilityLabel(title)
+        .accessibilityHint(detail)
     }
 }
