@@ -167,3 +167,41 @@ extension ViewerTests {
         #expect(try await MediaFile(fresh.url).loadPreview().details.bytes > 0)
     }
 }
+
+extension PreviewTests {
+    @Test func previewMetadataFollowsCompletedAndReplacedFilesWithoutRescanning() async throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
+        try manager.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        for name in ["01-photo.png", "02-video.mp4"] {
+            let url = root.appending(path: name)
+            let bytes = try Data(contentsOf: fixture(name))
+            var original = Data()
+            if url.pathExtension == "mp4" {
+                original = bytes
+                original.append(contentsOf: [0, 0, 0, 8, 102, 114, 101, 101])  // 空 free box
+            }
+            try original.write(to: url)
+            let oldDate = Date(timeIntervalSince1970: 1_700_000_000)
+            try manager.setAttributes([.modificationDate: oldDate], ofItemAtPath: url.path)
+            let library = try await MediaLibrary.read([root])
+            let item = try #require(library.items.first)
+            try #require(item.previewID.size == original.count && item.previewID.modified == oldDate)
+            if !original.isEmpty {
+                let initial = try await MediaFile(item.url).loadPreview()
+                #expect(initial.details.bytes == Int64(original.count))
+            }
+            for atomic in (original.isEmpty ? [false, true] : [true, false]) {
+                let date = oldDate.addingTimeInterval(atomic ? 120 : 60)
+                try bytes.write(to: url, options: atomic ? .atomic : [])
+                try manager.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+                let current = try await MediaFile(item.url).loadPreview()
+                #expect(current.details.bytes == Int64(bytes.count))
+                #expect(current.details.modified == date)
+                #expect(current.details.width == (item.kind == .photo ? 128 : 160))
+            }
+            try manager.removeItem(at: url)
+        }
+    }
+}

@@ -277,9 +277,12 @@ final class MediaFile: Sendable {
             throw state == .notDownloaded ? CloudError.notDownloaded : CloudError.unknown
         }
         try Task.checkCancellation()
-        _ = try probe(url)
-        let values = try url.resourceValues(forKeys: [.contentTypeKey, .fileSizeKey, .contentModificationDateKey])
-        var details = Details(bytes: Int64(values.fileSize ?? 0), modified: values.contentModificationDate)
+        let bytes = try probe(url)
+        // 枚举目录时 URL 可能已缓存旧属性，文件写完或被替换后需要重新读取。
+        var fresh = url
+        fresh.removeAllCachedResourceValues()
+        let values = try fresh.resourceValues(forKeys: [.contentTypeKey, .contentModificationDateKey])
+        var details = Details(bytes: bytes, modified: values.contentModificationDate)
         try Task.checkCancellation()
         let type = values.contentType ?? UTType(filenameExtension: url.pathExtension)
         if type?.conforms(to: .movie) == true {

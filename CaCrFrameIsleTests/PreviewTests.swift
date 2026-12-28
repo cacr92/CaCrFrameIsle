@@ -5,7 +5,7 @@ import Testing
 private final class TestBundle {}
 
 struct PreviewTests {
-    private func fixture(_ name: String) throws -> URL {
+    func fixture(_ name: String) throws -> URL {
         try #require(
             Bundle(for: TestBundle.self).url(forResource: name, withExtension: nil, subdirectory: "Fixtures"))
     }
