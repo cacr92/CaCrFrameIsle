@@ -1,4 +1,5 @@
 import ImageIO
+import os
 import QuickLookThumbnailing
 import SwiftUI
 import Testing
@@ -136,8 +137,10 @@ extension ViewerTests {
         var peak = 0
         @MainActor func submit(_ index: Int) -> Task<CGImage?, Never> {
             Task { @MainActor in
-                let url = folder.appending(path: "\(index).png")
-                return await ThumbnailRequest(url: url, scale: 1).load(access: nil, quickLook: queue) { _ in
+                let url = folder.appending(path: "01-photo.png")
+                return await ThumbnailRequest(url: url, scale: CGFloat(index + 1)).load(
+                    access: nil, quickLook: queue
+                ) { _ in
                     starts += 1
                     active += 1
                     peak = max(peak, active)
@@ -165,5 +168,38 @@ extension ViewerTests {
         for task in running + [next] { _ = await task.value }
         #expect(starts == 5 && peak == 4 && active == 0)
         #expect(await queue.waitingCount == 0)
+    }
+}
+
+extension ViewerTests {
+    @Test func thumbnailRechecksLocalContentAfterQueueing() async throws {
+        let url = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "02-video.mp4", withExtension: nil, subdirectory: "Fixtures"))
+        let request = ThumbnailRequest(url: url, scale: 1, kind: .movie)
+        let videos = ThumbnailQueue(limit: 1)
+        let offline = OSAllocatedUnfairLock(initialState: false)
+        let probe: MediaFile.Probe = { url in
+            if offline.withLock({ $0 }) { throw MediaFile.PreviewFailure.dataless }
+            return try MediaFile.localSize(url)
+        }
+        try #require(await videos.acquire())
+        let task = Task {
+            await request.load(probe: probe, access: nil, videos: videos) { _ in nil }
+        }
+        let deadline = ContinuousClock.now + .seconds(4)
+        while await videos.waitingCount == 0 && ContinuousClock.now < deadline { await Task.yield() }
+        #expect(await videos.waitingCount == 1)
+        offline.withLock { $0 = true }
+        await videos.release()
+        #expect(await task.value == nil)
+        let skipped = await request.load(probe: probe, access: nil) { _ in
+            Issue.record("占位文件不应交给 Quick Look")
+            return nil
+        }
+        #expect(skipped == nil)
+        offline.withLock { $0 = false }
+        let restored = await request.load(probe: probe, access: nil, videos: videos) { _ in nil }
+        #expect(restored != nil)
     }
 }

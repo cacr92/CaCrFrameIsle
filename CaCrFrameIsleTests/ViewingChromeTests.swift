@@ -21,7 +21,7 @@ extension ViewerTests {
         try await run(window, host)
     }
 
-    private func recordLayout(_ host: NSView, name: String) throws {
+    func recordLayout(_ host: NSView, name: String) throws {
         host.layoutSubtreeIfNeeded()
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)

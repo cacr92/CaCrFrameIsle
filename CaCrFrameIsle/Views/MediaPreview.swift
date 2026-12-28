@@ -33,6 +33,7 @@ struct MediaPreview: View {
     let decoder: PhotoDecoder
     @Binding var showInfo: Bool
     var thumbnails: ThumbnailCache?
+    var probe: MediaFile.Probe = MediaFile.localSize
     var immersive = false
     var viewingControls: ViewingControls?
     var manualRefreshID: UUID?
@@ -177,7 +178,8 @@ struct MediaPreview: View {
         else { return }
         do {
             try await Task.sleep(for: PhotoDecoder.settlingTime)
-            let result = try await file.loadPreview(decoder: decoder, maxPixel: limit, cloud: item.cloud)
+            let result = try await file.loadPreview(
+                decoder: decoder, maxPixel: limit, cloud: item.cloud, probe: probe)
             try Task.checkCancellation()
             guard controls.pixelLimit == limit, self.file === file,
                 result.details.width == details?.width, result.details.height == details?.height,
@@ -198,7 +200,7 @@ struct MediaPreview: View {
         do {
             let limit = item.kind == .photo ? await decoder.firstPassLimit(for: item.url) : MediaFile.previewLimit
             let result = try await source.loadPreview(
-                decoder: decoder, maxPixel: limit, viewportPixels: viewportPixels, cloud: item.cloud)
+                decoder: decoder, maxPixel: limit, viewportPixels: viewportPixels, cloud: item.cloud, probe: probe)
             try Task.checkCancellation()
             details = result.details
             switch result.preview {

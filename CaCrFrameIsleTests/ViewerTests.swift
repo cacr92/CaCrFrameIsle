@@ -243,7 +243,7 @@ struct ViewerTests {
         return view
     }
 
-    private func descendant<T: NSView>(
+    func descendant<T: NSView>(
         _ type: T.Type, in view: NSView, matching ready: (T) -> Bool = { _ in true }
     ) -> T? {
         if let match = view as? T, ready(match) { return match }

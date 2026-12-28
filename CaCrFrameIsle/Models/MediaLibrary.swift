@@ -57,8 +57,9 @@ enum CloudState: Hashable, Sendable {
             ubiquitous: values?.isUbiquitousItem, status: values?.ubiquitousItemDownloadingStatus)
     }
 
-    func canRead(_ url: URL) async -> Bool {
-        await availability(url).readable
+    func canRead(_ url: URL, probe: MediaFile.Probe = MediaFile.localSize) async -> Bool {
+        guard !Task.isCancelled, await availability(url).readable else { return false }
+        return (try? probe(url)) != nil && !Task.isCancelled
     }
 }
 

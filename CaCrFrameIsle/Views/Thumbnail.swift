@@ -152,6 +152,7 @@ struct ThumbnailRequest: Equatable, Sendable {
 
     @MainActor
     func load(
+        probe: @escaping MediaFile.Probe = MediaFile.localSize,
         access: MediaFile?,
         cloud: CloudState = .local,
         quickLook: ThumbnailQueue = ThumbnailQueue(limit: 4),
@@ -175,7 +176,7 @@ struct ThumbnailRequest: Equatable, Sendable {
         guard await quickLook.acquire() else { return nil }
         let grant = access ?? MediaFile(url)
         defer { withExtendedLifetime(grant) {} }
-        let result = await representation(cloud: cloud, generate: generate, cancel: cancel)
+        let result = await representation(cloud: cloud, probe: probe, generate: generate, cancel: cancel)
         await quickLook.release()
         guard !Task.isCancelled else { return nil }
         switch result {
@@ -187,24 +188,27 @@ struct ThumbnailRequest: Equatable, Sendable {
                 (error as NSError).underlyingErrors.isEmpty
             else { return nil }
             if kind == .photo, cloud == .local, failure.code == .generationFailed, let photos {
-                return await photos.run { await localPhotoThumbnail() }
+                return await photos.run { await localPhotoThumbnail(probe: probe) }
             }
         case .success(nil):
             break
         }
         guard kind == .movie, let videos else { return nil }
         return await videos.run {
-            guard await cloud.canRead(url) else { return nil }
+            guard await cloud.canRead(url, probe: probe) else { return nil }
             return await VideoThumbnails.frame(url: url, size: size, scale: scale)
         }
     }
 
     @MainActor private func representation(
         cloud: CloudState,
+        probe: MediaFile.Probe,
         generate: @MainActor (QLThumbnailGenerator.Request) async throws -> CGImage?,
         cancel: @escaping @MainActor (QLThumbnailGenerator.Request) -> Void
     ) async -> Result<CGImage?, Error> {
-        guard !Task.isCancelled, await cloud.canRead(url) else { return .failure(CancellationError()) }
+        guard !Task.isCancelled, await cloud.canRead(url, probe: probe) else {
+            return .failure(CancellationError())
+        }
         let request = QLThumbnailGenerator.Request(
             fileAt: url, size: size, scale: scale, representationTypes: .thumbnail)
         // 生成和取消均在主执行器上提交，Quick Look 异步生成图像。

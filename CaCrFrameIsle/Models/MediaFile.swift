@@ -1,4 +1,5 @@
 import AVFoundation
+import Darwin
 import ImageIO
 import UniformTypeIdentifiers
 
@@ -180,6 +181,7 @@ final class MediaFile: Sendable {
     }
 
     enum PreviewFailure: String, Error {
+        case dataless = "文件内容尚未下载到本机，请下载后重新尝试。"
         case unreadable = "无法读取文件，请确认文件仍可访问。"
         case unknownFormat = "无法识别图片格式。"
         case incomplete = "图片数据意外结束，文件可能尚未写完。"
@@ -245,6 +247,7 @@ final class MediaFile: Sendable {
     func loadPreview(
         decoder: PhotoDecoder = PhotoDecoder(), maxPixel: Int = MediaFile.previewLimit,
         viewportPixels: CGSize? = nil, cloud: CloudState = .local,
+        probe: @escaping Probe = MediaFile.localSize,
         recheck: @Sendable (URL) -> CloudState = CloudState.readStatus
     ) async throws -> Loaded {
         try Task.checkCancellation()
@@ -253,6 +256,7 @@ final class MediaFile: Sendable {
             throw state == .notDownloaded ? CloudError.notDownloaded : CloudError.unknown
         }
         try Task.checkCancellation()
+        _ = try probe(url)
         let values = try url.resourceValues(forKeys: [.contentTypeKey, .fileSizeKey, .contentModificationDateKey])
         var details = Details(bytes: Int64(values.fileSize ?? 0), modified: values.contentModificationDate)
         try Task.checkCancellation()
@@ -274,7 +278,9 @@ final class MediaFile: Sendable {
 
         let metadata = details
         return try await decoder.run {
-            try self.decodePhoto(metadata, maxPixel: maxPixel, viewportPixels: viewportPixels)
+            // 等待解码期间，文件提供商可能已移除本机副本。
+            _ = try probe(self.url)
+            return try self.decodePhoto(metadata, maxPixel: maxPixel, viewportPixels: viewportPixels)
         }
     }
 
@@ -309,5 +315,27 @@ final class MediaFile: Sendable {
         }
         details.readImageProperties(info)
         return Loaded(preview: .photo(image), details: details, pixelLimit: limit)
+    }
+}
+
+extension MediaFile {
+    typealias Probe = @Sendable (URL) throws -> Int64
+
+    // 仅检查当前请求，避免给扫描全目录增加额外的磁盘访问。
+    static func localSize(_ url: URL) throws -> Int64 {
+        var info = stat()
+        guard url.isFileURL,
+            url.withUnsafeFileSystemRepresentation({ path in
+                guard let path else { return false }
+                return lstat(path, &info) == 0
+            })
+        else { throw PreviewFailure.unreadable }
+        return try checkedSize(info)
+    }
+
+    static func checkedSize(_ info: stat) throws -> Int64 {
+        guard info.st_mode & S_IFMT == S_IFREG else { throw PreviewFailure.unreadable }
+        guard info.st_flags & UInt32(SF_DATALESS) == 0 else { throw PreviewFailure.dataless }
+        return info.st_size
     }
 }

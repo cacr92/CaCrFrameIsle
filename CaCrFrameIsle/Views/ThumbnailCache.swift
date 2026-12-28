@@ -1,5 +1,4 @@
 import CoreGraphics
-import Darwin
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -109,7 +108,7 @@ final class ThumbnailCache {
 
 extension ThumbnailRequest {
     // 排队结束后重新读取文件状态。只允许本地普通文件，不能因回退读取离线占位内容。
-    private func eligiblePhotoType() -> UTType? {
+    private func eligiblePhotoType(probe: MediaFile.Probe) -> UTType? {
         var fresh = url
         fresh.removeAllCachedResourceValues()
         let keys: Set<URLResourceKey> = [
@@ -123,20 +122,15 @@ extension ThumbnailRequest {
             !FileManager.default.isUbiquitousItem(at: fresh), values.isReadable == true,
             let type = values.contentType, [UTType.jpeg, .png, .heic].contains(type)
         else { return nil }
-        var metadata = stat()
-        let available = fresh.withUnsafeFileSystemRepresentation { path in
-            guard let path, lstat(path, &metadata) == 0 else { return false }
-            return metadata.st_mode & S_IFMT == S_IFREG && metadata.st_flags & UInt32(SF_DATALESS) == 0
-        }
-        guard available, metadata.st_size > 0, metadata.st_size <= 64 * 1024 * 1024 else { return nil }
+        guard let bytes = try? probe(fresh), bytes > 0, bytes <= 64 * 1024 * 1024 else { return nil }
         return type
     }
 
-    func localPhotoThumbnail() async -> CGImage? {
+    func localPhotoThumbnail(probe: MediaFile.Probe = MediaFile.localSize) async -> CGImage? {
         let width = size.width * scale
         let height = size.height * scale
         guard !Task.isCancelled, width.isFinite, height.isFinite, width >= 1, height >= 1,
-            let type = eligiblePhotoType(), !Task.isCancelled,
+            let type = eligiblePhotoType(probe: probe), !Task.isCancelled,
             let source = CGImageSourceCreateWithURL(
                 url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
             CGImageSourceGetType(source) as String? == type.identifier,
