@@ -63,7 +63,7 @@ struct FolderWatchTests {
                 try await Task.sleep(for: .milliseconds(10))
             }
             #expect(!browser.automaticRefresh)
-            #expect(browser.openError != nil && browser.request == nil)
+            #expect(browser.openError == "自动刷新已停止" && browser.request == nil)
             #expect(browser.selected?.name == "1.jpg")
         }
     }

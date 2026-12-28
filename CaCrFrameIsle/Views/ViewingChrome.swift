@@ -86,18 +86,26 @@ struct ViewingHeader: View {
             .keyboardShortcut(.escape, modifiers: [])
             .help("退出无边框查看 (Esc)")
             .accessibilityIdentifier("exitImmersive")
-            Text(browser.selected?.name ?? "CaCrFrameIsle")
-                .font(.headline)
+            if let item = browser.selected {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.name).font(.headline)
+                    if browser.library?.combined == true, let source = browser.library?.sourceName(for: item) {
+                        Text(source).font(.caption).foregroundStyle(.white.opacity(0.8))
+                    }
+                }
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .frame(maxWidth: 310)
+                .frame(maxWidth: 310, alignment: .leading)
+                .help(item.url.path)
+            }
             Divider().frame(height: 18)
             Button("上一个", systemImage: "chevron.left") { browser.move(by: -1) }
                 .disabled(!browser.canMove(by: -1))
                 .help("上一个 (⌘←)")
             Text("\((browser.index ?? -1) + 1) / \(browser.visible.count)")
                 .monospacedDigit()
-                .font(.callout)
+                .font(.callout.weight(.medium))
+                .accessibilityLabel("第 \((browser.index ?? -1) + 1) 项，共 \(browser.visible.count) 项")
                 .contentTransition(.numericText())
             Button("下一个", systemImage: "chevron.right") { browser.move(by: 1) }
                 .disabled(!browser.canMove(by: 1))

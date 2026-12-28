@@ -24,11 +24,12 @@ struct MediaStrip: View {
     }
 
     private var filters: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             if let index = browser.index {
                 disclosure(position: "\(index + 1) / \(browser.visible.count)")
             } else {
-                Text("0 项")
+                Label("0 项", systemImage: "line.3.horizontal.decrease.circle")
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("position")
             }
@@ -38,13 +39,13 @@ struct MediaStrip: View {
                 typeFilter.pickerStyle(.menu).fixedSize()
             }
             FilenameSearch(text: $browser.query)
-                .frame(minWidth: 90, idealWidth: 162, maxWidth: 200)
-            if !browser.query.isEmpty && browser.kind != nil {
-                Button("重置") { browser.clearFilters() }
-                    .fixedSize()
+                .frame(minWidth: 100, idealWidth: 162, maxWidth: 200)
+            if browser.index != nil && !browser.query.isEmpty && browser.kind != nil {
+                Button("清除筛选", systemImage: "arrow.counterclockwise") { browser.clearFilters() }
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 24, minHeight: 24)
                     .buttonStyle(.borderless)
                     .help("清除文件名和类型筛选")
-                    .accessibilityLabel("清除所有筛选")
             }
         }
     }
@@ -64,7 +65,7 @@ struct MediaStrip: View {
                     Color.clear.frame(width: 0, height: 0)
                 }
                 Text(position)
-                    .font(.callout.weight(.medium))
+                    .font(.callout.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("position")
@@ -109,7 +110,7 @@ struct MediaStrip: View {
             let positions = items.indices.lazy.map { TilePosition(index: $0, item: items[$0]) }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
-                    LazyHStack(spacing: 10) {
+                    LazyHStack(spacing: 8) {
                         ForEach(positions) { position in
                             tile(position.item, at: position.index)
                         }
@@ -141,24 +142,28 @@ struct MediaStrip: View {
         return Button {
             browser.select(item.id, at: index)
         } label: {
-            VStack(spacing: 5) {
+            VStack(spacing: 3) {
                 Thumbnail(item: item, videos: videos, cache: thumbnails)
                     .id(item.previewID).id(item.cloudRevision)
                     .overlay(alignment: .bottomTrailing) { badge(for: item) }
                     .overlay {
                         RoundedRectangle(cornerRadius: 10)
                             .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2)
-                            .padding(-3)
+                            .padding(-2)
                     }
                 Text(item.name)
+                    .font(.callout)
                     .fontWeight(selected ? .semibold : .regular)
                     .foregroundStyle(.primary)
-                    .padding(.top, 1)
+                    .padding(.top, 3)
+                    .padding(.horizontal, 5)
                 if let origin {
-                    Text(origin).foregroundStyle(.secondary)
+                    Text(origin)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
                 }
             }
-            .frame(width: 96)
+            .frame(width: 108)
             .font(.caption)
             .lineLimit(1)
             .truncationMode(.middle)
@@ -172,7 +177,7 @@ struct MediaStrip: View {
         )
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
-            Button("在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+            RevealFileButton(item: item)
         }
     }
 
@@ -180,16 +185,19 @@ struct MediaStrip: View {
     private func badge(for item: MediaItem) -> some View {
         if let status = cloudStatus(for: item) {
             Text(status)
-                .font(.caption2)
-                .padding(.horizontal, 4)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.primary)
+                .minimumScaleFactor(0.9)
+                .padding(.horizontal, 3)
+                .padding(.vertical, 1)
                 .background(.regularMaterial, in: Capsule())
                 .frame(maxWidth: .infinity)
                 .padding(.bottom, 3)
         } else if item.kind == .movie {
             Image(systemName: "play.fill")
-                .font(.system(size: 8))
+                .font(.system(size: 10))
                 .foregroundStyle(.white)
-                .frame(width: 15, height: 15)
+                .frame(width: 18, height: 18)
                 .background(.black.opacity(0.65), in: Circle())
                 .padding(3)
         }
@@ -211,7 +219,7 @@ private struct ThumbnailButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .padding(.vertical, 6)
+            .padding(.vertical, 5)
             .background {
                 RoundedRectangle(cornerRadius: 12)
                     .fill(selected ? Color.accentColor.opacity(0.13) : Color.primary.opacity(hovering ? 0.07 : 0))

@@ -23,21 +23,33 @@ struct ContentView: View {
         ) { result in
             switch result {
             case .success(let urls): browser.open(urls, directories: browser.picker == .folder)
-            case .failure(let error): browser.openError = error.localizedDescription
+            case .failure(let error): browser.pickerFailed(error)
             }
         }
+        .fileDialogConfirmationLabel(browser.picker == .folder ? "添加" : "打开")
+        .fileDialogMessage(
+            browser.picker == .folder
+                ? "可选择多个文件夹。只浏览其中的图片和视频，不包含子文件夹。"
+                : "选择要查看的图片或视频，可多选。"
+        )
         .task(id: request?.id) {
             if let request { await browser.load(request) }
         }
         .overlay {
             if browser.isLoading && browser.library != nil {
-                ProgressView("正在读取…")
-                    .padding(24)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text(request?.refreshing == nil ? "正在打开…" : "正在刷新文件夹…")
+                        .font(.body.weight(.medium))
+                }
+                .accessibilityElement(children: .combine)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .background(.regularMaterial, in: Capsule())
             }
         }
         .alert(
-            "无法打开",
+            browser.openError ?? "",
             isPresented: Binding(
                 get: { browser.openError != nil },
                 set: { if !$0 { browser.openError = nil } }
@@ -45,7 +57,7 @@ struct ContentView: View {
         ) {
             Button("好", role: .cancel) {}
         } message: {
-            Text(browser.openError ?? "")
+            Text(browser.openErrorMessage ?? "")
         }
     }
 }
@@ -89,7 +101,10 @@ private struct MediaBrowser: View {
             }
             .background(.background, ignoresSafeAreaEdges: [])
             .task(id: browser.automaticRefresh) { await browser.watchFolder() }
-            .navigationTitle(browser.selected?.name ?? "CaCrFrameIsle")
+            .navigationTitle(
+                browser.selected?.name ?? browser.library?.folder?.lastPathComponent
+                    ?? (browser.library?.combined == true ? "全部文件夹" : "图片与视频")
+            )
             .toolbar { toolbar }
         }
         .onChange(of: browser.folders.entries.isEmpty, initial: true) {
@@ -153,17 +168,14 @@ private struct MediaBrowser: View {
     private var emptyResults: some View {
         let query = browser.query.trimmingCharacters(in: .whitespacesAndNewlines)
         let type = browser.kind?.rawValue ?? "文件"
-        return ContentUnavailableView {
-            Label("没有匹配的\(type)", systemImage: "magnifyingglass")
-        } description: {
-            if query.isEmpty {
-                Text("当前范围内没有\(type)，可以切换到全部文件。")
-            } else {
-                Text("没有找到文件名包含「\(query)」的\(type)。")
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-            }
-        } actions: {
+        let count = browser.library?.items.count ?? 0
+        return PreviewMessage(
+            symbol: "magnifyingglass",
+            title: query.isEmpty ? "这里没有\(type)" : "没有匹配的\(type)",
+            message: query.isEmpty
+                ? "切换到“全部”即可查看当前范围内的 \(count) 项文件。"
+                : "试试其他关键词，或清除筛选以查看全部 \(count) 项。"
+        ) {
             Button("清除筛选", systemImage: "arrow.counterclockwise") { browser.clearFilters() }
                 .buttonStyle(.borderedProminent)
         }
@@ -180,7 +192,10 @@ private struct MediaBrowser: View {
                         Button("全部文件夹", systemImage: "square.grid.2x2") { browser.browse() }
                     }
                     ForEach(browser.folders.entries) { entry in
-                        Button(entry.path) { browser.browse(entry) }
+                        Button(browser.folders.displayName(for: entry), systemImage: "folder") {
+                            browser.browse(entry)
+                        }
+                        .help(entry.path)
                     }
                 }
                 if browser.library?.folder != nil {
@@ -188,6 +203,7 @@ private struct MediaBrowser: View {
                     Toggle("自动刷新当前文件夹", isOn: $browser.automaticRefresh)
                 }
             }
+            .help("打开文件或添加文件夹")
             if browser.library?.folder != nil || browser.library?.combined == true {
                 Button("刷新文件夹", systemImage: "arrow.clockwise") { browser.refresh() }
                     .disabled(browser.request != nil)

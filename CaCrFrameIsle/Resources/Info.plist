@@ -32,7 +32,7 @@
     <array>
         <dict>
             <key>CFBundleTypeName</key>
-            <string>Photos and videos</string>
+            <string>图片、视频和文件夹</string>
             <key>CFBundleTypeRole</key>
             <string>Viewer</string>
             <key>LSHandlerRank</key>

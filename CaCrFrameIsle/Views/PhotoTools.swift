@@ -35,7 +35,7 @@ struct PhotoTools: View {
                 Button(playing ? "停止播放" : "播放一次", systemImage: playing ? "stop.fill" : "play.fill") {
                     controls.toggleGIF()
                 }
-                .help(playing ? "停止并返回首帧" : "播放 GIF 一次")
+                .help(playing ? "停止播放并返回首帧" : "播放一次 GIF")
                 .accessibilityIdentifier("playGIF")
             }
             if hasAlpha {
@@ -60,12 +60,15 @@ struct PhotoTools: View {
             Button("适应窗口") { controls.scroll?.fit() }
             Divider()
             ForEach([25, 50, 100, 200, 400], id: \.self) { percent in
-                Button("\(percent)%") { controls.scroll?.zoom(toPixelScale: CGFloat(percent) / 100) }
+                Button(percent == 100 ? "100%（预览原始像素）" : "\(percent)%") {
+                    controls.scroll?.zoom(toPixelScale: CGFloat(percent) / 100)
+                }
             }
             if let paging {
                 @Bindable var options = paging
                 Divider()
                 Toggle("翻页保持缩放", isOn: $options.enabled)
+                    .help("切换到尺寸和方向相同的相邻图片时，保留缩放比例和查看位置。")
                     .accessibilityIdentifier("keepZoom")
             }
         } label: {
@@ -80,7 +83,7 @@ struct PhotoTools: View {
         .controlSize(.regular)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("选择预览比例")
+        .help(paging == nil ? "选择预览比例" : "选择预览比例，或设置翻页时保持缩放")
         .accessibilityLabel("预览比例")
         .accessibilityValue(scale)
     }

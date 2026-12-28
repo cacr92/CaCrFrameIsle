@@ -203,12 +203,12 @@ final class MediaFile: Sendable {
     }
 
     enum PreviewFailure: String, Error {
-        case dataless = "文件内容尚未下载到本机，请下载后重新尝试。"
-        case unreadable = "无法读取文件，请确认文件仍可访问。"
-        case unknownFormat = "无法识别图片格式。"
-        case incomplete = "图片数据意外结束，文件可能尚未写完。"
-        case undecodable = "无法解码图片，请确认格式受系统支持。"
-        case unplayable = "无法播放视频，请确认文件完整且格式受系统支持。"
+        case dataless = "请先在访达中将文件下载到本机，然后重试。"
+        case unreadable = "请确认文件仍在原位置，且你有权限读取。"
+        case unknownFormat = "无法识别图片格式。请检查文件是否完整。"
+        case incomplete = "图片尚不完整。请等文件保存完毕后重试。"
+        case undecodable = "请检查图片是否完整，格式是否受系统支持。"
+        case unplayable = "请检查视频是否完整，格式是否受系统支持。"
 
         init(status: CGImageSourceStatus) {
             switch status {

@@ -1,6 +1,37 @@
 import AVKit
 import SwiftUI
 
+struct PreviewMessage<Actions: View>: View {
+    let symbol: String
+    let title: String
+    let message: String
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        // 分栏测量最小尺寸时会传入极窄的宽度。提示只使用现有预览区域，不能撑高窗口。
+        Color.clear.overlay {
+            VStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 34))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(.tint)
+                    .padding(.bottom, 5)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.title3.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Text(message)
+                    .foregroundStyle(.secondary)
+                    .lineSpacing(2)
+                actions.padding(.top, 8)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 340)
+            .padding(16)
+        }
+    }
+}
+
 /// 仅存在于首次加载分支，不参与正式画布、缩放、拍摄信息或高清升级。
 private struct PhotoLoading: View {
     let item: MediaItem
@@ -17,7 +48,7 @@ private struct PhotoLoading: View {
                     .accessibilityHidden(true)
                 ProgressView("正在加载图片…").controlSize(.small)
             } else {
-                ProgressView()
+                ProgressView().accessibilityLabel("正在加载图片")
             }
         }
         .task {
@@ -75,16 +106,8 @@ struct MediaPreview: View {
     var body: some View {
         VStack(spacing: 0) {
             Group {
-                if item.cloud == .unknown || unavailable == .unknown {
-                    ContentUnavailableView(
-                        "无法确认 iCloud 下载状态", systemImage: "icloud.slash",
-                        description: Text(item.folderAccess == nil ? "请稍后重新打开文件。" : "请稍后刷新文件夹。"))
-                } else if item.cloud == .notDownloaded || unavailable == .notDownloaded {
-                    ContentUnavailableView(
-                        "iCloud 文件尚未下载", systemImage: "icloud",
-                        description: Text(
-                            item.folderAccess == nil
-                                ? "请在访达中下载后重新打开文件。" : "请在访达中下载后刷新文件夹。"))
+                if !item.cloud.readable || unavailable != nil {
+                    cloudMessage
                 } else if let image {
                     let limit = controls.pixelLimit
                     let playback = controls.playbackID
@@ -103,12 +126,18 @@ struct MediaPreview: View {
                 } else if let player = movie.player {
                     MoviePlayerView(player: player)
                 } else if failure != nil || movie.failed {
-                    ContentUnavailableView {
-                        Label("无法预览", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text((failure ?? .unplayable).rawValue)
-                    } actions: {
-                        Button("重新尝试", action: retry)
+                    let offline = failure == .dataless
+                    PreviewMessage(
+                        symbol: offline ? "icloud.and.arrow.down" : "exclamationmark.triangle",
+                        title: offline ? "文件尚未下载" : "无法预览\(item.kind.rawValue)",
+                        message: (failure ?? .unplayable).rawValue
+                    ) {
+                        Button("重新尝试", systemImage: "arrow.clockwise", action: retry)
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityIdentifier("retryPreview")
+                            #if DEBUG && FRAMEISLE_TEST_HOST
+                                .background { PreviewRetryMarker() }
+                            #endif
                     }
                 } else if item.kind == .photo {
                     PhotoLoading(item: item, thumbnails: thumbnails)
@@ -118,23 +147,26 @@ struct MediaPreview: View {
                                 let pixels = CGSize(
                                     width: proxy.size.width * displayScale,
                                     height: proxy.size.height * displayScale)
-                                Color.clear.task { await load(viewportPixels: pixels) }
+                                // 同版本文件修复后，刷新可能早于旧解码失败。只重启尚未就绪的加载任务。
+                                Color.clear.task(id: manualRefreshID) { await load(viewportPixels: pixels) }
                             }
                         }
                 } else {
-                    ProgressView().task { await load() }
+                    ProgressView().accessibilityLabel("正在加载视频")
+                        .task(id: manualRefreshID) { await load() }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if item.cloud == .stale && unavailable == nil {
-                Label("本机副本可能不是 iCloud 最新版本", systemImage: "icloud")
+            if item.cloud == .stale && (image != nil || movie.player != nil) {
+                Label("本机副本可能尚未同步到最新版本", systemImage: "icloud")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
                     .padding(.bottom, 6)
             }
         }
-        .padding([.top, .horizontal], !immersive && item.kind == .photo ? 10 : 0)
-        .padding(.bottom, !immersive && item.kind == .photo ? 64 : 0)
+        .padding([.top, .horizontal], reservesTools ? 10 : 0)
+        .padding(.bottom, reservesTools ? 64 : 0)
         .background {
             if !immersive { PhotoBackdrop(colors: backdrop) }
         }
@@ -186,7 +218,24 @@ struct MediaPreview: View {
         }
     }
 
-    // 只让失败内容重新进入加载分支，已就绪或正在读取的内容保持原任务。
+    // 首轮解码仍用最终画布的尺寸。错误和云端提示无需给图片工具栏留空位。
+    private var reservesTools: Bool {
+        !immersive && item.kind == .photo && item.cloud.readable && unavailable == nil && failure == nil
+    }
+
+    private var cloudMessage: some View {
+        let unknown = item.cloud == .unknown || unavailable == .unknown
+        let next = item.folderAccess == nil ? "重新打开文件" : "刷新文件夹"
+        return PreviewMessage(
+            symbol: unknown ? "icloud.slash" : "icloud.and.arrow.down",
+            title: unknown ? "无法确认 iCloud 下载状态" : "iCloud 文件尚未下载",
+            message: unknown ? "请在访达中检查下载状态，稍后再\(next)。" : "请先在访达中下载文件，再\(next)。"
+        ) {
+            if !showInfo { RevealFileButton(item: item) }
+        }
+    }
+
+    // 失败时退回加载分支。已显示的图片和正在播放的视频保持原状。
     private func retry() {
         guard failure != nil || movie.failed else { return }
         if movie.failed { movie = MoviePlayback() }

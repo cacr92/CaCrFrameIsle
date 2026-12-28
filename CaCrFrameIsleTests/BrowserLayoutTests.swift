@@ -1,0 +1,265 @@
+import AVKit
+import os
+import SwiftUI
+import Testing
+import UniformTypeIdentifiers
+
+@testable import CaCrFrameIsle
+
+extension ViewerTests {
+    @Test func manualRefreshReplacesPendingLoadBeforeFailure() async throws {
+        let url = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let decoder = PhotoDecoder()
+        // 暂时占用解码器，确保刷新发生在原请求通过首次文件检查、尚未进入解码的区间。
+        let started = AsyncStream<Void>.makeStream()
+        let gate = AsyncStream<Void>.makeStream()
+        let blocker = Task {
+            try await decoder.run { _ in
+                started.continuation.yield()
+                for await _ in gate.stream { break }
+            }
+        }
+        defer { gate.continuation.finish() }
+        var events = started.stream.makeAsyncIterator()
+        _ = await events.next()
+        let probes = OSAllocatedUnfairLock(initialState: 0)
+        let item = MediaItem(url: url, kind: .photo, folderAccess: nil)
+        var preview = MediaPreview(
+            item: item, decoder: decoder, showInfo: .constant(false),
+            probe: { url in
+                probes.withLock { $0 += 1 }
+                return try MediaFile.localSize(url)
+            })
+        let host = NSHostingView(rootView: preview)
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 660, height: 410),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        defer {
+            window.contentView = nil
+            #expect(host.window == nil && !window.isVisible && !window.isKeyWindow && !window.isMainWindow)
+        }
+        host.layoutSubtreeIfNeeded()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while await !decoder.hasWaiter && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(await decoder.hasWaiter)
+        try #require(probes.withLock { $0 } == 1)
+        preview.manualRefreshID = UUID()
+        host.rootView = preview
+        let refreshed = ContinuousClock.now + .seconds(5)
+        while probes.withLock({ $0 }) < 2 && ContinuousClock.now < refreshed {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(probes.withLock { $0 } == 2)
+        gate.continuation.finish()
+        try await blocker.value
+        let photo = try await rendered(PhotoScrollView.self, in: host) { $0.source != nil }
+        #expect(photo.window === window && photo.source?.width == 128)
+    }
+
+    @Test func compactLibraryWithInspectorAndLongNames() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let folders = ["东岸", "西岸"].map { root.appending(path: "\($0)/旅行/精选", directoryHint: .isDirectory) }
+        for folder in folders {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appending(path: "海岸日落与远处的灯塔_长文件名_2025_冬季精选_001.png")
+            try FileManager.default.copyItem(at: source, to: file)
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)], ofItemAtPath: file.path)
+        }
+        let browser = BrowserModel()
+        browser.open(folders, directories: true)
+        await browser.load(try #require(browser.request))
+        let selected = try #require(browser.visible.last)
+        browser.select(selected.id)
+        browser.query = "海岸"
+        browser.kind = .photo
+        browser.showInfo = true
+        try await withWindow(browser) { window, host in
+            window.appearance = NSAppearance(named: .aqua)
+            let photo = try await rendered(PhotoScrollView.self, in: host) {
+                $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
+            }
+            try await Task.sleep(for: .milliseconds(500))
+            try recordLayout(host, name: "FoldersInfo.png")
+            window.setContentSize(CGSize(width: 720, height: 440))
+            try await Task.sleep(for: .milliseconds(500))
+            let field = try await rendered(NSSearchField.self, in: host) { $0.stringValue == "海岸" }
+            try recordLayout(host, name: "CompactInfo.png")
+            #expect(photo.window === window)
+            #expect(browser.selected?.id == selected.id && browser.showInfo)
+            let search = field.convert(field.bounds, to: host)
+            let preview = photo.convert(photo.bounds, to: host)
+            #expect(search.width >= 100 && host.bounds.contains(search))
+            #expect(!preview.isEmpty && host.bounds.contains(preview) && !preview.intersects(search))
+            #expect(host.bounds.width == 720)
+            browser.immersive = true
+            _ = try await rendered(ViewingWindow.Anchor.self, in: host) { $0.immersive }
+            try await Task.sleep(for: .milliseconds(500))
+            try recordLayout(host, name: "ImmersiveOrigin.png")
+            #expect(photo.window === window && browser.selected?.id == selected.id)
+        }
+    }
+
+    @Test func compactWelcomeAndUnavailableFolders() async throws {
+        let browser = BrowserModel()
+        try await withWindow(browser) { window, host in
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.setContentSize(CGSize(width: 720, height: 440))
+            try await Task.sleep(for: .milliseconds(300))
+            try recordLayout(host, name: "CompactWelcome.png")
+            let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            let folder = root.appending(path: "冬季旅行", directoryHint: .isDirectory)
+            let scan = try await FolderScan.read(
+                .init(urls: [folder], directories: true), known: [], bookmarks: browser.folders.bookmarks)
+            try #require(browser.folders.apply(scan, basedOn: [], restoring: true))
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(browser.folders.entries.first?.issue != nil && browser.library == nil)
+            #expect(browser.openError == nil)
+            try recordLayout(host, name: "UnavailableFolder.png")
+        }
+    }
+
+    @Test func cloudPreviewAndMovieAtSmallestSize() async throws {
+        let fixtures = try #require(
+            Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? manager.removeItem(at: root) }
+        let folder = root.appending(path: "海岸", directoryHint: .isDirectory)
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in ["01-photo.png", "02-video.mp4"] {
+            let url = folder.appending(path: name)
+            try manager.copyItem(at: fixtures.appending(path: name), to: url)
+            try manager.setAttributes(
+                [.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)], ofItemAtPath: url.path)
+        }
+        let browser = BrowserModel()
+        let access = MediaFile(folder)
+        let items = [
+            MediaItem(
+                url: folder.appending(path: "01-photo.png"), kind: .photo,
+                folderAccess: access, cloud: .notDownloaded),
+            MediaItem(
+                url: folder.appending(path: "云端照片.jpg"), kind: .photo,
+                folderAccess: access, cloud: .unknown),
+            MediaItem(url: folder.appending(path: "02-video.mp4"), kind: .movie, folderAccess: access),
+        ]
+        browser.display(MediaLibrary(id: UUID(), items: items, folder: folder))
+        try await withWindow(browser) { window, host in
+            window.appearance = NSAppearance(named: .aqua)
+            window.setContentSize(CGSize(width: 720, height: 440))
+            let field = try await rendered(NSSearchField.self, in: host)
+            @MainActor func checkStrip() {
+                let search = field.convert(field.bounds, to: host)
+                #expect(field.window === window && host.bounds.contains(search))
+                #expect(host.bounds.maxY - search.maxY >= 96)
+            }
+            try await Task.sleep(for: .milliseconds(400))
+            #expect(descendant(PhotoScrollView.self, in: host) == nil)
+            try recordLayout(host, name: "Cloud.png")
+            checkStrip()
+            browser.move(by: 2)
+            browser.showInfo = true
+            let movie = try await rendered(AVPlayerView.self, in: host) { $0.player?.currentItem != nil }
+            try await Task.sleep(for: .milliseconds(500))
+            try recordLayout(host, name: "Movie.png")
+            checkStrip()
+            browser.move(by: -1)
+            try await Task.sleep(for: .milliseconds(350))
+            #expect(movie.player == nil && descendant(PhotoScrollView.self, in: host) == nil)
+            try recordLayout(host, name: "CloudUnknown.png")
+            checkStrip()
+        }
+    }
+}
+
+extension BrowserTests {
+    @MainActor @Test func folderLabelsUseOnlyTheNecessaryParents() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = ["东岸/旅行/精选", "西岸/旅行/精选", "街景"]
+        let folders = paths.map { root.appending(path: $0, directoryHint: .isDirectory) }
+        for folder in folders {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data().write(to: folder.appending(path: "封面.jpg"))
+        }
+        let browser = BrowserModel()
+        browser.open(folders, directories: true)
+        await browser.load(try #require(browser.request))
+        let catalog = browser.folders
+        #expect(catalog.entries.map { catalog.displayName(for: $0) } == paths)
+        browser.forget(try #require(catalog.entries.first))
+        #expect(catalog.entries.map { catalog.displayName(for: $0) } == ["精选", "街景"])
+    }
+
+    @MainActor @Test func alertsExplainEmptyAndInaccessibleFoldersAndIgnoreCancellation() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let browser = BrowserModel()
+        browser.open([root], directories: true)
+        await browser.load(try #require(browser.request))
+        #expect(browser.openError == "当前层级没有图片或视频")
+        #expect(browser.openErrorMessage?.contains("子文件夹") == true)
+        browser.open([root.appending(path: "离线")], directories: true)
+        await browser.load(try #require(browser.request))
+        #expect(browser.openError == "无法访问文件夹")
+        #expect(browser.openErrorMessage?.contains("重新添加") == true)
+        let selection = [root.appending(path: "相册甲"), root.appending(path: "相册乙")]
+        for url in selection {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        }
+        browser.open(selection, directories: true)
+        await browser.load(try #require(browser.request))
+        #expect(browser.openError == "当前层级没有图片或视频")
+        #expect(browser.openErrorMessage?.contains("子文件夹") == true)
+        browser.openError = nil
+        #expect(browser.openErrorMessage == nil)
+        browser.pickerFailed(CocoaError(.userCancelled))
+        browser.pickerFailed(CancellationError())
+        #expect(browser.openError == nil)
+        browser.pickerFailed(CocoaError(.fileReadNoPermission))
+        #expect(browser.openError == "无法打开文件")
+        browser.choose(.folder)
+        browser.pickerFailed(CocoaError(.fileReadNoPermission))
+        #expect(browser.openError == "无法添加文件夹")
+    }
+}
+
+extension ViewerTests {
+    @Test func narrowInspectorWithLongCaptureFields() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "海岸")
+        let item = MediaItem(url: folder.appending(path: "清晨的灯塔与归港的渔船.jpg"), kind: .photo, folderAccess: nil)
+        let details = MediaFile.Details(
+            bytes: 6_300_000, width: 6000, height: 4000, imageType: .jpeg, camera: "测试相机 X-100",
+            lens: "24–70 mm F2.8 DG DN | Art", captured: "2025:01:02 03:04:05",
+            iso: 200, aperture: 2.8, exposure: 1.0 / 500, focalLength: 35, equivalentFocalLength: 35,
+            exposureBias: 0)
+        #expect(details.captureTimeText == "2025-01-02 03:04:05")
+        #expect(details.captured == "2025:01:02 03:04:05")
+        let info = MediaInfoView(item: item, details: details)
+        let host = NSHostingView(rootView: info.background(Color(nsColor: .windowBackgroundColor)))
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 215, height: 720),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        defer {
+            window.contentView = nil
+            #expect(host.window == nil && !window.isVisible && !window.isKeyWindow && !window.isMainWindow)
+        }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(350))
+        try recordLayout(host, name: "CaptureInfo.png")
+        #expect(host.bounds.width == 215)
+    }
+}

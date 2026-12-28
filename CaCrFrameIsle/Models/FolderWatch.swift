@@ -60,7 +60,7 @@ extension BrowserModel {
         } catch {
             guard !Task.isCancelled, self.library?.id == id, automaticRefresh else { return }
             automaticRefresh = false
-            openError = "无法继续监听当前文件夹，已关闭自动刷新。请检查文件夹是否仍然可用。"
+            reportError("自动刷新已停止", message: "无法继续访问当前文件夹。请检查磁盘连接或重新添加文件夹，再开启自动刷新。")
         }
     }
 }

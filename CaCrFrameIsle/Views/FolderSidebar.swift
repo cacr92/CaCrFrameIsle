@@ -9,19 +9,20 @@ struct FolderSidebar: View {
 
     var body: some View {
         let entries = browser.folders.entries
-        let counts = entries.reduce(into: [String: Int]()) { $0[$1.name, default: 0] += 1 }
         let selected = browser.library?.folder?.standardizedFileURL.path
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 Text("文件夹")
                     .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
                 Text("\(entries.count)")
-                    .font(.caption.weight(.semibold))
+                    .font(.callout.weight(.medium))
                     .monospacedDigit()
                     .foregroundStyle(ink.opacity(0.72))
                     .padding(.horizontal, 6)
                     .frame(minWidth: 20, minHeight: 18)
                     .background(ink.opacity(0.08), in: Capsule())
+                    .accessibilityLabel("\(entries.count) 个文件夹")
                 Spacer()
                 Button("添加文件夹…", systemImage: "folder.badge.plus") {
                     browser.choose(.folder)
@@ -29,12 +30,18 @@ struct FolderSidebar: View {
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .font(.body.weight(.medium))
-                .frame(width: 24, height: 24)
+                .frame(width: 28, height: 28)
                 .help("添加一个或多个文件夹 (⇧⌘O)")
                 .accessibilityIdentifier("addFolders")
             }
             .padding(.horizontal, 18)
-            if entries.count > 1 {
+            if entries.isEmpty {
+                Text("添加文件夹后，可以在这里切换浏览。")
+                    .font(.callout)
+                    .foregroundStyle(ink.opacity(0.75))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 18)
+            } else if entries.count > 1 {
                 FolderRow(browser: browser, entry: nil, selected: browser.library?.combined == true)
                     .padding(.horizontal, 10)
                 Divider().padding(.horizontal, 18)
@@ -43,9 +50,7 @@ struct FolderSidebar: View {
                 ScrollView {
                     LazyVStack(spacing: 3) {
                         ForEach(entries) { entry in
-                            FolderRow(
-                                browser: browser, entry: entry, selected: selected == entry.path,
-                                showParent: counts[entry.name, default: 0] > 1)
+                            FolderRow(browser: browser, entry: entry, selected: selected == entry.path)
                         }
                     }
                     .padding(.horizontal, 10)
@@ -68,13 +73,18 @@ private struct FolderRow: View {
     let browser: BrowserModel
     let entry: SavedFolder?
     let selected: Bool
-    var showParent = false
     @State private var hovered = false
     @Environment(\.colorScheme) private var scheme
 
     private var symbol: String {
         if entry == nil { return selected ? "square.grid.2x2.fill" : "square.grid.2x2" }
         return selected ? "folder.fill" : "folder"
+    }
+
+    private var parent: String? {
+        guard let entry else { return nil }
+        let title = browser.folders.displayName(for: entry)
+        return title == entry.name ? nil : (title as NSString).deletingLastPathComponent
     }
 
     var body: some View {
@@ -87,17 +97,22 @@ private struct FolderRow: View {
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(Color.accentColor)
                         .frame(width: 18)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(entry?.name ?? "全部文件夹")
                             .fontWeight(selected ? .semibold : .regular)
                             .lineLimit(1).truncationMode(.middle)
-                        if let issue = entry?.issue {
-                            Label(issue, systemImage: "exclamationmark.triangle")
-                                .font(.caption).opacity(0.8)
-                        } else if let entry, showParent {
-                            Text(entry.parent)
-                                .font(.caption).opacity(0.75)
-                                .lineLimit(1).truncationMode(.head)
+                        if let parent {
+                            Text(parent)
+                                .font(.callout).opacity(0.8)
+                                .lineLimit(1).truncationMode(.middle)
+                        }
+                        if let issue = entry?.status {
+                            Label(
+                                issue.label, systemImage: issue == .empty ? "photo" : "exclamationmark.triangle"
+                            )
+                            .font(.callout)
+                            .lineLimit(2)
                         }
                     }
                     Spacer(minLength: 0)
@@ -107,7 +122,7 @@ private struct FolderRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(entry?.path ?? "合并浏览所有已添加的文件夹")
+            .help(helpText)
             .accessibilityAddTraits(selected ? .isSelected : [])
             if let entry {
                 Menu("文件夹选项", systemImage: "ellipsis") {
@@ -118,7 +133,8 @@ private struct FolderRow: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("文件夹选项")
-                .opacity(selected || hovered ? 1 : 0)
+                .accessibilityLabel("\(browser.folders.displayName(for: entry))的选项")
+                .opacity(selected || hovered || entry.status != nil ? 1 : 0)
             }
         }
         .padding(.horizontal, 10)
@@ -133,9 +149,19 @@ private struct FolderRow: View {
         }
     }
 
+    private var helpText: String {
+        guard let entry else { return "合并浏览所有已添加的文件夹" }
+        return [entry.path, entry.status?.guidance].compactMap { $0 }.joined(separator: "\n")
+    }
+
     @ViewBuilder
     private func folderActions(_ entry: SavedFolder) -> some View {
-        Button("打开文件夹", systemImage: "folder") { browser.browse(entry) }
+        Button(entry.status == nil ? "打开文件夹" : "重试", systemImage: "folder") { browser.browse(entry) }
+        if entry.status == .unavailable || entry.status == .notSaved {
+            Button("重新添加文件夹…", systemImage: "folder.badge.plus") { browser.choose(.folder) }
+        }
+        Divider()
         Button("从列表移除", systemImage: "minus.circle") { browser.forget(entry) }
+            .help("只移除列表中的记录，保留磁盘上的文件。")
     }
 }

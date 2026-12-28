@@ -63,7 +63,10 @@ final class BrowserModel {
     private(set) var manualRefreshID: UUID?
     var showInfo = false
     var immersive = false
-    var openError: String?
+    var openError: String? {
+        didSet { openErrorMessage = nil }
+    }
+    private(set) var openErrorMessage: String?
     var isLoading = false
     var picker: Picker = .files
     var isPicking = false
@@ -233,9 +236,7 @@ final class BrowserModel {
             guard folders.apply(scan, basedOn: known, restoring: pending.restoring) else { return }
             guard !result.items.isEmpty else {
                 if pending.automatic || pending.restoring { return }
-                openError =
-                    scan.selectionIssue ?? scan.updates.first?.issue
-                    ?? (result.folder == nil ? "请选择可读取的图片或视频。" : "这个文件夹的当前层级没有可浏览的图片或视频。")
+                reportNoResults(scan)
                 return
             }
             trackArrivals(pending.automatic ? scan : nil)
@@ -246,7 +247,8 @@ final class BrowserModel {
             }
         } catch {
             if !Task.isCancelled && request?.id == pending.id && !pending.automatic {
-                openError = error.localizedDescription
+                reportError(
+                    pending.refreshing != nil ? "无法刷新文件夹" : "无法读取所选项目", message: error.localizedDescription)
             }
         }
     }
@@ -361,5 +363,31 @@ extension BrowserModel {
         } else {
             index = visible.indices.first
         }
+    }
+}
+
+extension BrowserModel {
+    func reportError(_ title: String, message: String) {
+        openError = title
+        openErrorMessage = message
+    }
+
+    private func reportNoResults(_ scan: FolderScan) {
+        let combined = scan.selectionIssue == nil && scan.updates.count > 1
+        if combined && scan.updates.contains(where: { $0.status == .unavailable }) {
+            reportError("没有可浏览的文件", message: "请查看侧栏中的文件夹状态。重新连接磁盘后，点按文件夹重试。")
+        } else if let title = scan.selectionIssue ?? scan.updates.first?.issue {
+            let issue = SavedFolder.Issue(rawValue: title) ?? .empty
+            reportError(title, message: issue.guidance)
+        } else if scan.library.folder != nil || scan.library.combined {
+            reportError(SavedFolder.Issue.empty.rawValue, message: SavedFolder.Issue.empty.guidance)
+        } else {
+            reportError("没有可打开的文件", message: "请选择可读取的图片或视频。")
+        }
+    }
+
+    func pickerFailed(_ error: Error) {
+        guard !(error is CancellationError), (error as? CocoaError)?.code != .userCancelled else { return }
+        reportError(picker == .folder ? "无法添加文件夹" : "无法打开文件", message: error.localizedDescription)
     }
 }
