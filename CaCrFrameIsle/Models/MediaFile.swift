@@ -96,6 +96,7 @@ final class MediaFile: Sendable {
         var width: Int?
         var height: Int?
         var orientation = 1
+        var gif: GIFPreview?
         var duration: TimeInterval?
         var imageType: UTType?
         var bitDepth: Int?
@@ -337,6 +338,10 @@ final class MediaFile: Sendable {
         try Task.checkCancellation()
         if let identifier = CGImageSourceGetType(source) {
             details.imageType = UTType(identifier as String)
+        }
+        if details.imageType == .gif, orientation == 1, index == 0, GIFPreview.local(url) {
+            details.gif = GIFPreview(
+                width: width, height: height, count: CGImageSourceGetCount(source), bytes: details.bytes)
         }
         details.readImageProperties(info)
         return Loaded(preview: .photo(image), details: details, pixelLimit: limit)

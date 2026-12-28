@@ -5,6 +5,7 @@ struct PhotoTools: View {
     let hasAlpha: Bool
     @Binding var showCheckerboard: Bool
     var paging: PhotoPaging?
+    var hasGIF = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -29,6 +30,14 @@ struct PhotoTools: View {
                 .keyboardShortcut("r")
                 .help("向右旋转 (⌘R)")
                 .accessibilityIdentifier("rotate")
+            if hasGIF {
+                let playing = controls.playbackID != nil
+                Button(playing ? "停止播放" : "播放一次", systemImage: playing ? "stop.fill" : "play.fill") {
+                    controls.toggleGIF()
+                }
+                .help(playing ? "停止并返回首帧" : "播放 GIF 一次")
+                .accessibilityIdentifier("playGIF")
+            }
             if hasAlpha {
                 Toggle("透明区域棋盘格", systemImage: "checkerboard.rectangle", isOn: $showCheckerboard)
                     .toggleStyle(.button)

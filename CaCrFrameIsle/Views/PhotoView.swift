@@ -5,6 +5,9 @@ final class PhotoControls {
     @ObservationIgnored weak var scroll: PhotoScrollView?
     var pixelLimit = 0
     var scale: CGFloat = 1
+    var playbackID: UUID?
+
+    func toggleGIF() { playbackID = playbackID == nil ? UUID() : nil }
 }
 
 struct PhotoView: NSViewRepresentable {
@@ -124,6 +127,14 @@ final class PhotoScrollView: NSScrollView {
         pendingPosition = nil
         turns = (turns + 1) % 4
         updateImage()
+    }
+
+    func replaceFrame(_ frame: CGImage) {
+        guard let source, source !== frame, source.width == frame.width, source.height == frame.height else {
+            return
+        }
+        self.source = frame
+        updateImage(reset: false)
     }
 
     func upgrade(_ image: CGImage) {

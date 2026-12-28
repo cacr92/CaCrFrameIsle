@@ -87,6 +87,7 @@ struct MediaPreview: View {
                                 ? "请在访达中下载后重新打开文件。" : "请在访达中下载后刷新文件夹。"))
                 } else if let image {
                     let limit = controls.pixelLimit
+                    let playback = controls.playbackID
                     PhotoView(
                         image: image, controls: controls, originalSize: originalSize,
                         paging: paging, version: item.previewID, orientation: details?.orientation ?? 1,
@@ -94,6 +95,7 @@ struct MediaPreview: View {
                     )
                     .accessibilityLabel(item.name)
                     .task(id: limit) { await upgrade(to: limit) }
+                    .task(id: playback) { await playGIF(playback, poster: image) }
                     .task {
                         let sample = await PhotoBackdrop.sample(image)
                         if !Task.isCancelled { backdrop = sample }
@@ -140,7 +142,7 @@ struct MediaPreview: View {
             if image != nil {
                 PhotoTools(
                     controls: controls, hasAlpha: details?.hasAlpha == true, showCheckerboard: $showCheckerboard,
-                    paging: paging
+                    paging: paging, hasGIF: details?.gif != nil && item.cloud == .local
                 )
                 .onHover { hovering in
                     if immersive { viewingControls?.hovering = hovering }
@@ -177,6 +179,7 @@ struct MediaPreview: View {
             if !Task.isCancelled && waitingForWrite && onSettled(stamp) { retry() }
         }
         .onDisappear {
+            controls.playbackID = nil
             movie.stop()
             file = nil
         }
@@ -238,5 +241,29 @@ struct MediaPreview: View {
                 error as? MediaFile.PreviewFailure
                 ?? (item.kind == .movie && !(error is CocoaError) ? .unplayable : .unreadable)
         }
+    }
+}
+
+extension MediaPreview {
+    private func playGIF(_ request: UUID?, poster: CGImage) async {
+        guard let gif = details?.gif, item.cloud == .local, let file,
+            !Task.isCancelled, controls.playbackID == request
+        else { return }
+        controls.scroll?.replaceFrame(poster)
+        guard let request else { return }
+        do {
+            try await gif.play(item, file: file) { frame in
+                guard !Task.isCancelled, controls.playbackID == request, self.file === file,
+                    let scroll = controls.scroll
+                else { return false }
+                scroll.replaceFrame(frame)
+                return true
+            }
+        } catch {
+            // 解码失败、被替换或取消时不破坏已显示的静态预览。
+        }
+        guard !Task.isCancelled, controls.playbackID == request, self.file === file else { return }
+        controls.scroll?.replaceFrame(poster)
+        controls.playbackID = nil
     }
 }
