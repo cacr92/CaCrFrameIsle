@@ -121,6 +121,8 @@ private struct MediaBrowser: View {
                     item: item, decoder: decoder, showInfo: inspector, thumbnails: thumbnails,
                     immersive: browser.immersive,
                     viewingControls: controls, manualRefreshID: browser.manualRefreshID,
+                    onSettled: browser.isArrival(item)
+                        ? { browser.finishArrival(item, stamp: $0) } : nil,
                     openCompanion: browser.showInfo && !browser.immersive && browser.canOpenCompanion(of: item)
                         ? { browser.selectCompanion(of: item) } : nil
                 )

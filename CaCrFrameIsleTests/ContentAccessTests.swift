@@ -120,3 +120,50 @@ extension ViewerTests {
         #expect(throws: MediaFile.PreviewFailure.unreadable) { try verify(url) }
     }
 }
+
+extension ViewerTests {
+    @Test func emptyArrivalWaitsForTheCompletedPictureInProcess() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let url = root.appending(path: "2.png")
+        try Data().write(to: root.appending(path: "1.jpg"))
+        let browser = BrowserModel()
+        browser.display(try await MediaLibrary.read([root]))
+        browser.automaticRefresh = true
+        try Data().write(to: url)
+        browser.refresh(automatic: true)
+        let first = try #require(browser.request)
+        await browser.load(first)
+        browser.select(url)
+        let item = try #require(browser.selected)
+        try #require(browser.isArrival(item))
+        let preview = MediaPreview(
+            item: item, decoder: PhotoDecoder(), showInfo: .constant(false),
+            onSettled: { browser.finishArrival(item, stamp: $0) })
+        let host = NSHostingView(rootView: preview)
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 660, height: 410),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        defer {
+            window.contentView = nil
+            #expect(!window.isVisible && !window.isKeyWindow && host.window == nil)
+        }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(480))
+        try Data(contentsOf: source).write(to: url)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while browser.request == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let refresh = try #require(browser.request)
+        await browser.load(refresh)
+        let fresh = try #require(browser.selected)
+        #expect(fresh.previewID != item.previewID && !browser.isArrival(fresh))
+        #expect(try await MediaFile(fresh.url).loadPreview().details.bytes > 0)
+    }
+}

@@ -37,6 +37,7 @@ struct MediaPreview: View {
     var immersive = false
     var viewingControls: ViewingControls?
     var manualRefreshID: UUID?
+    var onSettled: ((FolderWatch.Stamp?) -> Bool)?
     var openCompanion: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -60,6 +61,11 @@ struct MediaPreview: View {
     private var summary: String {
         guard let details else { return "" }
         return [details.dimensions, details.time, details.size].compactMap { $0 }.joined(separator: "  ·  ")
+    }
+
+    private var waitingForWrite: Bool {
+        guard let failure, failure != .dataless, onSettled != nil else { return false }
+        return failure == .incomplete || item.previewID.size == 0
     }
 
     private var showTools: Bool { !immersive || viewingControls?.visible != false }
@@ -158,6 +164,11 @@ struct MediaPreview: View {
             retry()
         }
         .onChange(of: manualRefreshID) { retry() }
+        .task(id: waitingForWrite) {
+            guard waitingForWrite, let onSettled else { return }
+            let stamp = await FolderWatch.settled(item)
+            if !Task.isCancelled && waitingForWrite && onSettled(stamp) { retry() }
+        }
         .onDisappear {
             movie.stop()
             file = nil

@@ -64,3 +64,46 @@ extension BrowserModel {
         }
     }
 }
+
+extension FolderWatch {
+    struct Stamp: Equatable, Sendable {
+        let bytes: Int64
+        let modified: Date
+        let identifier: MediaItem.FileIdentity?
+
+        func matches(_ version: MediaItem.PreviewID) -> Bool {
+            version.size == Int(exactly: bytes) && version.modified == modified
+                && (version.identifier == nil || version.identifier == identifier)
+        }
+
+        static func read(_ url: URL) -> Self? {
+            var fresh = url
+            fresh.removeAllCachedResourceValues()
+            guard let bytes = try? MediaFile.localSize(fresh),
+                let values = try? fresh.resourceValues(forKeys: [
+                    .volumeIsLocalKey, .isUbiquitousItemKey, .contentModificationDateKey,
+                    .fileIdentifierKey, .volumeIdentifierKey, .fileResourceIdentifierKey,
+                ]), values.volumeIsLocal == true, values.isUbiquitousItem != true,
+                let modified = values.contentModificationDate
+            else { return nil }
+            return Self(bytes: bytes, modified: modified, identifier: MediaItem.FileIdentity(values))
+        }
+    }
+
+    // 目录事件可能只在创建空文件时出现。仅探测选中项，连续两次非空且稳定才允许重读。
+    static func settled(
+        _ item: MediaItem, interval: Duration = .milliseconds(350),
+        sample: @Sendable (URL) -> Stamp? = Stamp.read
+    ) async -> Stamp? {
+        guard let access = item.folderAccess, item.kind == .photo, item.cloud == .local else { return nil }
+        defer { withExtendedLifetime(access) {} }
+        var last: Stamp?
+        for _ in 0..<8 {
+            do { try await Task.sleep(for: interval) } catch { return nil }
+            guard !Task.isCancelled, let value = sample(item.url) else { return nil }
+            if value.bytes > 0 && value == last { return value }
+            last = value
+        }
+        return nil
+    }
+}

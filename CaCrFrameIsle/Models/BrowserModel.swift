@@ -68,9 +68,28 @@ final class BrowserModel {
     var isPicking = false
     var request: OpenRequest?
     @ObservationIgnored private var refreshQueued = false
+    private var arrivals = Set<URL>()
+
+    func isArrival(_ item: MediaItem) -> Bool {
+        automaticRefresh && library?.folder != nil && item.folderAccess != nil && item.kind == .photo
+            && item.cloud == .local && arrivals.contains(item.url)
+    }
+
+    func finishArrival(_ item: MediaItem, stamp: FolderWatch.Stamp?) -> Bool {
+        guard !Task.isCancelled, selected?.previewID == item.previewID, isArrival(item) else { return false }
+        arrivals.remove(item.url)
+        guard let stamp else { return false }
+        guard stamp.matches(item.previewID) else {
+            refresh(automatic: true)
+            return false
+        }
+        return true
+    }
+
     var automaticRefresh = false {
         didSet {
             if !automaticRefresh {
+                arrivals.removeAll()
                 refreshQueued = false
                 if request?.automatic == true { request = nil }
             }
@@ -185,6 +204,15 @@ final class BrowserModel {
         }
     }
 
+    private func trackArrivals(_ scan: FolderScan?) {
+        guard let scan else {
+            arrivals.removeAll()
+            return
+        }
+        arrivals.subtract(scan.departures)
+        arrivals.formUnion(scan.arrivals)
+    }
+
     func load(_ pending: OpenRequest) async {
         guard request?.id == pending.id else { return }
         defer { finish(pending) }
@@ -204,6 +232,7 @@ final class BrowserModel {
                     ?? (result.folder == nil ? "请选择可读取的图片或视频。" : "这个文件夹的当前层级没有可浏览的图片或视频。")
                 return
             }
+            trackArrivals(pending.automatic ? scan : nil)
             display(result)
             if !pending.automatic {
                 manualRefreshID = pending.refreshing.map { _ in pending.id }

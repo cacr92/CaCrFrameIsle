@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 
 @testable import CaCrFrameIsle
@@ -97,5 +98,80 @@ struct FolderWatchTests {
         let end = ContinuousClock.now + .seconds(3)
         while grant != nil && ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
         #expect(grant == nil)
+    }
+}
+
+extension FolderWatchTests {
+    @Test func arrivalRequiresTwoConsistentNonemptySamples() async throws {
+        try await withFolder { _, browser in
+            let item = try #require(browser.selected)
+            let date = Date(timeIntervalSince1970: 1_700_000_000)
+            let zero = FolderWatch.Stamp(bytes: 0, modified: date, identifier: nil)
+            let first = FolderWatch.Stamp(bytes: 5, modified: date, identifier: nil)
+            let last = FolderWatch.Stamp(bytes: 5, modified: date.addingTimeInterval(1), identifier: nil)
+            let sequence = OSAllocatedUnfairLock(initialState: [zero, zero, first, last, last])
+            let result = await FolderWatch.settled(item, interval: .zero) { _ in
+                sequence.withLock { $0.isEmpty ? nil : $0.removeFirst() }
+            }
+            #expect(result == last && sequence.withLock { $0.isEmpty })
+            let calls = OSAllocatedUnfairLock(initialState: 0)
+            let empty = await FolderWatch.settled(item, interval: .zero) { _ in
+                calls.withLock { $0 += 1 }
+                return zero
+            }
+            #expect(empty == nil && calls.withLock { $0 } == 8)
+            let missing = await FolderWatch.settled(item, interval: .zero) { _ in nil }
+            #expect(missing == nil)
+            let task = Task { await FolderWatch.settled(item, interval: .seconds(5)) }
+            task.cancel()
+            #expect(await task.value == nil)
+        }
+    }
+
+    @Test func changedArrivalRefreshesOnlyWhileSelectedAndWatching() async throws {
+        try await withFolder { folder, browser in
+            let url = folder.appending(path: "2.png")
+            try Data().write(to: url)
+            browser.automaticRefresh = true
+            browser.refresh(automatic: true)
+            let pending = try #require(browser.request)
+            await browser.load(pending)
+            let first = try #require(browser.selected)
+            #expect(!browser.isArrival(first))
+            browser.select(url)
+            let item = try #require(browser.selected)
+            try #require(browser.isArrival(item))
+            try Data([1, 2]).write(to: url)
+            let stamp = try #require(await FolderWatch.settled(item, interval: .milliseconds(1)))
+            browser.select(first.url)
+            #expect(!browser.finishArrival(item, stamp: stamp) && browser.request == nil)
+            browser.select(url)
+            #expect(!browser.finishArrival(item, stamp: stamp))
+            let refresh = try #require(browser.request)
+            #expect(refresh.automatic)
+            await browser.load(refresh)
+            let updated = try #require(browser.selected)
+            #expect(updated.previewID.size == 2 && !browser.isArrival(updated))
+            #expect(!browser.finishArrival(item, stamp: stamp) && browser.request == nil)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func incompleteArrivalCanRetryOnlyOnce(disable: Bool) async throws {
+        try await withFolder { folder, browser in
+            let url = folder.appending(path: "2.png")
+            try Data([1, 2, 3]).write(to: url)
+            browser.automaticRefresh = true
+            browser.refresh(automatic: true)
+            let pending = try #require(browser.request)
+            await browser.load(pending)
+            browser.select(url)
+            let item = try #require(browser.selected)
+            let stamp = try #require(await FolderWatch.settled(item, interval: .zero))
+            if disable { browser.automaticRefresh = false }
+            #expect(browser.finishArrival(item, stamp: stamp) == !disable)
+            #expect(!browser.finishArrival(item, stamp: stamp))
+            #expect(browser.request == nil)
+        }
     }
 }

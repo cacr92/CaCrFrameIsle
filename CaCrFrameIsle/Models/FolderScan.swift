@@ -5,12 +5,25 @@ struct FolderScan: Sendable {
     let library: MediaLibrary
     var updates: [SavedFolder] = []
     var aliases: [UUID: UUID] = [:]
+    var arrivals = Set<URL>()
+    var departures = Set<URL>()
 
     static func read(
         _ request: BrowserModel.OpenRequest, known: [SavedFolder], bookmarks: FolderBookmarks
     ) async throws -> Self {
         if let previous = request.refreshing, !previous.combined {
-            return try await Self(library: MediaLibrary.read(request.urls, refreshing: previous))
+            var result = try await Self(library: MediaLibrary.read(request.urls, refreshing: previous))
+            if request.automatic {
+                var removed = Set(previous.items.map(\.url))
+                for item in result.library.items {
+                    try Task.checkCancellation()
+                    if removed.remove(item.url) == nil, item.kind == .photo, item.cloud == .local {
+                        result.arrivals.insert(item.url)
+                    }
+                }
+                result.departures = removed
+            }
+            return result
         }
         if request.saved == nil && !request.directories && !isDirectory(request.urls.first) {
             return try await Self(library: MediaLibrary.read(request.urls))
