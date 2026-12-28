@@ -4,6 +4,7 @@ import Foundation
 struct FolderScan: Sendable {
     let library: MediaLibrary
     var updates: [SavedFolder] = []
+    var aliases: [UUID: UUID] = [:]
 
     static func read(
         _ request: BrowserModel.OpenRequest, known: [SavedFolder], bookmarks: FolderBookmarks
@@ -27,11 +28,14 @@ struct FolderScan: Sendable {
             let existing = Set(known.map(\.id))
             targets = known + targets.filter { !existing.contains($0.id) }
         }
-        var result = try scan(targets, picked: picked, bookmarks: bookmarks, id: request.refreshing?.id)
+        var result = try scan(
+            targets, known: known, picked: picked, bookmarks: bookmarks, id: request.refreshing?.id)
         if request.restoring, result.library.items.isEmpty, targets.count == 1, known.count > 1 {
-            let others = known.filter { $0.id != targets.first?.id }
-            let fallback = try scan(others, picked: [:], bookmarks: bookmarks, id: nil)
-            result = Self(library: fallback.library, updates: result.updates + fallback.updates)
+            let others = known.filter { $0.id != targets.first?.id && result.aliases[$0.id] == nil }
+            let fallback = try scan(others, known: others, picked: [:], bookmarks: bookmarks, id: nil)
+            result = Self(
+                library: fallback.library, updates: result.updates + fallback.updates,
+                aliases: result.aliases.merging(fallback.aliases) { first, _ in first })
         }
         return result
     }
@@ -45,11 +49,13 @@ struct FolderScan: Sendable {
     }
 
     private static func scan(
-        _ targets: [SavedFolder], picked: [String: URL], bookmarks: FolderBookmarks, id: UUID?
+        _ targets: [SavedFolder], known: [SavedFolder], picked: [String: URL], bookmarks: FolderBookmarks,
+        id: UUID?
     ) throws -> Self {
         var updates = [SavedFolder]()
         var items = [MediaItem]()
-        var seen = Set<String>()
+        var seen = [String: Int]()
+        var aliases = [UUID: UUID]()
         var folder: URL?
         for var entry in targets {
             try Task.checkCancellation()
@@ -58,19 +64,27 @@ struct FolderScan: Sendable {
                 let (url, renew) = try resolve(entry, picked: picked, bookmarks: bookmarks)
                 let access = MediaFile(url)
                 let path = url.standardizedFileURL.path
-                guard seen.insert(path).inserted else { continue }
-                let files = try MediaLibrary.contents(of: access)
-                entry.path = path
-                if renew {
-                    do {
-                        entry.bookmark = try withExtendedLifetime(access) { try bookmarks.create(url) }
-                    } catch {
-                        entry.issue = "无法保存授权，请重新添加"
+                if let index = seen[path] {
+                    aliases[entry.id] = updates[index].id
+                    let needsBookmark = updates[index].issue == saveIssue || picked[entry.path] != nil
+                    let candidate = validBookmark(entry, access: access, renew: renew, bookmarks: bookmarks)
+                    if needsBookmark, let bookmark = candidate {
+                        updates[index].bookmark = bookmark
+                        if updates[index].issue == saveIssue { updates[index].issue = nil }
                     }
+                    continue
+                }
+                let files = try MediaLibrary.contents(of: access)
+                seen[path] = updates.count
+                entry.path = path
+                if let bookmark = validBookmark(entry, access: access, renew: renew, bookmarks: bookmarks) {
+                    entry.bookmark = bookmark
+                } else {
+                    entry.issue = saveIssue
                 }
                 if files.isEmpty && entry.issue == nil { entry.issue = "当前层级没有图片或视频" }
                 items += files
-                if targets.count == 1 { folder = url }
+                folder = url
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -79,8 +93,46 @@ struct FolderScan: Sendable {
             updates.append(entry)
         }
         try Task.checkCancellation()
-        let library = MediaLibrary(id: id ?? UUID(), items: items, folder: folder, combined: targets.count > 1)
-        return Self(library: library, updates: updates)
+        let combined = updates.count > 1
+        let library = MediaLibrary(
+            id: id ?? UUID(), items: items, folder: combined ? nil : folder, combined: combined)
+        var result = Self(library: library, updates: updates, aliases: aliases)
+        result.checkMoves(known: known, bookmarks: bookmarks)
+        return result
+    }
+
+    private static let saveIssue = "无法保存授权，请重新添加"
+
+    private static func validBookmark(
+        _ entry: SavedFolder, access: MediaFile, renew: Bool, bookmarks: FolderBookmarks
+    ) -> Data? {
+        if !renew { return entry.bookmark }
+        return try? withExtendedLifetime(access) { try bookmarks.create(access.url) }
+    }
+
+    // 单独打开已移动的目录时，只复核与新路径冲突的那个书签，不扫描其他目录。
+    private mutating func checkMoves(known: [SavedFolder], bookmarks: FolderBookmarks) {
+        for index in updates.indices {
+            let entry = updates[index]
+            guard let original = known.first(where: { $0.id == entry.id }), original.path != entry.path,
+                let other = known.first(where: { $0.path == entry.path }), aliases[other.id] == nil
+            else { continue }
+            if let scanned = updates.first(where: { $0.id == other.id }) {
+                if scanned.path == entry.path { updates[index] = original }
+                continue
+            }
+            guard let (url, stale) = try? Self.resolve(other, picked: [:], bookmarks: bookmarks),
+                url.standardizedFileURL.path == entry.path
+            else {
+                updates[index] = original
+                continue
+            }
+            aliases[other.id] = entry.id
+            if entry.issue == Self.saveIssue && !stale {
+                updates[index].bookmark = other.bookmark
+                updates[index].issue = nil
+            }
+        }
     }
 
     private static func resolve(

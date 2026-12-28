@@ -73,20 +73,21 @@ final class FolderCatalog {
     func apply(_ scan: FolderScan, basedOn known: [SavedFolder], restoring: Bool) -> Bool {
         guard !scan.updates.isEmpty else { return true }
         // 另一窗口可能已移除或重新授权了正在解析的目录。
-        for update in scan.updates {
-            if let old = known.first(where: { $0.id == update.id }), !entries.contains(old) { return false }
-        }
+        let changed = Set(scan.updates.map(\.id)).union(scan.aliases.keys)
+        guard known.allSatisfy({ !changed.contains($0.id) || entries.contains($0) }) else { return false }
+        var next = entries.filter { scan.aliases[$0.id] == nil }
         for entry in scan.updates {
-            if let index = entries.firstIndex(where: { $0.id == entry.id }) {
-                entries[index] = entry
-            } else if !entries.contains(where: { $0.path == entry.path }) {
-                entries.append(entry)
+            if let index = next.firstIndex(where: { $0.id == entry.id }) {
+                next[index] = entry
+            } else {
+                next.append(entry)
             }
         }
+        guard Set(next.map(\.path)).count == next.count else { return false }
+        entries = next
+        if let previous = lastFolder, let replacement = scan.aliases[previous] { lastFolder = replacement }
         if !restoring && !scan.library.items.isEmpty {
-            lastFolder = scan.library.folder.flatMap { url in
-                entries.first { $0.path == url.standardizedFileURL.path }?.id
-            }
+            lastFolder = scan.library.folder == nil ? nil : scan.updates.first?.id
         }
         save()
         return true

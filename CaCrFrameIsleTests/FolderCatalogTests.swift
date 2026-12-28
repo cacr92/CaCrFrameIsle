@@ -329,3 +329,69 @@ extension FolderCatalogTests {
     }
 
 }
+
+extension FolderCatalogTests {
+    @Test(arguments: ["单独打开", "合并浏览", "续期失败", "启动恢复"])
+    func movedFolderMergesOnlyConfirmedBookmarks(_ scenario: String) async throws {
+        try await withFolders { left, right, defaults in
+            let initial = BrowserModel(folders: FolderCatalog(defaults: defaults, bookmarks: bookmarks))
+            for folder in [left, right] {
+                initial.open([folder])
+                try await finish(initial)
+            }
+            let old = try #require(initial.folders.entries.first)
+            let current = try #require(initial.folders.entries.last)
+            var moved = bookmarks
+            moved.resolve = { data in (right, data == old.bookmark) }
+            if scenario == "续期失败" { moved.create = { _ in throw CocoaError(.fileWriteUnknown) } }
+            let catalog = FolderCatalog(defaults: defaults, bookmarks: moved)
+            let browser = BrowserModel(folders: catalog)
+            if scenario == "合并浏览" {
+                browser.browse()
+            } else {
+                browser.browse(old, restoring: scenario == "启动恢复")
+            }
+            try await finish(browser)
+            #expect(browser.library?.combined == false && browser.library?.folder == right)
+            #expect(browser.visible.count == 1 && catalog.entries.count == 1)
+            let merged = try #require(catalog.entries.first)
+            #expect(merged.id == old.id && merged.bookmark == current.bookmark)
+            #expect(merged.issue == nil && merged.path == right.path && catalog.lastFolder == old.id)
+            let restored = FolderCatalog(defaults: defaults, bookmarks: bookmarks)
+            #expect(restored.entries == [merged] && restored.lastFolder == merged.id)
+            browser.forget(merged)
+            #expect(browser.library == nil && catalog.entries.isEmpty)
+            #expect(FolderCatalog(defaults: defaults).entries.isEmpty)
+            #expect(FileManager.default.fileExists(atPath: right.appending(path: "同名.jpg").path))
+        }
+    }
+
+    @Test func unresolvedOrConcurrentlyRemovedBookmarksAreNotMerged() async throws {
+        try await withFolders { left, right, defaults in
+            let initial = BrowserModel(folders: FolderCatalog(defaults: defaults, bookmarks: bookmarks))
+            initial.open([left, right])
+            try await finish(initial)
+            let known = initial.folders.entries
+            let old = try #require(known.first)
+            let other = try #require(known.last)
+            var moved = bookmarks
+            moved.resolve = { data in
+                guard data == old.bookmark else { throw CocoaError(.fileReadNoPermission) }
+                return (right, true)
+            }
+            let catalog = FolderCatalog(defaults: defaults, bookmarks: moved)
+            let browser = BrowserModel(folders: catalog)
+            browser.browse(old)
+            try await finish(browser)
+            #expect(catalog.entries == known && browser.library?.folder == right)
+            #expect(FolderCatalog(defaults: defaults).entries == known)
+            browser.browse(old)
+            moved.resolve = { _ in (right, false) }
+            let pending = try #require(browser.request)
+            let scan = try await FolderScan.read(pending, known: known, bookmarks: moved)
+            catalog.remove(other)
+            #expect(!catalog.apply(scan, basedOn: known, restoring: false))
+            #expect(catalog.entries == [old])
+        }
+    }
+}
