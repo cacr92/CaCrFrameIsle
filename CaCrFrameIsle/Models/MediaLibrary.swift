@@ -176,13 +176,20 @@ struct MediaLibrary: Sendable, Identifiable {
     let items: [MediaItem]
     let folder: URL?
     let combined: Bool
+    // 目录来源随窗口快照保存，空目录也保留已取得的访问权限。
+    struct Source: Sendable {
+        let entry: SavedFolder
+        let access: MediaFile?
+    }
+    let sources: [Source]
     private let origins: [URL: String]
 
-    init(id: UUID, items: [MediaItem], folder: URL?, combined: Bool = false) {
+    init(id: UUID, items: [MediaItem], folder: URL?, combined: Bool = false, sources: [Source] = []) {
         self.id = id
         self.items = items
         self.folder = folder
         self.combined = combined
+        self.sources = sources
         origins = combined ? Self.sourceNames(in: items) : [:]
     }
 
@@ -213,7 +220,9 @@ struct MediaLibrary: Sendable, Identifiable {
             }
         }
         try Task.checkCancellation()
-        return Self(id: previous?.id ?? UUID(), items: items, folder: directory ? first.url : nil)
+        return Self(
+            id: previous?.id ?? UUID(), items: items, folder: directory ? first.url : nil,
+            sources: previous?.sources ?? [])
     }
 
     // 只对完整的新旧列表判定唯一性，筛选隐藏的硬链接也会造成歧义。

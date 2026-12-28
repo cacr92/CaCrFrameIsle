@@ -11,19 +11,9 @@ struct FolderScan: Sendable {
     static func read(
         _ request: BrowserModel.OpenRequest, known: [SavedFolder], bookmarks: FolderBookmarks
     ) async throws -> Self {
-        if let previous = request.refreshing, !previous.combined {
-            var result = try await Self(library: MediaLibrary.read(request.urls, refreshing: previous))
-            if request.automatic {
-                var removed = Set(previous.items.map(\.url))
-                for item in result.library.items {
-                    try Task.checkCancellation()
-                    if removed.remove(item.url) == nil, item.kind == .photo, item.cloud == .local {
-                        result.arrivals.insert(item.url)
-                    }
-                }
-                result.departures = removed
-            }
-            return result
+        if let previous = request.refreshing {
+            if previous.combined { return try refresh(previous, known: known, bookmarks: bookmarks) }
+            return try await refreshFolder(previous, urls: request.urls, automatic: request.automatic)
         }
         if request.saved == nil && !request.directories && !isDirectory(request.urls.first) {
             return try await Self(library: MediaLibrary.read(request.urls))
@@ -53,6 +43,42 @@ struct FolderScan: Sendable {
         return result
     }
 
+    private static func refreshFolder(
+        _ previous: MediaLibrary, urls: [URL], automatic: Bool
+    ) async throws -> Self {
+        var result = try await Self(library: MediaLibrary.read(urls, refreshing: previous))
+        if automatic {
+            var removed = Set(previous.items.map(\.url))
+            for item in result.library.items {
+                try Task.checkCancellation()
+                if removed.remove(item.url) == nil, item.kind == .photo, item.cloud == .local {
+                    result.arrivals.insert(item.url)
+                }
+            }
+            result.departures = removed
+        }
+        return result
+    }
+
+    // 仍在列表的来源沿用当前书签。其他窗口移除的目录只使用本窗口持有的访问对象，不再登记。
+    private static func refresh(
+        _ previous: MediaLibrary, known: [SavedFolder], bookmarks: FolderBookmarks
+    ) throws -> Self {
+        let registered = Dictionary(uniqueKeysWithValues: known.map { ($0.id, $0) })
+        var retained = [UUID: MediaFile]()
+        var targets = [SavedFolder]()
+        for source in previous.sources {
+            if let current = registered[source.entry.id], current.bookmark != nil || source.access == nil {
+                targets.append(current)
+            } else if let access = source.access {
+                targets.append(source.entry)
+                retained[source.entry.id] = access
+            }
+        }
+        return try scan(
+            targets, known: known, picked: [:], bookmarks: bookmarks, id: previous.id, retained: retained)
+    }
+
     private static func isDirectory(_ url: URL?) -> Bool {
         guard let url, url.isFileURL else { return false }
         let access = MediaFile(url)
@@ -61,33 +87,39 @@ struct FolderScan: Sendable {
         }
     }
 
+    private static func open(
+        _ entry: SavedFolder, retained: [UUID: MediaFile], picked: [String: URL], bookmarks: FolderBookmarks
+    ) throws -> (MediaFile, Bool) {
+        if let access = retained[entry.id] { return (access, false) }
+        let (url, renew) = try resolve(entry, picked: picked, bookmarks: bookmarks)
+        return (MediaFile(url), renew)
+    }
+
     private static func scan(
         _ targets: [SavedFolder], known: [SavedFolder], picked: [String: URL], bookmarks: FolderBookmarks,
-        id: UUID?
+        id: UUID?, retained: [UUID: MediaFile] = [:]
     ) throws -> Self {
         var updates = [SavedFolder]()
         var items = [MediaItem]()
         var seen = [String: Int]()
         var aliases = [UUID: UUID]()
-        var folder: URL?
+        var accesses = [UUID: MediaFile]()
         for var entry in targets {
             try Task.checkCancellation()
             entry.issue = nil
             do {
-                let (url, renew) = try resolve(entry, picked: picked, bookmarks: bookmarks)
-                let access = MediaFile(url)
+                let (access, renew) = try open(entry, retained: retained, picked: picked, bookmarks: bookmarks)
+                let url = access.url
                 let path = url.standardizedFileURL.path
                 if let index = seen[path] {
+                    if retained[entry.id] != nil || retained[updates[index].id] != nil { continue }
                     aliases[entry.id] = updates[index].id
-                    let needsBookmark = updates[index].issue == saveIssue || picked[entry.path] != nil
                     let candidate = validBookmark(entry, access: access, renew: renew, bookmarks: bookmarks)
-                    if needsBookmark, let bookmark = candidate {
-                        updates[index].bookmark = bookmark
-                        if updates[index].issue == saveIssue { updates[index].issue = nil }
-                    }
+                    merge(candidate, into: &updates[index], picked: picked[entry.path] != nil)
                     continue
                 }
                 let files = try MediaLibrary.contents(of: access)
+                accesses[entry.id] = access
                 seen[path] = updates.count
                 entry.path = path
                 entry.directoryID = SavedFolder.identity(of: url)
@@ -98,7 +130,6 @@ struct FolderScan: Sendable {
                 }
                 if files.isEmpty && entry.issue == nil { entry.issue = "当前层级没有图片或视频" }
                 items += files
-                folder = url
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -108,11 +139,20 @@ struct FolderScan: Sendable {
         }
         try Task.checkCancellation()
         let combined = updates.count > 1
+        let sources = updates.map { MediaLibrary.Source(entry: $0, access: accesses[$0.id] ?? retained[$0.id]) }
         let library = MediaLibrary(
-            id: id ?? UUID(), items: items, folder: combined ? nil : folder, combined: combined)
+            id: id ?? UUID(), items: items, folder: combined ? nil : sources.first?.access?.url,
+            combined: combined, sources: sources)
+        updates.removeAll { retained[$0.id] != nil }
         var result = Self(library: library, updates: updates, aliases: aliases)
         result.checkMoves(known: known, bookmarks: bookmarks)
         return result
+    }
+
+    private static func merge(_ data: Data?, into entry: inout SavedFolder, picked: Bool) {
+        guard let data, entry.issue == saveIssue || picked else { return }
+        entry.bookmark = data
+        if entry.issue == saveIssue { entry.issue = nil }
     }
 
     private static let saveIssue = "无法保存授权，请重新添加"

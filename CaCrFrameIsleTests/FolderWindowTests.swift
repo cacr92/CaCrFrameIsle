@@ -53,3 +53,64 @@ extension FolderCatalogTests {
         }
     }
 }
+
+extension FolderCatalogTests {
+    @Test func alternatingRemovalsKeepTheActualSourcesAndSelection() async throws {
+        try await withFolders { left, right, defaults in
+            let third = left.deletingLastPathComponent().appending(path: "第三", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: third, withIntermediateDirectories: true)
+            let selected = third.appending(path: "保留.jpg")
+            try Data().write(to: selected)
+            let catalog = FolderCatalog(defaults: defaults)
+            let first = BrowserModel(folders: catalog)
+            let other = BrowserModel(folders: catalog)
+            first.open([left, right, third], directories: true)
+            try await finish(first)
+            other.browse()
+            try await finish(other)
+            let entries = catalog.entries
+            try #require(entries.count == 3)
+            first.select(selected)
+            other.forget(entries[1])
+            first.forget(entries[0])
+            #expect(first.library?.combined == true && first.library?.folder == nil)
+            #expect(first.selected?.url == selected && first.visible.count == 2)
+            weak var held: MediaFile?
+            held = first.visible.first?.folderAccess
+            try Data().write(to: right.appending(path: "新增.jpg"))
+            first.refresh()
+            try await finish(first)
+            #expect(first.library?.combined == true && first.visible.count == 3)
+            #expect(first.selected?.url == selected && held != nil)
+            #expect(FolderCatalog(defaults: defaults).entries.map(\.path) == [third.path])
+            first.browse()
+            try await finish(first)
+            #expect(first.library?.folder == third && held == nil)
+        }
+    }
+
+    @Test func mergedRefreshWorksAfterAnotherWindowClearsTheCatalog() async throws {
+        try await withFolders { left, right, defaults in
+            try FileManager.default.removeItem(at: right.appending(path: "同名.jpg"))
+            let catalog = FolderCatalog(defaults: defaults)
+            let first = BrowserModel(folders: catalog)
+            let other = BrowserModel(folders: catalog)
+            first.open([left, right], directories: true)
+            try await finish(first)
+            other.browse()
+            try await finish(other)
+            for entry in catalog.entries { other.forget(entry) }
+            try #require(catalog.entries.isEmpty && first.library?.combined == true)
+            let selected = first.selected?.url
+            let newFile = right.appending(path: "新到.jpg")
+            try Data().write(to: newFile)
+            for _ in 0..<3 {
+                first.refresh()
+                try await finish(first)
+                #expect(first.visible.last?.url == newFile && first.visible.count == 2)
+                #expect(first.selected?.url == selected && first.openError == nil)
+                #expect(catalog.entries.isEmpty && FolderCatalog(defaults: defaults).entries.isEmpty)
+            }
+        }
+    }
+}

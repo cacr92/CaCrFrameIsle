@@ -160,7 +160,10 @@ final class BrowserModel {
         guard let library, library.combined || library.folder?.standardizedFileURL.path == entry.path else {
             return
         }
-        let remaining = library.combined ? library.items.filter { $0.folderAccess?.url.path != entry.path } : []
+        let source = library.sources.first { $0.entry.id == entry.id || $0.entry.path == entry.path }
+        if library.combined && source == nil { return }
+        let sources = library.sources.filter { $0.entry.id != source?.entry.id }
+        let remaining = library.combined ? library.items.filter { $0.folderAccess !== source?.access } : []
         paging.reset()
         if remaining.isEmpty {
             automaticRefresh = false
@@ -174,18 +177,19 @@ final class BrowserModel {
             showInfo = false
             if request == nil { restoreFolders() }
         } else {
-            let single = folders.entries.count == 1
+            let single = sources.count == 1
             display(
                 MediaLibrary(
                     id: library.id, items: remaining,
-                    folder: single ? remaining.first?.folderAccess?.url : nil, combined: !single))
+                    folder: single ? remaining.first?.folderAccess?.url : nil, combined: !single, sources: sources)
+            )
         }
     }
 
     func refresh(automatic: Bool = false) {
         guard let library, !automatic || automaticRefresh else { return }
-        if library.combined, !automatic, request == nil, !folders.entries.isEmpty {
-            request = OpenRequest(urls: [], refreshing: library, saved: folders.entries)
+        if library.combined, !automatic, request == nil {
+            request = OpenRequest(urls: [], refreshing: library)
             return
         }
         guard let folder = library.folder else { return }
