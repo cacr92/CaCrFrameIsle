@@ -195,13 +195,13 @@ struct MediaPreview: View {
     }
 
     private func upgrade(to limit: Int) async {
-        guard let file, let originalSize, limit > loadedLimit,
+        guard let file, let originalSize, let version = details?.photoVersion, limit > loadedLimit,
             max(originalSize.width, originalSize.height) > CGFloat(loadedLimit)
         else { return }
         do {
             try await Task.sleep(for: PhotoDecoder.settlingTime)
             let result = try await file.loadPreview(
-                decoder: decoder, maxPixel: limit, cloud: item.cloud, expected: item.previewID, probe: probe)
+                decoder: decoder, maxPixel: limit, cloud: item.cloud, expected: version, probe: probe)
             try Task.checkCancellation()
             guard controls.pixelLimit == limit, self.file === file,
                 result.details.width == details?.width, result.details.height == details?.height,

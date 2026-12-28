@@ -205,3 +205,50 @@ extension PreviewTests {
         }
     }
 }
+
+extension ViewerTests {
+    func writeJPEG(to url: URL, width: Int = 4096) throws {
+        let bitmap = try #require(
+            CGContext(
+                data: nil, width: width, height: width / 2, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let input = try #require(bitmap.makeImage())
+        let output = try #require(CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(output, input, nil)
+        try #require(CGImageDestinationFinalize(output))
+    }
+
+    @Test func firstDisplayOfAReplacedPhotoCanUpgradeWithoutRefreshing() async throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
+        try manager.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let url = root.appending(path: "2.jpg")
+        try writeJPEG(to: root.appending(path: "1.jpg"), width: 128)
+        try writeJPEG(to: url, width: 128)
+        let browser = BrowserModel()
+        browser.display(try await MediaLibrary.read([root]))
+        let old = try #require(browser.visible.last)
+        let replacement = root.appending(path: ".large.jpg")
+        try writeJPEG(to: replacement)
+        try Data(contentsOf: replacement).write(to: url, options: .atomic)
+        try await withWindow(browser) { window, host in
+            @MainActor func ready(_ view: PhotoScrollView) -> Bool {
+                view.window === window && view.controls?.scroll === view && !view.bounds.isEmpty
+                    && !view.contentView.bounds.isEmpty && (view.controls?.pixelLimit ?? 0) > 0
+            }
+            let first = try await rendered(PhotoScrollView.self, in: host, ready: ready)
+            browser.select(url)
+            let second = try await rendered(PhotoScrollView.self, in: host) { $0 !== first && ready($0) }
+            let initial = try #require(second.source)
+            try #require(initial.width < 4096)
+            second.zoom(toPixelScale: 1)
+            let upgraded = try await rendered(PhotoScrollView.self, in: host) {
+                $0 === second && $0.source?.width == 4096
+            }
+            #expect(upgraded.controls?.pixelLimit == 4096 && upgraded.source?.height == 2048)
+            #expect(upgraded.documentView?.frame.size == CGSize(width: 4096, height: 2048))
+            #expect(browser.selected?.previewID == old.previewID && browser.request == nil)
+        }
+    }
+}

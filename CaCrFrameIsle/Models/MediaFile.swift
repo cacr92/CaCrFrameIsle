@@ -93,6 +93,7 @@ final class MediaFile: Sendable {
     struct Details: Sendable {
         let bytes: Int64
         var modified: Date?
+        var photoVersion: MediaItem.PreviewID?
         var width: Int?
         var height: Int?
         var orientation = 1
@@ -264,7 +265,9 @@ final class MediaFile: Sendable {
         }
         return CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary)
     }
+}
 
+extension MediaFile {
     func loadPreview(
         decoder: PhotoDecoder = PhotoDecoder(), maxPixel: Int = MediaFile.previewLimit,
         viewportPixels: CGSize? = nil, cloud: CloudState = .local,
@@ -281,7 +284,7 @@ final class MediaFile: Sendable {
         // 枚举目录时 URL 可能已缓存旧属性，文件写完或被替换后需要重新读取。
         var fresh = url
         fresh.removeAllCachedResourceValues()
-        let values = try fresh.resourceValues(forKeys: [.contentTypeKey, .contentModificationDateKey])
+        let values = try fresh.resourceValues(forKeys: MediaItem.PreviewID.keys.union([.contentTypeKey]))
         var details = Details(bytes: bytes, modified: values.contentModificationDate)
         try Task.checkCancellation()
         let type = values.contentType ?? UTType(filenameExtension: url.pathExtension)
@@ -300,14 +303,18 @@ final class MediaFile: Sendable {
             return Loaded(preview: .movie(asset), details: details, pixelLimit: 0)
         }
 
+        // 首张预览可能晚于目录扫描。后续升级只能继续解码这次实际打开的版本。
+        let version = MediaItem.PreviewID(url: url, values: values, cloud: cloud)
+        guard version.size == nil || version.size == Int(exactly: bytes) else { throw PreviewFailure.unreadable }
+        details.photoVersion = version
         let metadata = details
         return try await decoder.run(firstPass: viewportPixels != nil) { ceiling in
             // 等待解码期间，文件提供商可能已移除本机副本。
-            let verify = expected?.checking(probe) ?? probe
+            let verify = (expected ?? version).checking(probe)
             _ = try verify(self.url)
             let result = try self.decodePhoto(
                 metadata, maxPixel: min(ceiling, maxPixel), viewportPixels: viewportPixels)
-            if expected != nil { _ = try verify(self.url) }
+            _ = try verify(self.url)
             return result
         }
     }

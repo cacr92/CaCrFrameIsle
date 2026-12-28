@@ -177,14 +177,7 @@ struct ViewerTests {
     @Test func previewUpgradeKeepsRotationScaleAndScrollPosition() async throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).jpg")
         defer { try? FileManager.default.removeItem(at: url) }
-        let bitmap = try #require(
-            CGContext(
-                data: nil, width: 4096, height: 2048, bitsPerComponent: 8, bytesPerRow: 0,
-                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-        let input = try #require(bitmap.makeImage())
-        let output = try #require(CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil))
-        CGImageDestinationAddImage(output, input, nil)
-        try #require(CGImageDestinationFinalize(output))
+        try writeJPEG(to: url)
         let item = MediaItem(url: url, kind: .photo, folderAccess: nil)
         let host = NSHostingView(
             rootView: MediaPreview(item: item, decoder: PhotoDecoder(), showInfo: .constant(false)))

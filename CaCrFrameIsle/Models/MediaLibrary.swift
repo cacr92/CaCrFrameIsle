@@ -124,6 +124,21 @@ struct MediaItem: Identifiable, Sendable {
         let identifier: FileIdentity?
         let unknown: UUID?
 
+        static let keys: Set<URLResourceKey> = [
+            .fileIdentifierKey, .volumeIdentifierKey, .fileResourceIdentifierKey,
+            .creationDateKey, .contentModificationDateKey, .fileSizeKey,
+        ]
+
+        init(url: URL, values: URLResourceValues?, cloud: CloudState) {
+            self.url = url
+            modified = values?.contentModificationDate
+            created = values?.creationDate
+            size = values?.fileSize
+            self.cloud = cloud
+            identifier = values.flatMap(FileIdentity.init)
+            unknown = modified == nil || size == nil ? UUID() : nil
+        }
+
         // 只在实际读图时复核目录快照中已知的字段，未知版本的随机标识不能用于文件比较。
         func checking(_ probe: @escaping MediaFile.Probe) -> MediaFile.Probe {
             { path in
@@ -135,10 +150,7 @@ struct MediaItem: Identifiable, Sendable {
                 guard modified != nil || created != nil || identifier != nil else { return bytes }
                 var fresh = path
                 fresh.removeAllCachedResourceValues()
-                let values = try fresh.resourceValues(forKeys: [
-                    .fileIdentifierKey, .volumeIdentifierKey, .fileResourceIdentifierKey,
-                    .creationDateKey, .contentModificationDateKey, .fileSizeKey,
-                ])
+                let values = try fresh.resourceValues(forKeys: Self.keys)
                 guard size == nil || values.fileSize == size,
                     modified == nil || values.contentModificationDate == modified,
                     created == nil || values.creationDate == created,
@@ -164,10 +176,7 @@ struct MediaItem: Identifiable, Sendable {
         cloudRevision = cloud == .current || cloud == .stale ? UUID() : nil
         name = url.lastPathComponent
         format = folderAccess != nil && kind == .photo ? values?.contentType.flatMap(PhotoFormat.init) : nil
-        previewID = PreviewID(
-            url: url, modified: values?.contentModificationDate, created: values?.creationDate,
-            size: values?.fileSize, cloud: cloud, identifier: values.flatMap(FileIdentity.init),
-            unknown: values?.contentModificationDate == nil || values?.fileSize == nil ? UUID() : nil)
+        previewID = PreviewID(url: url, values: values, cloud: cloud)
     }
 }
 
@@ -309,12 +318,10 @@ struct MediaLibrary: Sendable, Identifiable {
         }
     }
 
-    private static let keys: Set<URLResourceKey> = [
+    private static let keys = MediaItem.PreviewID.keys.union([
         .isRegularFileKey, .isSymbolicLinkKey, .contentTypeKey,
-        .fileIdentifierKey, .volumeIdentifierKey, .fileResourceIdentifierKey, .contentModificationDateKey,
-        .creationDateKey, .fileSizeKey,
         .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey,
-    ]
+    ])
 
     private static func inspect(_ url: URL, folder: MediaFile?) -> MediaItem? {
         let access = folder ?? MediaFile(url)
