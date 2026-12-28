@@ -203,3 +203,52 @@ extension ViewerTests {
         #expect(restored != nil)
     }
 }
+
+extension PreviewTests {
+    @Test func thumbnailQueuePreservesOrderThroughMassCancellation() async throws {
+        let queue = ThumbnailQueue(limit: 1)
+        let trace = OSAllocatedUnfairLock(initialState: [Int]())
+        let count = 1024
+        try #require(await queue.acquire())
+        var tasks: [Task<Void, Never>] = []
+        defer { for task in tasks { task.cancel() } }
+        let deadline = ContinuousClock.now + .seconds(20)
+        for index in 0..<count {
+            tasks.append(
+                Task {
+                    guard await queue.acquire() else { return }
+                    trace.withLock { $0.append(index) }
+                    await queue.release()
+                })
+            while await queue.waitingCount <= index && ContinuousClock.now < deadline { await Task.yield() }
+            try #require(await queue.waitingCount == index + 1)
+        }
+        let expected = (0..<count).filter { $0.isMultiple(of: 4) }
+        for index in tasks.indices where !index.isMultiple(of: 4) { tasks[index].cancel() }
+        for index in tasks.indices where !index.isMultiple(of: 4) { await tasks[index].value }
+        #expect(await queue.waitingCount == expected.count)
+        #expect(trace.withLock { $0.isEmpty })
+        await queue.release()
+        for task in tasks { await task.value }
+        #expect(trace.withLock { $0 } == expected)
+        #expect(await queue.waitingCount == 0)
+        try #require(await queue.acquire())
+        await queue.release()
+    }
+
+    @Test func cancellingDuringPermitTransferKeepsQueueUsable() async throws {
+        let queue = ThumbnailQueue(limit: 1)
+        for _ in 0..<32 {
+            try #require(await queue.acquire())
+            let next = Task {
+                if await queue.acquire() { await queue.release() }
+            }
+            let deadline = ContinuousClock.now + .seconds(3)
+            while await queue.waitingCount == 0 && ContinuousClock.now < deadline { await Task.yield() }
+            next.cancel()
+            await queue.release()
+            await next.value
+            #expect(await queue.waitingCount == 0)
+        }
+    }
+}

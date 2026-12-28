@@ -12,7 +12,9 @@ actor ThumbnailQueue {
     }
 
     private var active = 0
-    private var waiting: [(id: UUID, permit: CheckedContinuation<Bool, Never>)] = []
+    private var order: [UUID] = []
+    private var cursor = 0
+    private var waiting: [UUID: CheckedContinuation<Bool, Never>] = [:]
     var waitingCount: Int { waiting.count }
 
     func acquire() async -> Bool {
@@ -23,7 +25,10 @@ actor ThumbnailQueue {
         }
         let id = UUID()
         let granted = await withTaskCancellationHandler {
-            await withCheckedContinuation { waiting.append((id, $0)) }
+            await withCheckedContinuation { permit in
+                order.append(id)
+                waiting[id] = permit
+            }
         } onCancel: {
             Task { await self.cancel(id) }
         }
@@ -35,11 +40,16 @@ actor ThumbnailQueue {
     }
 
     func release() {
-        if waiting.isEmpty {
-            active -= 1
-        } else {
-            waiting.removeFirst().permit.resume(returning: true)
+        while cursor < order.count {
+            let id = order[cursor]
+            cursor += 1
+            if let permit = waiting.removeValue(forKey: id) {
+                compactIfNeeded()
+                permit.resume(returning: true)
+                return
+            }
         }
+        active -= 1
     }
 
     func run(_ generate: @Sendable () async -> CGImage?) async -> CGImage? {
@@ -51,8 +61,21 @@ actor ThumbnailQueue {
     }
 
     private func cancel(_ id: UUID) {
-        guard let index = waiting.firstIndex(where: { $0.id == id }) else { return }
-        waiting.remove(at: index).permit.resume(returning: false)
+        guard let permit = waiting.removeValue(forKey: id) else { return }
+        compactIfNeeded()
+        permit.resume(returning: false)
+    }
+
+    // 单次取消只取走等待者。已消费或取消的标识占到一半时再批量压缩。
+    private func compactIfNeeded() {
+        if waiting.isEmpty {
+            order.removeAll()
+            waiting.removeAll()
+            cursor = 0
+        } else if order.count >= 64 && waiting.count <= order.count / 2 {
+            order = order[cursor...].filter { waiting[$0] != nil }
+            cursor = 0
+        }
     }
 }
 
