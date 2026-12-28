@@ -5,7 +5,7 @@ import Testing
 @testable import CaCrFrameIsle
 
 extension ViewerTests {
-    private func withWindow(
+    func withWindow(
         _ browser: BrowserModel, run: @MainActor (NSWindow, NSHostingView<ContentView>) async throws -> Void
     ) async throws {
         let host = NSHostingView(rootView: ContentView(browser: browser))

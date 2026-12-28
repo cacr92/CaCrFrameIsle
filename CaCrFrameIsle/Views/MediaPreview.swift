@@ -34,6 +34,7 @@ struct MediaPreview: View {
     @Binding var showInfo: Bool
     var thumbnails: ThumbnailCache?
     var probe: MediaFile.Probe = MediaFile.localSize
+    var origin: String?
     var immersive = false
     var viewingControls: ViewingControls?
     var manualRefreshID: UUID?
@@ -153,11 +154,14 @@ struct MediaPreview: View {
         .environment(\.colorScheme, immersive ? .dark : colorScheme)
         .navigationSubtitle(immersive ? "" : summary)
         .inspector(isPresented: $showInfo) {
-            MediaInfoView(item: item, details: details, trackInfo: movie.trackInfo, openCompanion: openCompanion)
-                .task(id: showInfo ? movie.player.map(ObjectIdentifier.init) : nil) {
-                    if showInfo { await movie.loadTrackInfo() }
-                }
-                .inspectorColumnWidth(min: 215, ideal: 268, max: 340)
+            MediaInfoView(
+                item: item, details: details, origin: origin, trackInfo: movie.trackInfo,
+                openCompanion: openCompanion
+            )
+            .task(id: showInfo ? movie.player.map(ObjectIdentifier.init) : nil) {
+                if showInfo { await movie.loadTrackInfo() }
+            }
+            .inspectorColumnWidth(min: 215, ideal: 268, max: 340)
         }
         .onChange(of: item.cloudRevision) {
             unavailable = nil

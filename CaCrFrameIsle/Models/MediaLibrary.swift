@@ -175,7 +175,21 @@ struct MediaLibrary: Sendable, Identifiable {
     let id: UUID
     let items: [MediaItem]
     let folder: URL?
-    var combined = false
+    let combined: Bool
+    private let origins: [URL: String]
+
+    init(id: UUID, items: [MediaItem], folder: URL?, combined: Bool = false) {
+        self.id = id
+        self.items = items
+        self.folder = folder
+        self.combined = combined
+        origins = combined ? Self.sourceNames(in: items) : [:]
+    }
+
+    func sourceName(for item: MediaItem) -> String? {
+        guard let url = item.folderAccess?.url else { return nil }
+        return origins[url] ?? url.lastPathComponent
+    }
 
     static func read(_ urls: [URL], refreshing previous: Self? = nil) async throws -> Self {
         guard !urls.isEmpty, urls.allSatisfy(\.isFileURL) else {
@@ -333,5 +347,28 @@ struct MediaLibrary: Sendable, Identifiable {
             if order == .orderedSame { return left.url.absoluteString < right.url.absoluteString }
             return order == .orderedAscending
         }
+    }
+}
+
+extension MediaLibrary {
+    // 按完整目录快照计算一次，过滤和滚动时复用。只有重名的一组才继续向上取父目录。
+    private static func sourceNames(in items: [MediaItem]) -> [URL: String] {
+        let urls = Set(items.lazy.compactMap { $0.folderAccess?.url })
+        var remaining = Dictionary(uniqueKeysWithValues: urls.map { ($0, $0.pathComponents) })
+        var names = [URL: String]()
+        var depth = 1
+        while !remaining.isEmpty {
+            let groups = Dictionary(grouping: remaining) { pair in
+                pair.value.count <= depth ? pair.key.path : pair.value.suffix(depth).joined(separator: "/")
+            }
+            for (name, folders) in groups {
+                for (url, components) in folders where folders.count == 1 || components.count <= depth {
+                    names[url] = name
+                    remaining.removeValue(forKey: url)
+                }
+            }
+            depth += 1
+        }
+        return names
     }
 }

@@ -137,7 +137,7 @@ struct MediaStrip: View {
 
     private func tile(_ item: MediaItem, at index: Int) -> some View {
         let selected = browser.selected?.id == item.id
-        let origin = browser.library?.combined == true ? item.folderAccess?.url.lastPathComponent : nil
+        let origin = browser.library?.combined == true ? browser.library?.sourceName(for: item) : nil
         return Button {
             browser.select(item.id, at: index)
         } label: {

@@ -3,6 +3,7 @@ import SwiftUI
 struct MediaInfoView: View {
     let item: MediaItem
     let details: MediaFile.Details?
+    var origin: String?
     var trackInfo: VideoTrackInfo?
     var openCompanion: (() -> Void)?
 
@@ -47,7 +48,7 @@ struct MediaInfoView: View {
                     .textSelection(.enabled)
                     .help(item.name)
                 if let folder = item.folderAccess?.url {
-                    Label(folder.lastPathComponent, systemImage: "folder")
+                    Label(origin ?? folder.lastPathComponent, systemImage: "folder")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
