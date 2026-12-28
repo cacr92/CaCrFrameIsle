@@ -234,7 +234,7 @@ final class BrowserModel {
             guard !result.items.isEmpty else {
                 if pending.automatic || pending.restoring { return }
                 openError =
-                    scan.updates.first?.issue
+                    scan.selectionIssue ?? scan.updates.first?.issue
                     ?? (result.folder == nil ? "请选择可读取的图片或视频。" : "这个文件夹的当前层级没有可浏览的图片或视频。")
                 return
             }

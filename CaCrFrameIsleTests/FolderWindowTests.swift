@@ -114,3 +114,67 @@ extension FolderCatalogTests {
         }
     }
 }
+
+extension FolderCatalogTests {
+    @Test func emptySelectionKeepsFiltersWatcherAndRestoredFolder() async throws {
+        try await withFolders { left, right, defaults in
+            let browser = BrowserModel(folders: FolderCatalog(defaults: defaults))
+            for folder in [left, right] {
+                browser.open([folder], directories: true)
+                try await finish(browser)
+            }
+            browser.kind = .photo
+            browser.query = "同名"
+            browser.automaticRefresh = true
+            let selected = try #require(browser.selected?.url)
+            let original = try #require(browser.library?.id)
+            let active = try #require(browser.folders.lastFolder)
+            let empty = try ["空一", "空二"].map { name in
+                let url = left.appending(path: name, directoryHint: .isDirectory)
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                return url
+            }
+            for urls in [[empty[0]], empty] {
+                browser.open(urls, directories: true)
+                try await finish(browser)
+                #expect(browser.openError == "当前层级没有图片或视频")
+                #expect(browser.library?.id == original && browser.selected?.url == selected)
+                #expect(browser.kind == .photo && browser.query == "同名" && browser.automaticRefresh)
+                #expect(browser.folders.lastFolder == active)
+                browser.openError = nil
+            }
+            #expect(browser.folders.entries.compactMap(\.issue).count == 2)
+            let restored = BrowserModel(folders: FolderCatalog(defaults: defaults))
+            restored.restoreFolders()
+            try await finish(restored)
+            #expect(restored.library?.folder == right && restored.visible.count == 1)
+            try Data().write(to: empty[1].appending(path: "新片.png"))
+            browser.open(empty, directories: true)
+            try await finish(browser)
+            #expect(browser.library?.combined == true && browser.visible.count == 3)
+            #expect(browser.openError == nil && browser.folders.lastFolder == nil)
+        }
+    }
+
+    @Test func externalEmptyFoldersKeepTheIndividuallyOpenedFile() async throws {
+        try await withFolders { left, right, defaults in
+            let browser = BrowserModel(folders: FolderCatalog(defaults: defaults))
+            browser.open([left], directories: true)
+            try await finish(browser)
+            let selected = right.appending(path: "同名.jpg")
+            browser.open([selected])
+            try await finish(browser)
+            let original = try #require(browser.library?.id)
+            for name in ["新空一", "新空二"] {
+                let folder = right.appending(path: name, directoryHint: .isDirectory)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                browser.openExternal(folder)
+            }
+            try await finish(browser)
+            #expect(browser.library?.id == original && browser.selected?.url == selected)
+            #expect(browser.openError == "当前层级没有图片或视频")
+            #expect(browser.folders.entries.count == 3)
+            #expect(FolderCatalog(defaults: defaults).lastFolder == browser.folders.entries.first?.id)
+        }
+    }
+}

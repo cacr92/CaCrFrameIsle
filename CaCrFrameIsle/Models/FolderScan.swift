@@ -5,6 +5,7 @@ struct FolderScan: Sendable {
     let library: MediaLibrary
     var updates: [SavedFolder] = []
     var aliases: [UUID: UUID] = [:]
+    var selectionIssue: String?
     var arrivals = Set<URL>()
     var departures = Set<URL>()
 
@@ -40,7 +41,22 @@ struct FolderScan: Sendable {
                 library: fallback.library, updates: result.updates + fallback.updates,
                 aliases: result.aliases.merging(fallback.aliases) { first, _ in first })
         }
-        return result
+        return result.checkingSelection(picked)
+    }
+
+    // 多选会同时扫描历史目录。只有本次所选目录提供了媒体才切换浏览内容。
+    private func checkingSelection(_ picked: [String: URL]) -> Self {
+        guard picked.count > 1 else { return self }
+        var previous: MediaFile?
+        for item in library.items {
+            guard let access = item.folderAccess, access !== previous else { continue }
+            if picked[access.url.standardizedFileURL.path] != nil { return self }
+            previous = access
+        }
+        let issue = updates.first { picked[$0.path] != nil }?.issue
+        return Self(
+            library: MediaLibrary(id: library.id, items: [], folder: nil), updates: updates, aliases: aliases,
+            selectionIssue: issue ?? "所选文件夹的当前层级没有可浏览的图片或视频。")
     }
 
     private static func refreshFolder(
