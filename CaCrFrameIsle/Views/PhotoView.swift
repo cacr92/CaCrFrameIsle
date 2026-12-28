@@ -242,6 +242,15 @@ final class PhotoScrollView: NSScrollView {
         requestDetail()
     }
 
+    override func scrollWheel(with event: NSEvent) {
+        let delta = CGPoint(x: event.scrollingDeltaX, y: event.scrollingDeltaY)
+        let point = contentView.convert(event.locationInWindow, from: nil)
+        let handled = zoomWheel(
+            delta: delta, precise: event.hasPreciseScrollingDeltas, modifiers: event.modifierFlags,
+            momentum: event.momentumPhase, at: point)
+        if !handled { super.scrollWheel(with: event) }
+    }
+
     override func magnify(with event: NSEvent) {
         dragOrigin = nil
         sizing = .manual
@@ -281,5 +290,23 @@ extension PhotoScrollView: NSGestureRecognizerDelegate {
         rect.origin = CGPoint(x: start.x - translation.x, y: start.y - translation.y)
         contentView.scroll(to: contentView.constrainBoundsRect(rect).origin)
         reflectScrolledClipView(contentView)
+    }
+}
+
+extension PhotoScrollView {
+    @discardableResult
+    func zoomWheel(
+        delta: CGPoint, precise: Bool, modifiers: NSEvent.ModifierFlags,
+        momentum: NSEvent.Phase, at point: CGPoint
+    ) -> Bool {
+        let keys: NSEvent.ModifierFlags = [.command, .shift, .option, .control]
+        guard modifiers.intersection(keys) == .command, momentum.isEmpty,
+            delta.x.isFinite, delta.y.isFinite, abs(delta.y) > abs(delta.x),
+            contentView.bounds.contains(point), photo.frame.contains(point)
+        else { return false }
+        // 连续滚动的增量以点计，普通滚轮按刻度计。单个事件最多改变一档。
+        let steps = min(1, max(-1, precise ? delta.y / 100 : delta.y))
+        zoom(by: pow(1.2, steps), at: point)
+        return true
     }
 }
