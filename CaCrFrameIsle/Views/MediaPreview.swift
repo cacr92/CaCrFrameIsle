@@ -161,6 +161,7 @@ struct MediaPreview: View {
         .inspector(isPresented: $showInfo) {
             MediaInfoView(
                 item: item, details: details, origin: origin, trackInfo: movie.trackInfo,
+                preview: showInfo ? image : nil,
                 openCompanion: openCompanion
             )
             .task(id: showInfo ? movie.player.map(ObjectIdentifier.init) : nil) {
