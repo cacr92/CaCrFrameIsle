@@ -334,3 +334,49 @@ extension PreviewTests {
         #expect(old.starts == 1 && fresh.starts == 1 && cache.subscriberCount == 0)
     }
 }
+
+extension PreviewTests {
+    @MainActor @Test(arguments: [true, false])
+    func pressureDropsStoredAndInFlightThumbnails(startBeforePressure: Bool) async throws {
+        let url = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let item = MediaItem(url: url, kind: .photo, folderAccess: nil)
+        let request = ThumbnailRequest(url: url, scale: 1)
+        let second = ThumbnailRequest(url: url, scale: 2)
+        let image = try #require(await request.localPhotoThumbnail())
+        let gate = ThumbnailGate()
+        defer { gate.release(nil) }
+        weak var released: ThumbnailCache?
+        do {
+            let cache = ThumbnailCache(byteLimit: image.bytesPerRow * image.height)
+            released = cache
+            _ = await cache.image(for: item, request: request) { image }
+            cache.handlePressure(.warning)
+            #expect(cache.cachedPhoto(for: item, scale: 1) === image)
+            if !startBeforePressure { cache.handlePressure(.critical) }
+            let active = Task {
+                await cache.image(for: item, request: second) { await gate.generate(url) }
+            }
+            try await gate.wait(ready: true)
+            if startBeforePressure { cache.handlePressure(.critical) }
+            #expect(cache.cachedPhoto(for: item, scale: 1) == nil)
+            #expect(cache.subscriberCount == 1 && gate.access != nil)
+            let during = await cache.image(for: item, request: request) { image }
+            #expect(during === image && cache.cachedPhoto(for: item, scale: 1) == nil)
+            cache.handlePressure(.normal)
+            gate.release(image)
+            #expect(await active.value === image)
+            #expect(cache.cachedPhoto(for: item, scale: 2) == nil)
+            #expect(cache.subscriberCount == 0 && gate.access == nil)
+            _ = await cache.image(for: item, request: request) { image }
+            #expect(cache.cachedPhoto(for: item, scale: 1) === image)
+            _ = await cache.image(for: item, request: second) { image }
+            #expect(cache.cachedPhoto(for: item, scale: 1) == nil)
+            #expect(cache.cachedPhoto(for: item, scale: 2) === image)
+        }
+        let end = ContinuousClock.now + .seconds(3)
+        while released != nil && ContinuousClock.now < end { await Task.yield() }
+        #expect(released == nil)
+    }
+}

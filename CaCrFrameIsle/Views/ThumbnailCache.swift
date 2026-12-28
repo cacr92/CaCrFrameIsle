@@ -37,6 +37,37 @@ final class ThumbnailCache {
     private var order: [Key] = []
     private var bytes = 0
     private let byteLimit: Int
+    private var generation: UInt = 0
+    private var canStore = true
+    private var observer: PressureObserver?
+
+    // 只在第一次请求本地缩略图后监听，避免 SwiftUI 临时创建的空缓存持有事件源。
+    private final class PressureObserver {
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .critical], queue: .main)
+
+        @MainActor init(cache: ThumbnailCache) {
+            source.setEventHandler(
+                handler: DispatchWorkItem { [weak cache] in
+                    guard let cache, let event = cache.observer?.source.data else { return }
+                    cache.handlePressure(event)
+                })
+            source.activate()
+        }
+
+        deinit { source.cancel() }
+    }
+
+    func handlePressure(_ event: DispatchSource.MemoryPressureEvent) {
+        if event.contains(.critical) {
+            generation &+= 1
+            canStore = false
+            images.removeAll()
+            order.removeAll()
+            bytes = 0
+        } else if event.contains(.normal) {
+            canStore = true
+        }
+    }
 
     init(byteLimit: Int = 8 * 1024 * 1024) {
         self.byteLimit = byteLimit
@@ -55,6 +86,7 @@ final class ThumbnailCache {
         guard !Task.isCancelled, item.cloud.readable, request.url == item.url else { return nil }
         // 云端项目每次都要重新确认下载状态。
         guard item.cloud == .local else { return await generate() }
+        if observer == nil { observer = PressureObserver(cache: self) }
         let key = Key(item, request)
         if let image = images[key] {
             order.removeAll { $0 == key }
@@ -68,6 +100,7 @@ final class ThumbnailCache {
                     pending[key]?.clients[client] = continuation
                     return
                 }
+                let ticket = canStore ? generation : nil
                 let task = Task { [weak self] in
                     guard !Task.isCancelled else { return }
                     let result = await generate()
@@ -76,23 +109,27 @@ final class ThumbnailCache {
                         let flight = pending.removeValue(forKey: key)
                     else { return }
                     let image = Task.isCancelled ? nil : result
-                    if let image { store(image, for: key) }
+                    if let image { store(image, for: key, ticket: ticket) }
                     for waiter in flight.clients.values { waiter.resume(returning: image) }
                 }
                 pending[key] = Flight(id: client, task: task, clients: [client: continuation])
             }
         } onCancel: {
-            Task { @MainActor in
-                guard let waiter = self.pending[key]?.clients.removeValue(forKey: client) else { return }
-                if self.pending[key]?.clients.isEmpty == true {
-                    self.pending.removeValue(forKey: key)?.task.cancel()
-                }
-                waiter.resume(returning: nil)
-            }
+            Task { @MainActor in self.cancel(client, for: key) }
         }
     }
 
-    private func store(_ image: CGImage, for key: Key) {
+    private func cancel(_ client: UUID, for key: Key) {
+        guard let waiter = pending[key]?.clients.removeValue(forKey: client) else { return }
+        if pending[key]?.clients.isEmpty == true {
+            pending.removeValue(forKey: key)?.task.cancel()
+        }
+        waiter.resume(returning: nil)
+    }
+
+    private func store(_ image: CGImage, for key: Key, ticket: UInt?) {
+        // 压力发生前和压力期间的请求仍交付给订阅者，恢复正常后也不能回填。
+        guard ticket == generation else { return }
         let (cost, overflow) = image.bytesPerRow.multipliedReportingOverflow(by: image.height)
         guard !overflow, cost > 0, cost <= byteLimit else { return }
         while bytes > byteLimit - cost || order.count >= 96 {
