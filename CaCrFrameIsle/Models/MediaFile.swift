@@ -3,12 +3,18 @@ import Darwin
 import ImageIO
 import UniformTypeIdentifiers
 
-/// 每个窗口只允许一张图片正在解码。等待中的请求可被下一次选择替换。
+/// 重型解码串行。旧任务取消但还在 ImageIO 内部时，允许一张受限首图先显示。
 actor PhotoDecoder {
     static let settlingTime: Duration = .milliseconds(150)
     private var lastPhoto: (url: URL, time: ContinuousClock.Instant)?
-    private var current: UUID?
-    private var waiting: (id: UUID, permit: CheckedContinuation<Void, Error>)?
+    private var active: Set<UUID> = []
+    private var cancelled: Set<UUID> = []
+    private struct Request {
+        let id: UUID
+        let firstPass: Bool
+        let permit: CheckedContinuation<Int, Error>
+    }
+    private var waiting: Request?
     var hasWaiter: Bool { waiting != nil }
 
     func firstPassLimit(for url: URL, at now: ContinuousClock.Instant = .now) -> Int {
@@ -20,35 +26,48 @@ actor PhotoDecoder {
         return MediaFile.minimumPreviewLimit
     }
 
-    func run<Value: Sendable>(_ decode: @Sendable () async throws -> Value) async throws -> Value {
-        try Task.checkCancellation()
+    func run<Value: Sendable>(
+        firstPass: Bool = false, _ decode: @Sendable (Int) async throws -> Value
+    ) async throws -> Value {
         let id = UUID()
-        if current != nil {
-            try await withTaskCancellationHandler {
-                try await withCheckedThrowingContinuation { permit in
-                    waiting?.permit.resume(throwing: CancellationError())
-                    waiting = (id, permit)
-                }
-            } onCancel: {
-                Task { await self.cancel(id) }
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            let limit: Int = try await withCheckedThrowingContinuation { permit in
+                waiting?.permit.resume(throwing: CancellationError())
+                waiting = Request(id: id, firstPass: firstPass, permit: permit)
+                grantIfAvailable()
             }
+            defer {
+                active.remove(id)
+                cancelled.remove(id)
+                grantIfAvailable()
+            }
+            try Task.checkCancellation()
+            let result = try await decode(limit)
+            try Task.checkCancellation()
+            return result
+        } onCancel: {
+            Task { await self.cancel(id) }
         }
-        current = id
-        defer {
-            current = waiting?.id
-            waiting?.permit.resume()
-            waiting = nil
-        }
-        try Task.checkCancellation()
-        let result = try await decode()
-        try Task.checkCancellation()
-        return result
+    }
+
+    private func grantIfAvailable() {
+        guard let request = waiting else { return }
+        let limited = !active.isEmpty
+        guard !limited || (request.firstPass && active.count == 1 && active == cancelled) else { return }
+        waiting = nil
+        active.insert(request.id)
+        request.permit.resume(returning: limited ? MediaFile.minimumPreviewLimit : MediaFile.previewLimit)
     }
 
     private func cancel(_ id: UUID) {
-        guard waiting?.id == id else { return }
-        waiting?.permit.resume(throwing: CancellationError())
-        waiting = nil
+        if waiting?.id == id {
+            waiting?.permit.resume(throwing: CancellationError())
+            waiting = nil
+        } else if active.contains(id) {
+            cancelled.insert(id)
+            grantIfAvailable()
+        }
     }
 }
 
@@ -277,10 +296,10 @@ final class MediaFile: Sendable {
         }
 
         let metadata = details
-        return try await decoder.run {
+        return try await decoder.run(firstPass: viewportPixels != nil) { ceiling in
             // 等待解码期间，文件提供商可能已移除本机副本。
             _ = try probe(self.url)
-            return try self.decodePhoto(metadata, maxPixel: maxPixel, viewportPixels: viewportPixels)
+            return try self.decodePhoto(metadata, maxPixel: min(ceiling, maxPixel), viewportPixels: viewportPixels)
         }
     }
 

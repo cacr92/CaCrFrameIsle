@@ -15,7 +15,7 @@ struct PreviewTests {
         let gate = AsyncStream<Void>.makeStream()
         let started = AsyncStream<Void>.makeStream()
         let first = Task {
-            try await decoder.run {
+            try await decoder.run { _ in
                 started.continuation.yield()
                 for await _ in gate.stream { break }
                 return 1
@@ -31,15 +31,15 @@ struct PreviewTests {
             try #require(waiting)
         }
         let obsolete = Task {
-            try await decoder.run {
+            try await decoder.run { _ in
                 Issue.record("已替换的图片不应进入解码")
                 return 2
             }
         }
         try await waitForPending()
-        let latest = Task { try await decoder.run { 3 } }
+        let latest = Task { try await decoder.run { _ in 3 } }
         await #expect(throws: CancellationError.self) { try await obsolete.value }
-        let other = try await PhotoDecoder().run { 4 }
+        let other = try await PhotoDecoder().run { _ in 4 }
         #expect(other == 4)
         let movie = try await MediaFile(fixture("02-video.mp4")).loadPreview(decoder: decoder)
         #expect(movie.details.width == 160)
