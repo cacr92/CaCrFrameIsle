@@ -6,6 +6,16 @@ struct SavedFolder: Identifiable, Equatable, Sendable {
     var path: String
     var bookmark: Data?
     var issue: String?
+    var directoryID: String?
+
+    static func identity(of url: URL) -> String? {
+        var fresh = url
+        fresh.removeAllCachedResourceValues()
+        guard let values = try? fresh.resourceValues(forKeys: [.volumeUUIDStringKey, .fileIdentifierKey]),
+            let volume = values.volumeUUIDString, let number = values.fileIdentifier, number != 0
+        else { return nil }
+        return "\(volume)/\(number)"
+    }
 
     var name: String { (path as NSString).lastPathComponent }
     var parent: String { (path as NSString).deletingLastPathComponent }
@@ -24,11 +34,14 @@ struct SavedFolder: Identifiable, Equatable, Sendable {
         self.id = id
         self.path = path
         bookmark = data
+        directoryID = record["directoryID"] as? String
     }
 
     var record: [String: Any]? {
         guard let bookmark else { return nil }
-        return ["id": id.uuidString, "path": path, "bookmark": bookmark]
+        var value: [String: Any] = ["id": id.uuidString, "path": path, "bookmark": bookmark]
+        value["directoryID"] = directoryID
+        return value
     }
 }
 
@@ -76,7 +89,18 @@ final class FolderCatalog {
         let changed = Set(scan.updates.map(\.id)).union(scan.aliases.keys)
         guard known.allSatisfy({ !changed.contains($0.id) || entries.contains($0) }) else { return false }
         var next = entries.filter { scan.aliases[$0.id] == nil }
+        // 同一新路径可由两个窗口同时首次打开。沿用先登记的授权，不覆盖已移除或重新授权的旧记录。
+        let knownPaths = Set(known.map(\.path))
+        let added = Dictionary(
+            uniqueKeysWithValues: next.filter { !knownPaths.contains($0.path) }.map { ($0.path, $0) })
+        var aliases = scan.aliases
         for entry in scan.updates {
+            if let current = added[entry.path], current.id != entry.id {
+                guard !known.contains(where: { $0.id == entry.id }), current.directoryID == entry.directoryID
+                else { return false }
+                aliases[entry.id] = current.id
+                continue
+            }
             if let index = next.firstIndex(where: { $0.id == entry.id }) {
                 next[index] = entry
             } else {
@@ -85,9 +109,9 @@ final class FolderCatalog {
         }
         guard Set(next.map(\.path)).count == next.count else { return false }
         entries = next
-        if let previous = lastFolder, let replacement = scan.aliases[previous] { lastFolder = replacement }
+        if let previous = lastFolder, let replacement = aliases[previous] { lastFolder = replacement }
         if !restoring && !scan.library.items.isEmpty {
-            lastFolder = scan.library.folder == nil ? nil : scan.updates.first?.id
+            lastFolder = scan.library.folder == nil ? nil : scan.updates.first.map { aliases[$0.id] ?? $0.id }
         }
         save()
         return true

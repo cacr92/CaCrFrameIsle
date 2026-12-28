@@ -5,7 +5,7 @@ import Testing
 
 @MainActor
 struct FolderCatalogTests {
-    private func withFolders(_ run: @MainActor (URL, URL, UserDefaults) async throws -> Void) async throws {
+    func withFolders(_ run: @MainActor (URL, URL, UserDefaults) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let left = root.appending(path: "左/相册", directoryHint: .isDirectory)
@@ -20,7 +20,7 @@ struct FolderCatalogTests {
         try await run(left, right, defaults)
     }
 
-    private func finish(_ browser: BrowserModel) async throws {
+    func finish(_ browser: BrowserModel) async throws {
         let request = try #require(browser.request)
         await browser.load(request)
         #expect(browser.request == nil && !browser.isLoading)

@@ -90,6 +90,7 @@ struct FolderScan: Sendable {
                 let files = try MediaLibrary.contents(of: access)
                 seen[path] = updates.count
                 entry.path = path
+                entry.directoryID = SavedFolder.identity(of: url)
                 if let bookmark = validBookmark(entry, access: access, renew: renew, bookmarks: bookmarks) {
                     entry.bookmark = bookmark
                 } else {
