@@ -96,14 +96,22 @@ struct MediaStrip: View {
         let width: CGFloat
     }
 
+    private struct TilePosition: Identifiable {
+        let index: Int
+        let item: MediaItem
+        var id: URL { item.id }
+    }
+
     private var filmstrip: some View {
         GeometryReader { area in
             let selection = Selection(id: browser.selected?.id, index: browser.index, width: area.size.width)
+            let items = browser.visible
+            let positions = items.indices.lazy.map { TilePosition(index: $0, item: items[$0]) }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 10) {
-                        ForEach(browser.visible) { item in
-                            tile(item)
+                        ForEach(positions) { position in
+                            tile(position.item, at: position.index)
                         }
                     }
                     .frame(minWidth: area.size.width)
@@ -127,11 +135,11 @@ struct MediaStrip: View {
         .frame(height: browser.library?.combined == true ? 112 : 96)
     }
 
-    private func tile(_ item: MediaItem) -> some View {
+    private func tile(_ item: MediaItem, at index: Int) -> some View {
         let selected = browser.selected?.id == item.id
         let origin = browser.library?.combined == true ? item.folderAccess?.url.lastPathComponent : nil
         return Button {
-            browser.select(item.id)
+            browser.select(item.id, at: index)
         } label: {
             VStack(spacing: 5) {
                 Thumbnail(item: item, videos: videos, cache: thumbnails)

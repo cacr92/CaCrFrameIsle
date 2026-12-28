@@ -65,14 +65,23 @@ struct BrowserTests {
             browser.select(items[target].url)
             #expect(browser.index == target && browser.selected?.id == items[target].url)
         }
+        for target in [0, 9999, 25, 9990, 9990] {
+            browser.select(items[target].url, at: target)
+            #expect(browser.index == target)
+        }
         browser.query = "IMG_999"
         await browser.filterTask?.value
         #expect(browser.index == 1 && browser.visible.count == 11)
+        browser.select(items[9999].url, at: 9999)
+        #expect(browser.index == 10)
+        browser.select(items[9991].url, at: 0)
+        #expect(browser.index == 2)
         browser.select(items[999].url)
         #expect(browser.index == 0)
         browser.select(items[9990].url)
         browser.select(nil)
-        browser.select(items[9989].url)
+        browser.select(items[9989].url, at: 0)
+        browser.select(directory.appending(path: "other/IMG_999.jpg"), at: -1)
         #expect(browser.index == 1 && browser.selected?.url == items[9990].url)
     }
 

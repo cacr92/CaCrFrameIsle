@@ -263,9 +263,14 @@ final class BrowserModel {
 }
 
 extension BrowserModel {
-    func select(_ url: URL?) {
+    func select(_ url: URL?, at position: Int? = nil) {
         guard let url else { return }
         let items = visible
+        // 点击来自旧的筛选或目录快照时，位置只作提示，始终以完整地址为准。
+        if let position, items.indices.contains(position), items[position].id == url {
+            if index != position { index = position }
+            return
+        }
         if let current = index, items.indices.contains(current) {
             if items[current].id == url { return }
             for candidate in [current + 1, current - 1]
