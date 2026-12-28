@@ -4,6 +4,7 @@ import Foundation
 @MainActor @Observable
 final class BrowserModel {
     let folders: FolderCatalog
+    let paging = PhotoPaging()
 
     init(folders: FolderCatalog = FolderCatalog()) {
         self.folders = folders
@@ -160,6 +161,7 @@ final class BrowserModel {
             return
         }
         let remaining = library.combined ? library.items.filter { $0.folderAccess?.url.path != entry.path } : []
+        paging.reset()
         if remaining.isEmpty {
             automaticRefresh = false
             filterTask?.cancel()
@@ -246,6 +248,7 @@ final class BrowserModel {
     }
 
     func display(_ result: MediaLibrary) {
+        if library?.id != result.id { paging.reset() }
         if let previous = library, previous.id == result.id {
             library = result
             refilter(refreshing: previous)
@@ -268,18 +271,27 @@ extension BrowserModel {
         let items = visible
         // 点击来自旧的筛选或目录快照时，位置只作提示，始终以完整地址为准。
         if let position, items.indices.contains(position), items[position].id == url {
-            if index != position { index = position }
+            if index != position { select(at: position) }
             return
         }
         if let current = index, items.indices.contains(current) {
             if items[current].id == url { return }
             for candidate in [current + 1, current - 1]
             where items.indices.contains(candidate) && items[candidate].id == url {
-                index = candidate
+                select(at: candidate)
                 return
             }
         }
-        if let match = items.firstIndex(where: { $0.id == url }) { index = match }
+        if let match = items.firstIndex(where: { $0.id == url }) { select(at: match) }
+    }
+
+    private func select(at next: Int) {
+        if let index, let selected, abs(index - next) == 1 {
+            paging.prepare(from: selected, to: visible[next])
+        } else {
+            paging.reset()
+        }
+        index = next
     }
 
     func canOpenCompanion(of item: MediaItem) -> Bool {
@@ -300,7 +312,7 @@ extension BrowserModel {
     }
 
     func move(by offset: Int) {
-        if canMove(by: offset) { index = index.map { $0 + offset } }
+        if let index, canMove(by: offset) { select(at: index + offset) }
     }
 
     private func refilter(refreshing previous: MediaLibrary? = nil) {
@@ -328,6 +340,7 @@ extension BrowserModel {
     private func apply(_ matches: [MediaItem], refreshing previous: MediaLibrary?) {
         let old = visible
         let selection = selected
+        defer { if selection?.previewID != selected?.previewID { paging.reset() } }
         visible = matches
         if let match = visible.firstIndex(where: { $0.id == selection?.id }) {
             index = match

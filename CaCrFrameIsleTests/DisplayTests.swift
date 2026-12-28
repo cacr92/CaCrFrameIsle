@@ -117,3 +117,94 @@ extension PreviewTests {
         #expect(view.magnification == scale)
     }
 }
+
+extension ViewerTests {
+    @Test func adjacentPhotosRestoreManualViewportOnlyWhenEnabled() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let urls = ["第一张.png", "第二张.png"].map { folder.appending(path: $0) }
+        for destination in urls { try FileManager.default.copyItem(at: url, to: destination) }
+        let browser = BrowserModel()
+        browser.display(try await MediaLibrary.read(urls))
+        try await withWindow(browser) { window, host in
+            window.appearance = NSAppearance(named: .aqua)
+            let first = try await rendered(PhotoScrollView.self, in: host) {
+                $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
+            }
+            #expect(!browser.paging.enabled)
+            browser.paging.enabled = true
+            #expect(!BrowserModel().paging.enabled)
+            first.zoom(by: 12 / first.magnification)
+            first.pan(.began, translation: .zero)
+            first.pan(.ended, translation: CGPoint(x: 11, y: -15))
+            let position = first.contentView.bounds
+            try #require(position.width < 128 && position.height < 128)
+            browser.move(by: 1)
+            let second = try await rendered(PhotoScrollView.self, in: host) {
+                $0 !== first && $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
+            }
+            try await Task.sleep(for: .milliseconds(450))
+            try recordLayout(host, name: "NextPhoto.png")
+            #expect(second.source != nil && browser.index == 1)
+            #expect(abs(second.magnification - 12) < 0.001)
+            let restored = second.contentView.bounds
+            #expect(abs(restored.midX - position.midX) < 1 && abs(restored.midY - position.midY) < 1)
+            let expected = MediaFile.pixelLimit(for: 128 * 12, scale: window.backingScaleFactor)
+            #expect(second.controls?.pixelLimit == expected)
+            #expect(second.source?.width == 128 && second.source?.height == 128)
+            second.fit()
+            browser.select(urls[0], at: 0)
+            let back = try await rendered(PhotoScrollView.self, in: host) {
+                $0 !== second && $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
+            }
+            #expect(back.manualPosition == nil && back.controls?.scale == 1)
+        }
+    }
+}
+
+extension PreviewTests {
+    @MainActor @Test(arguments: ["关闭", "旋转", "方向", "尺寸", "视频", "跳转", "目录", "快速切换", "相邻"])
+    func pagingDiscardsIncompatibleViewports(_ scenario: String) async throws {
+        let source = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let result = try await MediaFile(source).loadPreview()
+        guard case .photo(let image) = result.preview else {
+            Issue.record("缺少翻页测试图片")
+            return
+        }
+        let items = (0..<3).map { index in
+            MediaItem(
+                url: source.appendingPathExtension(String(index)),
+                kind: scenario == "视频" && index == 1 ? .movie : .photo, folderAccess: nil)
+        }
+        let browser = BrowserModel()
+        browser.display(MediaLibrary(id: UUID(), items: items, folder: nil))
+        let paging = browser.paging
+        paging.enabled = true
+        let size = CGSize(width: 128, height: 128)
+        let first = PhotoScrollView(frame: CGRect(x: 0, y: 0, width: 72, height: 84))
+        first.show(image)
+        paging.attach(first, page: .init(version: items[0].previewID, size: size, orientation: 1))
+        if scenario == "旋转" { first.rotate() }
+        first.zoom(by: 3)
+        browser.select(items[scenario == "跳转" ? 2 : 1].id)
+        if scenario == "快速切换" { browser.move(by: 1) }
+        if scenario == "关闭" { paging.enabled = false }
+        if scenario == "目录" { browser.display(MediaLibrary(id: UUID(), items: [items[1]], folder: nil)) }
+        let target = try #require(browser.selected)
+        let next = PhotoScrollView(frame: first.frame)
+        let page = PhotoPaging.Page(
+            version: target.previewID, size: scenario == "尺寸" ? CGSize(width: 127, height: 128) : size,
+            orientation: scenario == "方向" ? 3 : 1)
+        paging.attach(next, page: page)
+        #expect((next.pendingPosition != nil) == (scenario == "相邻"))
+        let repeated = PhotoScrollView(frame: first.frame)
+        paging.attach(repeated, page: page)
+        #expect(repeated.pendingPosition == nil)
+    }
+}

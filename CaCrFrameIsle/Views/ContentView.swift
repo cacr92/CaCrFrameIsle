@@ -119,7 +119,8 @@ private struct MediaBrowser: View {
             if let item = browser.selected {
                 MediaPreview(
                     item: item, decoder: decoder, showInfo: inspector, thumbnails: thumbnails,
-                    origin: browser.library?.sourceName(for: item), immersive: browser.immersive,
+                    origin: browser.library?.sourceName(for: item), paging: browser.paging,
+                    immersive: browser.immersive,
                     viewingControls: controls, manualRefreshID: browser.manualRefreshID,
                     onSettled: browser.isArrival(item)
                         ? { browser.finishArrival(item, stamp: $0) } : nil,

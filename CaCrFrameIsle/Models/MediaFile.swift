@@ -95,6 +95,7 @@ final class MediaFile: Sendable {
         var modified: Date?
         var width: Int?
         var height: Int?
+        var orientation = 1
         var duration: TimeInterval?
         var imageType: UTType?
         var bitDepth: Int?
@@ -322,6 +323,7 @@ final class MediaFile: Sendable {
             let (width, height) = Self.dimensions(info)
         else { throw PreviewFailure(status: CGImageSourceGetStatus(source)) }
         let orientation = info[kCGImagePropertyOrientation] as? Int ?? 1
+        details.orientation = orientation
         let rotated = (5...8).contains(orientation)
         let (displayWidth, displayHeight) = rotated ? (height, width) : (width, height)
         details.width = displayWidth

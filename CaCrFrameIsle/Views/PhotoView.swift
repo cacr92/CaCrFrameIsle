@@ -11,6 +11,9 @@ struct PhotoView: NSViewRepresentable {
     let image: CGImage
     let controls: PhotoControls
     let originalSize: CGSize?
+    var paging: PhotoPaging?
+    var version: MediaItem.PreviewID?
+    var orientation = 1
     var showCheckerboard = false
 
     func makeNSView(context: Context) -> PhotoScrollView {
@@ -19,6 +22,9 @@ struct PhotoView: NSViewRepresentable {
         scroll.controls = controls
         scroll.showCheckerboard = showCheckerboard
         scroll.show(image, originalSize: originalSize)
+        if let version, let originalSize {
+            paging?.attach(scroll, page: .init(version: version, size: originalSize, orientation: orientation))
+        }
         return scroll
     }
 
@@ -52,6 +58,7 @@ final class PhotoScrollView: NSScrollView {
     private var turns = 0
     private var fittedSize = CGSize.zero
     private var dragOrigin: CGPoint?
+    var pendingPosition: PhotoPaging.Position?
 
     weak var controls: PhotoControls?
     private var canvas = CGSize.zero
@@ -83,6 +90,7 @@ final class PhotoScrollView: NSScrollView {
         let ratio = min(1, CGFloat(MediaFile.previewLimit) / max(size.width, size.height))
         canvas = CGSize(width: max(1, size.width * ratio), height: max(1, size.height * ratio))
         requested = 0
+        pendingPosition = nil
         if source == nil {
             let click = NSClickGestureRecognizer(target: self, action: #selector(doubleClick(_:)))
             click.numberOfClicksRequired = 2
@@ -113,6 +121,7 @@ final class PhotoScrollView: NSScrollView {
     }
 
     func rotate() {
+        pendingPosition = nil
         turns = (turns + 1) % 4
         updateImage()
     }
@@ -156,6 +165,7 @@ final class PhotoScrollView: NSScrollView {
     override func layout() {
         super.layout()
         if sizing != .manual && fittedSize != bounds.size { resizePhoto() }
+        restorePositionIfReady()
         requestDetail()
     }
 
@@ -166,6 +176,7 @@ final class PhotoScrollView: NSScrollView {
     }
 
     func fit() {
+        pendingPosition = nil
         sizing = .fit
         resizePhoto()
     }
@@ -308,5 +319,30 @@ extension PhotoScrollView {
         let steps = min(1, max(-1, precise ? delta.y / 100 : delta.y))
         zoom(by: pow(1.2, steps), at: point)
         return true
+    }
+}
+
+extension PhotoScrollView {
+    var manualPosition: PhotoPaging.Position? {
+        let rect = contentView.bounds
+        guard sizing == .manual, turns == 0, canvas.width > 0, canvas.height > 0,
+            rect.width > 0, rect.height > 0
+        else { return nil }
+        let center = CGPoint(x: rect.midX / canvas.width, y: rect.midY / canvas.height)
+        return .init(scale: magnification / nativeScale, center: center)
+    }
+
+    private func restorePositionIfReady() {
+        guard let position = pendingPosition, window != nil, !bounds.isEmpty,
+            !contentView.bounds.isEmpty, !photo.frame.isEmpty
+        else { return }
+        pendingPosition = nil
+        zoom(toPixelScale: position.scale)
+        var rect = contentView.bounds
+        rect.origin = CGPoint(
+            x: position.center.x * canvas.width - rect.width / 2,
+            y: position.center.y * canvas.height - rect.height / 2)
+        contentView.scroll(to: contentView.constrainBoundsRect(rect).origin)
+        reflectScrolledClipView(contentView)
     }
 }

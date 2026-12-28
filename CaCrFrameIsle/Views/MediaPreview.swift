@@ -35,6 +35,7 @@ struct MediaPreview: View {
     var thumbnails: ThumbnailCache?
     var probe: MediaFile.Probe = MediaFile.localSize
     var origin: String?
+    var paging: PhotoPaging?
     var immersive = false
     var viewingControls: ViewingControls?
     var manualRefreshID: UUID?
@@ -88,6 +89,7 @@ struct MediaPreview: View {
                     let limit = controls.pixelLimit
                     PhotoView(
                         image: image, controls: controls, originalSize: originalSize,
+                        paging: paging, version: item.previewID, orientation: details?.orientation ?? 1,
                         showCheckerboard: showCheckerboard && details?.hasAlpha == true
                     )
                     .accessibilityLabel(item.name)
@@ -137,7 +139,8 @@ struct MediaPreview: View {
         .overlay(alignment: .bottom) {
             if image != nil {
                 PhotoTools(
-                    controls: controls, hasAlpha: details?.hasAlpha == true, showCheckerboard: $showCheckerboard
+                    controls: controls, hasAlpha: details?.hasAlpha == true, showCheckerboard: $showCheckerboard,
+                    paging: paging
                 )
                 .onHover { hovering in
                     if immersive { viewingControls?.hovering = hovering }

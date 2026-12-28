@@ -4,6 +4,7 @@ struct PhotoTools: View {
     let controls: PhotoControls
     let hasAlpha: Bool
     @Binding var showCheckerboard: Bool
+    var paging: PhotoPaging?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -51,6 +52,12 @@ struct PhotoTools: View {
             Divider()
             ForEach([25, 50, 100, 200, 400], id: \.self) { percent in
                 Button("\(percent)%") { controls.scroll?.zoom(toPixelScale: CGFloat(percent) / 100) }
+            }
+            if let paging {
+                @Bindable var options = paging
+                Divider()
+                Toggle("翻页保持缩放", isOn: $options.enabled)
+                    .accessibilityIdentifier("keepZoom")
             }
         } label: {
             HStack(spacing: 4) {
