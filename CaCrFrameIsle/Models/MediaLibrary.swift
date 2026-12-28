@@ -123,6 +123,30 @@ struct MediaItem: Identifiable, Sendable {
         let cloud: CloudState
         let identifier: FileIdentity?
         let unknown: UUID?
+
+        // 只在实际读图时复核目录快照中已知的字段，未知版本的随机标识不能用于文件比较。
+        func checking(_ probe: @escaping MediaFile.Probe) -> MediaFile.Probe {
+            { path in
+                try Task.checkCancellation()
+                let bytes = try probe(path)
+                guard path == url, size == nil || size == Int(exactly: bytes) else {
+                    throw MediaFile.PreviewFailure.unreadable
+                }
+                guard modified != nil || created != nil || identifier != nil else { return bytes }
+                var fresh = path
+                fresh.removeAllCachedResourceValues()
+                let values = try fresh.resourceValues(forKeys: [
+                    .fileIdentifierKey, .volumeIdentifierKey, .fileResourceIdentifierKey,
+                    .creationDateKey, .contentModificationDateKey, .fileSizeKey,
+                ])
+                guard size == nil || values.fileSize == size,
+                    modified == nil || values.contentModificationDate == modified,
+                    created == nil || values.creationDate == created,
+                    identifier == nil || FileIdentity(values) == identifier
+                else { throw MediaFile.PreviewFailure.unreadable }
+                return bytes
+            }
+        }
     }
 
     // 即使文件标识未变，刷新也允许重试上一次未确认的云端请求。

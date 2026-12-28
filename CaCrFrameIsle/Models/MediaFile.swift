@@ -266,7 +266,7 @@ final class MediaFile: Sendable {
     func loadPreview(
         decoder: PhotoDecoder = PhotoDecoder(), maxPixel: Int = MediaFile.previewLimit,
         viewportPixels: CGSize? = nil, cloud: CloudState = .local,
-        probe: @escaping Probe = MediaFile.localSize,
+        expected: MediaItem.PreviewID? = nil, probe: @escaping Probe = MediaFile.localSize,
         recheck: @Sendable (URL) -> CloudState = CloudState.readStatus
     ) async throws -> Loaded {
         try Task.checkCancellation()
@@ -298,8 +298,12 @@ final class MediaFile: Sendable {
         let metadata = details
         return try await decoder.run(firstPass: viewportPixels != nil) { ceiling in
             // 等待解码期间，文件提供商可能已移除本机副本。
-            _ = try probe(self.url)
-            return try self.decodePhoto(metadata, maxPixel: min(ceiling, maxPixel), viewportPixels: viewportPixels)
+            let verify = expected?.checking(probe) ?? probe
+            _ = try verify(self.url)
+            let result = try self.decodePhoto(
+                metadata, maxPixel: min(ceiling, maxPixel), viewportPixels: viewportPixels)
+            if expected != nil { _ = try verify(self.url) }
+            return result
         }
     }
 

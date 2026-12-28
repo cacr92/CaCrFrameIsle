@@ -57,3 +57,66 @@ extension ViewerTests {
     }
 
 }
+
+extension ViewerTests {
+    @Test func replacementDuringGenerationCannotPopulateOldCacheOrUpgrade() async throws {
+        let original = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let data = try Data(contentsOf: original)
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        func replace() throws {
+            try data.write(to: url, options: .atomic)
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)], ofItemAtPath: url.path)
+        }
+        try replace()
+        let library = try await MediaLibrary.read([url])
+        let old = try #require(library.items.first)
+        let cache = ThumbnailCache()
+        let request = ThumbnailRequest(url: url, scale: 1, version: old.previewID)
+        let sample = await request.localPhotoThumbnail()
+        let image = try #require(sample)
+        let stale = await cache.image(for: old, request: request) {
+            await request.load(access: nil) { _ in
+                try replace()
+                return image
+            }
+        }
+        #expect(stale == nil && cache.cachedPhoto(for: old, scale: 1) == nil)
+        let fresh = try await MediaLibrary.read([url])
+        let current = try #require(fresh.items.first)
+        #expect(current.previewID.size == old.previewID.size)
+        #expect(current.previewID.modified == old.previewID.modified)
+        #expect(current.previewID.identifier != old.previewID.identifier)
+        await #expect(throws: MediaFile.PreviewFailure.unreadable) {
+            _ = try await MediaFile(url).loadPreview(expected: old.previewID)
+        }
+        let recovered = try await MediaFile(url).loadPreview(expected: current.previewID)
+        #expect(recovered.details.bytes == data.count)
+        let result = await request.load(access: nil) { _ in
+            Issue.record("旧版本不应启动 Quick Look")
+            return image
+        }
+        #expect(result == nil)
+    }
+
+    @Test func fileRevisionRejectsModifiedBytesAndLinks() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data([1, 2]).write(to: url)
+        let library = try await MediaLibrary.read([url])
+        let old = try #require(library.items.first)
+        let verify = old.previewID.checking(MediaFile.localSize)
+        #expect(try verify(url) == 2)
+        try Data([1, 2, 3]).write(to: url)
+        #expect(throws: MediaFile.PreviewFailure.unreadable) { try verify(url) }
+        try FileManager.default.removeItem(at: url)
+        let target = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        try FileManager.default.createSymbolicLink(at: url, withDestinationURL: target)
+        #expect(throws: MediaFile.PreviewFailure.unreadable) { try verify(url) }
+    }
+}

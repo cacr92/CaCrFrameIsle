@@ -149,6 +149,7 @@ struct ThumbnailRequest: Equatable, Sendable {
     let scale: CGFloat
     var kind: MediaKind = .photo
     var size = CGSize(width: 80, height: 80)
+    var version: MediaItem.PreviewID?
 
     @MainActor
     func load(
@@ -176,7 +177,8 @@ struct ThumbnailRequest: Equatable, Sendable {
         guard await quickLook.acquire() else { return nil }
         let grant = access ?? MediaFile(url)
         defer { withExtendedLifetime(grant) {} }
-        let result = await representation(cloud: cloud, probe: probe, generate: generate, cancel: cancel)
+        let verify = version?.checking(probe) ?? probe
+        let result = await representation(cloud: cloud, probe: verify, generate: generate, cancel: cancel)
         await quickLook.release()
         guard !Task.isCancelled else { return nil }
         switch result {
@@ -188,16 +190,26 @@ struct ThumbnailRequest: Equatable, Sendable {
                 (error as NSError).underlyingErrors.isEmpty
             else { return nil }
             if kind == .photo, cloud == .local, failure.code == .generationFailed, let photos {
-                return await photos.run { await localPhotoThumbnail(probe: probe) }
+                return await photos.run {
+                    let image = await localPhotoThumbnail(probe: verify)
+                    return await validated(image, probe: verify)
+                }
             }
         case .success(nil):
             break
         }
         guard kind == .movie, let videos else { return nil }
         return await videos.run {
-            guard await cloud.canRead(url, probe: probe) else { return nil }
-            return await VideoThumbnails.frame(url: url, size: size, scale: scale)
+            guard await cloud.canRead(url, probe: verify) else { return nil }
+            let image = await VideoThumbnails.frame(url: url, size: size, scale: scale)
+            return await validated(image, probe: verify)
         }
+    }
+
+    private func validated(_ image: CGImage?, probe: MediaFile.Probe) async -> CGImage? {
+        guard let image, !Task.isCancelled else { return nil }
+        guard version == nil || (try? probe(url)) != nil else { return nil }
+        return image
     }
 
     @MainActor private func representation(
@@ -220,6 +232,7 @@ struct ThumbnailRequest: Equatable, Sendable {
             } onCancel: {
                 Task { @MainActor in stop() }
             }
+            if let image, await validated(image, probe: probe) == nil { return .failure(CancellationError()) }
             return .success(image)
         } catch {
             return .failure(error)
@@ -247,7 +260,7 @@ struct Thumbnail: View {
     @State private var preview: CGImage?
 
     var body: some View {
-        let request = ThumbnailRequest(url: item.url, scale: scale, kind: item.kind)
+        let request = ThumbnailRequest(url: item.url, scale: scale, kind: item.kind, version: item.previewID)
         ZStack {
             if let preview {
                 ThumbnailImage(image: preview, scale: scale)

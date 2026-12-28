@@ -179,7 +179,7 @@ struct MediaPreview: View {
         do {
             try await Task.sleep(for: PhotoDecoder.settlingTime)
             let result = try await file.loadPreview(
-                decoder: decoder, maxPixel: limit, cloud: item.cloud, probe: probe)
+                decoder: decoder, maxPixel: limit, cloud: item.cloud, expected: item.previewID, probe: probe)
             try Task.checkCancellation()
             guard controls.pixelLimit == limit, self.file === file,
                 result.details.width == details?.width, result.details.height == details?.height,
