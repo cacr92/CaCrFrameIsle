@@ -208,3 +208,67 @@ extension PreviewTests {
         #expect(repeated.pendingPosition == nil)
     }
 }
+
+extension ViewerTests {
+    @Test func videoInspectorKeepsTrackFieldsTogether() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let item = MediaItem(url: folder.appending(path: "片段.mov"), kind: .movie, folderAccess: nil)
+        let details = MediaFile.Details(bytes: 96000, width: 160, height: 90, duration: 1)
+        var format = AudioStreamBasicDescription()
+        format.mSampleRate = 48_000
+        format.mFormatID = kAudioFormatMPEG4AAC
+        format.mChannelsPerFrame = 2
+        let tracks = VideoTrackInfo(
+            subtypes: [kCMVideoCodecType_H264], rate: 12, estimatedDataRate: 68_512,
+            audio: .init(count: 2, format: format))
+        let inspector = MediaInfoView(item: item, details: details, trackInfo: tracks)
+        let host = NSHostingView(rootView: inspector.background(Color(nsColor: .windowBackgroundColor)))
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 320, height: 680),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = host
+        defer {
+            window.contentView = nil
+            #expect(host.window == nil && !window.isVisible && !window.isKeyWindow)
+        }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(350))
+        try recordLayout(host, name: "VideoInfo.png")
+    }
+}
+
+extension PreviewTests {
+    @Test func realStereoAudioFormatIsReadWithoutPlayback() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".caf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {
+            let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
+            let file = try AVAudioFile(forWriting: url, settings: format.settings)
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800))
+            buffer.frameLength = 4800
+            let data = try #require(buffer.floatChannelData)
+            for channel in 0..<2 { data[channel].update(repeating: 0, count: 4800) }
+            try file.write(from: buffer)
+        }
+        let audio = try #require(await VideoTrackInfo.readAudio(from: AVURLAsset(url: url)))
+        #expect(audio.count == 1 && audio.codec == "PCM")
+        #expect(audio.channels == 2 && audio.sampleRate == 48_000)
+    }
+
+    @Test func missingOrInvalidTrackDataStaysIndependent() throws {
+        #expect(VideoTrackInfo.Audio(count: 0, format: nil) == nil)
+        let unavailable = try #require(VideoTrackInfo.Audio(count: 3, format: nil))
+        #expect(unavailable.count == 3 && unavailable.codec == nil && unavailable.sampleRate == nil)
+        for invalid: Float in [-1, 0, .nan, .infinity] {
+            var format = AudioStreamBasicDescription()
+            format.mFormatID = kAudioFormatMPEG4AAC
+            format.mSampleRate = Double(invalid)
+            let audio = try #require(VideoTrackInfo.Audio(count: 2, format: format))
+            let info = VideoTrackInfo(subtypes: [], rate: 12, estimatedDataRate: invalid, audio: audio)
+            #expect(info.audio?.codec == "AAC" && info.audio?.count == 2)
+            #expect(info.audio?.channels == nil && info.audio?.sampleRate == nil)
+            #expect(info.estimatedDataRate == nil && info.nominalRate == 12)
+        }
+    }
+}

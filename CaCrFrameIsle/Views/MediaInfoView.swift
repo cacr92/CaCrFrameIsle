@@ -62,6 +62,34 @@ struct MediaInfoView: View {
         .padding(.top, 16)
     }
 
+    @ViewBuilder private func tracks(_ info: VideoTrackInfo) -> some View {
+        if !info.codecs.isEmpty || info.nominalRate != nil || info.estimatedDataRate != nil {
+            Section("视频轨道") {
+                if !info.codecs.isEmpty {
+                    LabeledContent("视频编码", value: info.codecs.joined(separator: "、"))
+                }
+                if let rate = info.nominalRate {
+                    let value = rate.formatted(.number.precision(.fractionLength(0...3)))
+                    LabeledContent("标称帧率", value: "\(value) fps")
+                        .help("视频轨标称值，逐场存储的视频可能报告场率。")
+                }
+                if let rate = info.estimatedDataRate {
+                    let value = (rate / 1000).formatted(.number.precision(.fractionLength(0...2)))
+                    LabeledContent("估算码率", value: rate < 1000 ? "\(rate.formatted()) bit/s" : "\(value) kb/s")
+                        .help("仅指首条视频轨，不含音频。")
+                }
+            }
+        }
+        if let audio = info.audio {
+            Section(audio.count > 1 ? "音频轨道 · 首轨信息" : "音频轨道") {
+                LabeledContent("音轨数量", value: String(audio.count))
+                if let codec = audio.codec { LabeledContent("音频编码", value: codec) }
+                if let count = audio.channels { LabeledContent("声道数", value: String(count)) }
+                if let rate = audio.sampleRate { LabeledContent("采样率", value: "\(rate.formatted()) Hz") }
+            }
+        }
+    }
+
     private var properties: some View {
         Form {
             Section("文件信息") {
@@ -89,18 +117,7 @@ struct MediaInfoView: View {
                     if let profile = details.profile { LabeledContent("色彩描述文件", value: profile) }
                 }
             }
-            if let trackInfo, item.kind == .movie, !trackInfo.codecs.isEmpty || trackInfo.nominalRate != nil {
-                Section("视频轨道") {
-                    if !trackInfo.codecs.isEmpty {
-                        LabeledContent("视频编码", value: trackInfo.codecs.joined(separator: "、"))
-                    }
-                    if let rate = trackInfo.nominalRate {
-                        let value = rate.formatted(.number.precision(.fractionLength(0...3)))
-                        LabeledContent("标称帧率", value: "\(value) fps")
-                            .help("视频轨标称值，逐场存储的视频可能报告场率。")
-                    }
-                }
-            }
+            if let trackInfo, item.kind == .movie { tracks(trackInfo) }
             if let details, item.kind == .photo, details.hasCaptureInfo {
                 Section("拍摄信息") {
                     if let captured = details.captured { LabeledContent("时间", value: captured) }

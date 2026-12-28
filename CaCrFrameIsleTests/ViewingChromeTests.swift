@@ -148,6 +148,8 @@ extension ViewerTests {
         await movie.loadTrackInfo()
         #expect(movie.trackInfo?.codecs == ["H.264"])
         #expect(movie.trackInfo?.nominalRate == 12)
+        #expect(movie.trackInfo?.audio == nil)
+        #expect((movie.trackInfo?.estimatedDataRate ?? 0) > 0)
         #expect(player === movie.player && item === player.currentItem)
         movie.prepare(AVURLAsset(url: url), source: MediaFile(url), folder: nil)
         #expect(movie.trackInfo == nil && player.currentItem == nil)

@@ -18,24 +18,47 @@ struct VideoTrackInfo: Sendable {
     let codecs: [String]
     let nominalRate: Float?
 
-    init(subtypes: [FourCharCode], rate: Float?) {
-        var names: [String] = []
-        for code in subtypes {
-            let bytes = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: code >> $0) }
-            guard bytes.allSatisfy({ (32...126).contains($0) }) else { continue }
-            guard let tag = String(bytes: bytes, encoding: .ascii)?.trimmingCharacters(in: .whitespaces) else {
-                continue
-            }
-            let name =
-                switch tag {
-                case "avc1", "avc3": "H.264"
-                case "hvc1", "hev1": "HEVC"
-                default: tag
-                }
-            if !name.isEmpty && !names.contains(name) { names.append(name) }
+    let estimatedDataRate: Float?
+    let audio: Audio?
+
+    struct Audio: Sendable {
+        let count: Int
+        let codec: String?
+        let channels: UInt32?
+        let sampleRate: Double?
+
+        init?(count: Int, format: AudioStreamBasicDescription?) {
+            guard count > 0 else { return nil }
+            self.count = count
+            codec = format.flatMap { VideoTrackInfo.codecName($0.mFormatID) }
+            channels = format.flatMap { $0.mChannelsPerFrame > 0 ? $0.mChannelsPerFrame : nil }
+            sampleRate = format.flatMap { $0.mSampleRate.isFinite && $0.mSampleRate > 0 ? $0.mSampleRate : nil }
         }
+    }
+
+    init(subtypes: [FourCharCode], rate: Float?, estimatedDataRate: Float? = nil, audio: Audio? = nil) {
+        var names: [String] = []
+        for name in subtypes.compactMap(Self.codecName) where !names.contains(name) { names.append(name) }
         codecs = names
         nominalRate = rate.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        self.estimatedDataRate = estimatedDataRate.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        self.audio = audio
+    }
+
+    private static func codecName(_ code: FourCharCode) -> String? {
+        let bytes = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: code >> $0) }
+        guard bytes.allSatisfy({ (32...126).contains($0) }),
+            let tag = String(bytes: bytes, encoding: .ascii)?.trimmingCharacters(in: .whitespaces), !tag.isEmpty
+        else { return nil }
+        switch tag {
+        case "avc1", "avc3": return "H.264"
+        case "hvc1", "hev1": return "HEVC"
+        case "aac": return "AAC"
+        case "lpcm": return "PCM"
+        case "alac": return "ALAC"
+        case ".mp3": return "MP3"
+        default: return tag
+        }
     }
 
     static func read(from asset: AVAsset) async -> Self? {
@@ -45,7 +68,23 @@ struct VideoTrackInfo: Sendable {
         let formats = try? await track.load(.formatDescriptions)
         guard !Task.isCancelled else { return nil }
         let rate = try? await track.load(.nominalFrameRate)
-        return Self(subtypes: formats?.map { CMFormatDescriptionGetMediaSubType($0) } ?? [], rate: rate)
+        guard !Task.isCancelled else { return nil }
+        let estimate = try? await track.load(.estimatedDataRate)
+        let audio = await readAudio(from: asset)
+        guard !Task.isCancelled else { return nil }
+        return Self(
+            subtypes: formats?.map { CMFormatDescriptionGetMediaSubType($0) } ?? [],
+            rate: rate, estimatedDataRate: estimate, audio: audio)
+    }
+
+    static func readAudio(from asset: AVAsset) async -> Audio? {
+        guard !Task.isCancelled, let tracks = try? await asset.loadTracks(withMediaType: .audio),
+            let first = tracks.first, !Task.isCancelled
+        else { return nil }
+        let formats = try? await first.load(.formatDescriptions)
+        guard !Task.isCancelled else { return nil }
+        let format = formats?.first.flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee }
+        return Audio(count: tracks.count, format: format)
     }
 }
 
