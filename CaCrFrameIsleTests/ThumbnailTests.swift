@@ -252,3 +252,85 @@ extension PreviewTests {
         }
     }
 }
+
+@MainActor
+private final class ThumbnailGate {
+    private var permit: CheckedContinuation<CGImage?, Never>?
+    weak var access: MediaFile?
+    private(set) var cancelled: Bool?
+    private(set) var starts = 0
+
+    func generate(_ url: URL) async -> CGImage? {
+        starts += 1
+        guard starts == 1 else {
+            Issue.record("同键请求不应重复生成")
+            return nil
+        }
+        let grant = MediaFile(url)
+        access = grant
+        defer { withExtendedLifetime(grant) {} }
+        // 故意等到测试释放后才响应，模拟已经提交给系统的请求。
+        let value = await withCheckedContinuation { permit = $0 }
+        cancelled = Task.isCancelled
+        return value
+    }
+
+    func release(_ image: CGImage?) {
+        permit?.resume(returning: image)
+        permit = nil
+    }
+
+    func wait(ready: Bool) async throws {
+        let end = ContinuousClock.now + .seconds(5)
+        while (ready ? permit == nil : cancelled == nil || access != nil) && ContinuousClock.now < end {
+            await Task.yield()
+        }
+        try #require(ready ? permit != nil && access != nil : cancelled != nil && access == nil)
+    }
+}
+
+extension PreviewTests {
+    @MainActor @Test(arguments: [true, false])
+    func lateThumbnailCannotEndOrReplaceNewGeneration(oldFirst: Bool) async throws {
+        let url = try #require(
+            Bundle(for: ViewerFixtures.self).url(
+                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let item = MediaItem(url: url, kind: .photo, folderAccess: nil)
+        let request = ThumbnailRequest(url: url, scale: 1)
+        let cache = ThumbnailCache()
+        let old = ThumbnailGate()
+        let fresh = ThumbnailGate()
+        defer {
+            old.release(nil)
+            fresh.release(nil)
+        }
+        let stale = try #require(await request.localPhotoThumbnail())
+        let image = try #require(await request.localPhotoThumbnail())
+        try #require(stale !== image)
+        func subscribe(_ gate: ThumbnailGate) -> Task<CGImage?, Never> {
+            Task { await cache.image(for: item, request: request) { await gate.generate(url) } }
+        }
+        let first = subscribe(old)
+        try await old.wait(ready: true)
+        first.cancel()
+        #expect(await first.value == nil)
+        #expect(cache.subscriberCount == 0 && old.access != nil)
+        let second = subscribe(fresh)
+        try await fresh.wait(ready: true)
+        if oldFirst {
+            old.release(stale)
+            try await old.wait(ready: false)
+            #expect(cache.subscriberCount == 1 && cache.cachedPhoto(for: item, scale: 1) == nil)
+        }
+        fresh.release(image)
+        #expect(await second.value === image)
+        if !oldFirst {
+            old.release(stale)
+            try await old.wait(ready: false)
+        }
+        try await fresh.wait(ready: false)
+        #expect(old.cancelled == true && fresh.cancelled == false)
+        #expect(await subscribe(fresh).value === image)
+        #expect(old.starts == 1 && fresh.starts == 1 && cache.subscriberCount == 0)
+    }
+}
