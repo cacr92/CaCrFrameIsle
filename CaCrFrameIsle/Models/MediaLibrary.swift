@@ -223,7 +223,13 @@ struct MediaLibrary: Sendable, Identifiable {
         return renamed.url
     }
 
-    static func contents(of folder: MediaFile) throws -> [MediaItem] {
+    static func contents(
+        of folder: MediaFile,
+        caseSensitive: (URL) -> Bool? = {
+            try? $0.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+                .volumeSupportsCaseSensitiveNames
+        }
+    ) throws -> [MediaItem] {
         let values = try folder.url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         guard values.isDirectory == true, values.isSymbolicLink != true else {
             throw CocoaError(.fileReadNoSuchFile)
@@ -233,24 +239,38 @@ struct MediaLibrary: Sendable, Identifiable {
             if let item = inspect(url, folder: folder) { items.append(item) }
         }
         try sort(&items)
-        try pairPhotos(in: &items)
+        if items.contains(where: { $0.format == .raw }) {
+            try pairPhotos(in: &items, foldASCII: caseSensitive(folder.url) == false)
+        }
         return items
     }
 
     // 每个目录独立处理，只为 RAW 文件名分配临时索引。以完整目录判定歧义，筛选不能制造新配对。
-    private static func pairPhotos(in items: inout [MediaItem]) throws {
+    private static func pairPhotos(in items: inout [MediaItem], foldASCII: Bool) throws {
+        func key(_ name: String) -> String {
+            let stem = (name as NSString).deletingPathExtension
+            guard foldASCII else { return stem }
+            // 避免按当前语言环境折叠重音、全角字符或其他文字，原始名称保持不变。
+            let uppercase = UInt8(ascii: "A")...UInt8(ascii: "Z")
+            let offset = UInt8(ascii: "a") - uppercase.lowerBound
+            // 文件系统可能把带重音字母拆成拉丁字母与组合符号，按完整字符判断。
+            return String(
+                stem.map { letter in
+                    guard let code = letter.asciiValue, uppercase.contains(code) else { return letter }
+                    return Character(UnicodeScalar(code + offset))
+                })
+        }
         var groups: [String: [Int]] = [:]
         for index in items.indices {
             try Task.checkCancellation()
             guard items[index].format == .raw else { continue }
-            let stem = (items[index].name as NSString).deletingPathExtension
+            let stem = key(items[index].name)
             groups[stem, default: []].append(index)
         }
-        guard !groups.isEmpty else { return }
         for index in items.indices {
             try Task.checkCancellation()
             guard let format = items[index].format, format != .raw else { continue }
-            let stem = (items[index].name as NSString).deletingPathExtension
+            let stem = key(items[index].name)
             groups[stem]?.append(index)
         }
         for indices in groups.values {
