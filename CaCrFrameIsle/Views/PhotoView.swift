@@ -200,6 +200,10 @@ final class PhotoScrollView: NSScrollView {
 
     private var nativeScale: CGFloat { 1 / (window?.backingScaleFactor ?? 1) }
 
+    func zoom(toPixelScale scale: CGFloat) {
+        zoom(by: scale * nativeScale / magnification)
+    }
+
     private var fitExceedsNative: Bool {
         bounds.width > photo.frame.width * nativeScale && bounds.height > photo.frame.height * nativeScale
     }

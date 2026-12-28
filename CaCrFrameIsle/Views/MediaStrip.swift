@@ -6,60 +6,77 @@ struct MediaStrip: View {
     let thumbnails: ThumbnailCache
     @State private var videos = ThumbnailQueue(limit: 2)
     @State private var expanded = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if !browser.immersive {
             VStack(spacing: 0) {
-                Divider()
                 filters
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
                 if expanded && !browser.visible.isEmpty {
                     filmstrip
                 }
             }
+            .background(.bar)
+            .overlay(alignment: .top) { Divider() }
         }
     }
 
     private var filters: some View {
-        let position = "\((browser.index ?? -1) + 1) / \(browser.visible.count)"
-        let label = expanded ? "收起缩略图" : "展开缩略图"
-        return HStack(spacing: 10) {
-            Button {
-                expanded.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.caption.bold())
-                        .frame(width: 12)
-                    Text(position)
-                        .font(.callout.weight(.medium))
-                        .monospacedDigit()
-                        .accessibilityIdentifier("position")
-                }
-                .contentShape(Rectangle())
+        HStack(spacing: 12) {
+            if let index = browser.index {
+                disclosure(position: "\(index + 1) / \(browser.visible.count)")
+            } else {
+                Text("0 项")
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("position")
             }
-            .fixedSize()
-            .buttonStyle(.plain)
-            .accessibilityLabel(label)
-            .accessibilityValue(position)
-            .disabled(browser.visible.isEmpty)
-            .help(label)
             Spacer(minLength: 0)
             ViewThatFits(in: .horizontal) {
                 typeFilter.pickerStyle(.segmented).fixedSize()
                 typeFilter.pickerStyle(.menu).fixedSize()
             }
-            search
-                .frame(minWidth: 84, idealWidth: 144, maxWidth: 200)
-            if !browser.query.isEmpty || browser.kind != nil {
-                Button("清除筛选", systemImage: "xmark.circle.fill") { browser.clearFilters() }
-                    .labelStyle(.iconOnly)
+            FilenameSearch(text: $browser.query)
+                .frame(minWidth: 90, idealWidth: 162, maxWidth: 200)
+            if !browser.query.isEmpty && browser.kind != nil {
+                Button("重置") { browser.clearFilters() }
+                    .fixedSize()
                     .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-                    .help("清除筛选")
+                    .help("清除文件名和类型筛选")
+                    .accessibilityLabel("清除所有筛选")
             }
         }
+    }
+
+    private func disclosure(position: String) -> some View {
+        let label = expanded ? "收起缩略图" : "展开缩略图"
+        return Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { expanded.toggle() }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                    .frame(width: 12)
+                ViewThatFits(in: .horizontal) {
+                    Text("缩略图").fontWeight(.medium).fixedSize()
+                    Color.clear.frame(width: 0, height: 0)
+                }
+                Text(position)
+                    .font(.callout.weight(.medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("position")
+                    .fixedSize()
+            }
+            .frame(minHeight: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityValue(position)
+        .help(label)
     }
 
     private var typeFilter: some View {
@@ -70,20 +87,6 @@ struct MediaStrip: View {
             }
         }
         .labelsHidden()
-    }
-
-    private var search: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            TextField("搜索文件名", text: $browser.query)
-                .textFieldStyle(.plain)
-                .accessibilityIdentifier("filenameSearch")
-        }
-        .padding(.horizontal, 8)
-        .frame(height: 26)
-        .background(.quaternary.opacity(0.6), in: Capsule())
     }
 
     // 筛选后同一 URL 可能已经换了位置，调整窗宽时也要让选中项留在可见区。
@@ -98,11 +101,12 @@ struct MediaStrip: View {
             let selection = Selection(id: browser.selected?.id, index: browser.index, width: area.size.width)
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
-                    LazyHStack(spacing: 8) {
+                    LazyHStack(spacing: 10) {
                         ForEach(browser.visible) { item in
                             tile(item)
                         }
                     }
+                    .frame(minWidth: area.size.width)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .onChange(of: selection, initial: true) {
@@ -118,8 +122,9 @@ struct MediaStrip: View {
             }
         }
         .clipped()
-        .padding(.horizontal, 14)
-        .frame(height: browser.library?.combined == true ? 106 : 90)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
+        .frame(height: browser.library?.combined == true ? 112 : 96)
     }
 
     private func tile(_ item: MediaItem) -> some View {
@@ -128,29 +133,30 @@ struct MediaStrip: View {
         return Button {
             browser.select(item.id)
         } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: 5) {
                 Thumbnail(item: item, videos: videos, cache: thumbnails)
                     .id(item.previewID).id(item.cloudRevision)
                     .overlay(alignment: .bottomTrailing) { badge(for: item) }
                     .overlay {
-                        RoundedRectangle(cornerRadius: 9)
+                        RoundedRectangle(cornerRadius: 10)
                             .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2)
-                            .padding(-2)
+                            .padding(-3)
                     }
                 Text(item.name)
                     .fontWeight(selected ? .semibold : .regular)
-                    .foregroundStyle(selected ? Color.accentColor : .primary)
+                    .foregroundStyle(.primary)
+                    .padding(.top, 1)
                 if let origin {
                     Text(origin).foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 90)
+            .frame(width: 96)
             .font(.caption)
             .lineLimit(1)
             .truncationMode(.middle)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ThumbnailButtonStyle(selected: selected))
         .help(item.url.path)
         .accessibilityLabel(item.name)
         .accessibilityValue(
@@ -187,6 +193,56 @@ struct MediaStrip: View {
         case .stale: "本地旧版"
         case .unknown: "iCloud 状态未知"
         case .local, .current: nil
+        }
+    }
+}
+
+private struct ThumbnailButtonStyle: ButtonStyle {
+    let selected: Bool
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.vertical, 6)
+            .background {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(selected ? Color.accentColor.opacity(0.13) : Color.primary.opacity(hovering ? 0.07 : 0))
+            }
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .onHover { hovering = $0 }
+    }
+}
+
+/// 搜索属于缩略图栏。用系统搜索框保留原生清空操作，目录和筛选状态仍由当前窗口持有。
+private struct FilenameSearch: NSViewRepresentable {
+    @Binding var text: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = NSSearchField()
+        field.placeholderString = "搜索文件名"
+        field.setAccessibilityLabel("搜索文件名")
+        field.setAccessibilityIdentifier("filenameSearch")
+        field.sendsSearchStringImmediately = true
+        field.target = context.coordinator
+        field.action = #selector(Coordinator.search(_:))
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context: Context) {
+        context.coordinator.text = $text
+        if field.stringValue != text { field.stringValue = text }
+    }
+
+    @MainActor final class Coordinator: NSObject {
+        var text: Binding<String>
+
+        init(text: Binding<String>) { self.text = text }
+
+        @objc func search(_ field: NSSearchField) {
+            text.wrappedValue = field.stringValue
         }
     }
 }

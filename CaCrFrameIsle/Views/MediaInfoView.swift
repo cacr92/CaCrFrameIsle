@@ -7,38 +7,11 @@ struct MediaInfoView: View {
     var openCompanion: (() -> Void)?
 
     var body: some View {
-        Form {
-            Section("文件信息") {
-                Text(item.name).font(.headline).textSelection(.enabled)
-                if let type = details?.imageType {
-                    LabeledContent("图像格式", value: type.preferredFilenameExtension?.uppercased() ?? type.identifier)
-                } else if !item.url.pathExtension.isEmpty {
-                    LabeledContent("扩展名", value: item.url.pathExtension.uppercased())
-                }
-                if let details {
-                    LabeledContent("大小", value: details.size)
-                    if let dimensions = details.dimensions { LabeledContent("尺寸", value: dimensions) }
-                    if let depth = details.bitDepth { LabeledContent("每通道位深", value: "\(depth) 位") }
-                    if let model = details.colorModel { LabeledContent("颜色模型", value: model) }
-                    if let profile = details.profile { LabeledContent("色彩描述文件", value: profile) }
-                    if let alpha = details.hasAlpha {
-                        LabeledContent("Alpha 通道", value: alpha ? "有" : "无")
-                    }
-                    if let duration = details.time { LabeledContent("时长", value: duration) }
-                    if let trackInfo, item.kind == .movie {
-                        if !trackInfo.codecs.isEmpty {
-                            LabeledContent("视频编码", value: trackInfo.codecs.joined(separator: "、"))
-                        }
-                        if let rate = trackInfo.nominalRate {
-                            let value = rate.formatted(.number.precision(.fractionLength(0...3)))
-                            LabeledContent("标称帧率", value: "\(value) fps")
-                                .help("视频轨标称值，逐场存储的视频可能报告场率。")
-                        }
-                    }
-                    if let modified = details.modified {
-                        LabeledContent("修改时间", value: modified.formatted(date: .numeric, time: .shortened))
-                    }
-                }
+        VStack(spacing: 0) {
+            header
+            properties
+            Divider()
+            VStack(alignment: .leading, spacing: 8) {
                 if let companion = item.companion, let openCompanion {
                     Button(
                         "查看对应 \(companion.format.rawValue)", systemImage: "rectangle.on.rectangle",
@@ -51,6 +24,81 @@ struct MediaInfoView: View {
                     NSWorkspace.shared.activateFileViewerSelecting([item.url])
                 }
                 .accessibilityIdentifier("revealFile")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Image(systemName: item.kind == .photo ? "photo" : "film")
+                .font(.title2)
+                .foregroundStyle(.tint)
+                .frame(width: 36, height: 36)
+                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.name)
+                    .font(.headline)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .help(item.name)
+                if let folder = item.folderAccess?.url {
+                    Label(folder.lastPathComponent, systemImage: "folder")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(folder.path)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.top, 16)
+    }
+
+    private var properties: some View {
+        Form {
+            Section("文件信息") {
+                if let type = details?.imageType {
+                    LabeledContent("图像格式", value: type.preferredFilenameExtension?.uppercased() ?? type.identifier)
+                } else if !item.url.pathExtension.isEmpty {
+                    LabeledContent("扩展名", value: item.url.pathExtension.uppercased())
+                } else {
+                    LabeledContent("类型", value: item.kind.rawValue)
+                }
+                if let details {
+                    if let dimensions = details.dimensions { LabeledContent("尺寸", value: dimensions) }
+                    if let duration = details.time { LabeledContent("时长", value: duration) }
+                    LabeledContent("大小", value: details.size)
+                    if let modified = details.modified {
+                        LabeledContent("修改时间", value: modified.formatted(date: .numeric, time: .shortened))
+                    }
+                }
+            }
+            if let details, item.kind == .photo, details.hasColorInfo {
+                Section("色彩") {
+                    if let model = details.colorModel { LabeledContent("颜色模型", value: model) }
+                    if let depth = details.bitDepth { LabeledContent("每通道位深", value: "\(depth) 位") }
+                    if let alpha = details.hasAlpha { LabeledContent("Alpha 通道", value: alpha ? "有" : "无") }
+                    if let profile = details.profile { LabeledContent("色彩描述文件", value: profile) }
+                }
+            }
+            if let trackInfo, item.kind == .movie, !trackInfo.codecs.isEmpty || trackInfo.nominalRate != nil {
+                Section("视频轨道") {
+                    if !trackInfo.codecs.isEmpty {
+                        LabeledContent("视频编码", value: trackInfo.codecs.joined(separator: "、"))
+                    }
+                    if let rate = trackInfo.nominalRate {
+                        let value = rate.formatted(.number.precision(.fractionLength(0...3)))
+                        LabeledContent("标称帧率", value: "\(value) fps")
+                            .help("视频轨标称值，逐场存储的视频可能报告场率。")
+                    }
+                }
             }
             if let details, item.kind == .photo, details.hasCaptureInfo {
                 Section("拍摄信息") {
@@ -75,5 +123,12 @@ struct MediaInfoView: View {
             }
         }
         .formStyle(.grouped)
+        .monospacedDigit()
+    }
+}
+
+private extension MediaFile.Details {
+    var hasColorInfo: Bool {
+        bitDepth != nil || colorModel != nil || profile != nil || hasAlpha != nil
     }
 }

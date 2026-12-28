@@ -4,18 +4,15 @@ struct PhotoTools: View {
     let controls: PhotoControls
     let hasAlpha: Bool
     @Binding var showCheckerboard: Bool
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Button("缩小", systemImage: "minus") { controls.scroll?.zoom(by: 0.8) }
                 .keyboardShortcut("-")
                 .help("缩小 (⌘−)")
                 .accessibilityIdentifier("zoomOut")
-            Text(controls.scale, format: .percent.precision(.fractionLength(0)))
-                .font(.callout.weight(.medium))
-                .monospacedDigit()
-                .frame(minWidth: 48)
-                .accessibilityLabel("预览比例")
+            scaleMenu
             Button("放大", systemImage: "plus") { controls.scroll?.zoom(by: 1.25) }
                 .keyboardShortcut("=")
                 .help("放大 (⌘=)")
@@ -42,26 +39,47 @@ struct PhotoTools: View {
         .labelStyle(.iconOnly)
         .buttonStyle(ViewingButtonStyle())
         .controlSize(.large)
-        .fixedSize()
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 8)
         .frame(height: 44)
         .viewerGlass()
+    }
+
+    private var scaleMenu: some View {
+        let scale = Double(controls.scale).formatted(.percent.precision(.fractionLength(0)))
+        return Menu {
+            Button("适应窗口") { controls.scroll?.fit() }
+            Divider()
+            ForEach([25, 50, 100, 200, 400], id: \.self) { percent in
+                Button("\(percent)%") { controls.scroll?.zoom(toPixelScale: CGFloat(percent) / 100) }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(scale).font(.callout.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(scheme == .dark ? Color.white : Color.black)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+            }
+            .frame(minWidth: 58, minHeight: 28)
+        }
+        .menuStyle(.borderlessButton)
+        .controlSize(.regular)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("选择预览比例")
+        .accessibilityLabel("预览比例")
+        .accessibilityValue(scale)
     }
 }
 
 /// 从解码后的预览取少量环境色。背景不持有全尺寸副本，也不参与原图的缩放和旋转。
 struct PhotoBackdrop: View {
-    let sample: CGImage
+    let colors: [Color]
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        if !reduceTransparency && contrast == .standard {
-            let wash = Image(decorative: sample, scale: 1)
-                .resizable()
-                .interpolation(.high)
-                .blur(radius: 32)
-                .opacity(0.18)
+        if !reduceTransparency && contrast == .standard && !colors.isEmpty {
+            let wash = LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                .opacity(0.19)
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
             if #available(macOS 26, *) {
@@ -72,15 +90,20 @@ struct PhotoBackdrop: View {
         }
     }
 
-    nonisolated static func sample(_ image: CGImage) async -> CGImage? {
-        let side = 4
+    nonisolated static func sample(_ image: CGImage) async -> [Color] {
+        let rows = 3
         guard !Task.isCancelled,
             let bitmap = CGContext(
-                data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                data: nil, width: 1, height: rows, bitsPerComponent: 8, bytesPerRow: 0,
                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return nil }
+        else { return [] }
         bitmap.interpolationQuality = .high
-        bitmap.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
-        return bitmap.makeImage()
+        bitmap.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: rows))
+        // 只保留采样色，避免将极小位图拉伸到整窗时出现色块。
+        guard !Task.isCancelled, let sample = bitmap.makeImage() else { return [] }
+        let pixels = NSBitmapImageRep(cgImage: sample)
+        return (0..<rows).compactMap { row in
+            pixels.colorAt(x: 0, y: row).map { Color(nsColor: $0) }
+        }
     }
 }

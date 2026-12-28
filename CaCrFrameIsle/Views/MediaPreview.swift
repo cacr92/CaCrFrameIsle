@@ -39,7 +39,7 @@ struct MediaPreview: View {
     var openCompanion: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
-    @State private var backdrop: CGImage?
+    @State private var backdrop: [Color] = []
     @State private var file: MediaFile?
     @State private var image: CGImage?
     @State private var movie = MoviePlayback()
@@ -121,9 +121,10 @@ struct MediaPreview: View {
                     .padding(.bottom, 6)
             }
         }
-        .padding(.bottom, !immersive && item.kind == .photo ? 72 : 0)
+        .padding([.top, .horizontal], !immersive && item.kind == .photo ? 10 : 0)
+        .padding(.bottom, !immersive && item.kind == .photo ? 64 : 0)
         .background {
-            if let backdrop, !immersive { PhotoBackdrop(sample: backdrop) }
+            if !immersive { PhotoBackdrop(colors: backdrop) }
         }
         .overlay(alignment: .bottom) {
             if image != nil {
@@ -133,7 +134,8 @@ struct MediaPreview: View {
                 .onHover { hovering in
                     if immersive { viewingControls?.hovering = hovering }
                 }
-                .padding(.bottom, 14)
+                .padding(.horizontal, 8)
+                .padding(.bottom, immersive ? 16 : 10)
                 .opacity(showTools ? 1 : 0)
                 .allowsHitTesting(showTools)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showTools)
@@ -148,7 +150,7 @@ struct MediaPreview: View {
                 .task(id: showInfo ? movie.player.map(ObjectIdentifier.init) : nil) {
                     if showInfo { await movie.loadTrackInfo() }
                 }
-                .inspectorColumnWidth(min: 215, ideal: 250, max: 340)
+                .inspectorColumnWidth(min: 215, ideal: 268, max: 340)
         }
         .onChange(of: item.cloudRevision) {
             unavailable = nil

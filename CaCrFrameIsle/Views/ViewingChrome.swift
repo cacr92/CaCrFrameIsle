@@ -3,20 +3,21 @@ import SwiftUI
 /// 媒体明暗差异很大。在玻璃内侧保留一层明暗衬色，让控件在非活动窗口也清晰可见。
 private struct ViewerGlass: ViewModifier {
     @Environment(\.colorScheme) private var scheme
-    let interactive: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         let dark = scheme == .dark
-        let surface =
-            content
-            .foregroundStyle(dark ? Color.white : Color.black.opacity(0.86))
-            .background((dark ? Color.black : Color.white).opacity(0.36), in: Capsule())
-            .overlay {
-                Capsule().strokeBorder(.white.opacity(dark ? 0.23 : 0.64), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-        if #available(macOS 26, *) {
-            surface.glassEffect(interactive ? .regular.interactive() : .regular, in: Capsule())
+        let ink = dark ? Color.white : Color.black
+        let base = dark ? Color.black : Color.white
+        let surface = content.foregroundStyle(ink.opacity(0.92))
+        if reduceTransparency || contrast == .increased {
+            surface.background(base, in: Capsule())
+                .overlay { Capsule().strokeBorder(ink.opacity(0.55)) }
+        } else if #available(macOS 26, *) {
+            surface.background(base.opacity(0.44), in: Capsule())
+                .glassEffect(.regular, in: Capsule())
+                .overlay { Capsule().strokeBorder(ink.opacity(0.12), lineWidth: 0.75) }
         } else {
             surface.background(.regularMaterial, in: Capsule())
         }
@@ -24,21 +25,25 @@ private struct ViewerGlass: ViewModifier {
 }
 
 extension View {
-    func viewerGlass(interactive: Bool = false) -> some View {
-        modifier(ViewerGlass(interactive: interactive))
-            .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+    func viewerGlass() -> some View {
+        modifier(ViewerGlass())
+            .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
     }
 }
 
 struct ViewingButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 15, weight: .medium))
-            .frame(width: 30, height: 32)
+            .frame(minWidth: 20, idealWidth: 32, maxWidth: 32, minHeight: 32)
             .contentShape(Circle())
-            .background(.primary.opacity(configuration.isPressed ? 0.18 : 0), in: Circle())
+            .background(
+                .primary.opacity(configuration.isPressed ? 0.2 : hovering && enabled ? 0.1 : 0), in: Circle()
+            )
+            .onHover { hovering = $0 }
             .opacity(enabled ? 1 : 0.4)
     }
 }
@@ -74,7 +79,7 @@ struct ViewingHeader: View {
     let controls: ViewingControls
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Button("退出无边框查看", systemImage: "arrow.down.right.and.arrow.up.left") {
                 browser.immersive = false
             }
@@ -89,16 +94,19 @@ struct ViewingHeader: View {
             Divider().frame(height: 18)
             Button("上一个", systemImage: "chevron.left") { browser.move(by: -1) }
                 .disabled(!browser.canMove(by: -1))
+                .help("上一个 (⌘←)")
             Text("\((browser.index ?? -1) + 1) / \(browser.visible.count)")
                 .monospacedDigit()
                 .font(.callout)
                 .contentTransition(.numericText())
             Button("下一个", systemImage: "chevron.right") { browser.move(by: 1) }
                 .disabled(!browser.canMove(by: 1))
+                .help("下一个 (⌘→)")
         }
         .labelStyle(.iconOnly)
         .buttonStyle(ViewingButtonStyle())
-        .padding(.horizontal, 18)
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, 10)
         .frame(height: 44)
         .viewerGlass()
         .onHover { controls.hovering = $0 }

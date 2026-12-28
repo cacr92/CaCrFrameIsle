@@ -212,6 +212,8 @@ extension ViewerTests {
             #expect(window.titlebarAppearsTransparent && window.titleVisibility == .hidden)
             #expect(window.standardWindowButton(.closeButton)?.isHidden == true)
             #expect(window.styleMask.contains([.resizable, .fullSizeContentView]))
+            // 视口会先于侧栏动画到达最终尺寸，等侧栏收起后再记录无边框状态。
+            try await Task.sleep(for: .milliseconds(500))
             try recordLayout(host, name: "Immersive.png")
             browser.move(by: 1)
             let movie = try await rendered(AVPlayerView.self, in: host) { $0.player?.currentItem != nil }
@@ -259,6 +261,65 @@ extension ViewerTests {
 }
 
 extension ViewerTests {
+    @Test func filmstripSearchAndTypeFilterCanBeClearedIndependently() async throws {
+        let folder = try #require(
+            Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
+        let browser = BrowserModel()
+        browser.display(try await MediaLibrary.read([folder]))
+        try await withWindow(browser) { window, host in
+            let field = try await rendered(NSSearchField.self, in: host) {
+                $0.window === window && !$0.bounds.isEmpty
+            }
+            #expect(field.recentsAutosaveName == nil)
+            browser.kind = .photo
+            field.stringValue = "video"
+            try #require(field.sendAction(field.action, to: field.target))
+            #expect(browser.query == "video" && browser.visible.isEmpty)
+            field.stringValue = ""
+            try #require(field.sendAction(field.action, to: field.target))
+            #expect(browser.kind == .photo && browser.visible.count == 1)
+            browser.query = "01-"
+            _ = try await rendered(NSSearchField.self, in: host) { $0 === field && $0.stringValue == "01-" }
+            browser.clearFilters()
+            _ = try await rendered(NSSearchField.self, in: host) { $0 === field && $0.stringValue.isEmpty }
+            #expect(browser.kind == nil && browser.visible.count == 2)
+        }
+    }
+
+    @Test func combinedLibraryAndFiltersAtDifferentWidths() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folders = try photoFolders(in: root, count: 6)
+        let browser = BrowserModel()
+        browser.open(folders, directories: true)
+        await browser.load(try #require(browser.request))
+        try #require(browser.visible.count == folders.count)
+        let selected = browser.visible[2]
+        browser.select(selected.id)
+        try await withWindow(browser) { window, host in
+            window.appearance = NSAppearance(named: .darkAqua)
+            _ = try await rendered(PhotoScrollView.self, in: host) {
+                $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
+            }
+            try await Task.sleep(for: .milliseconds(400))
+            try recordLayout(host, name: "Albums.png")
+            #expect(browser.selected?.id == selected.id)
+            window.setContentSize(CGSize(width: 720, height: 440))
+            browser.kind = .photo
+            browser.query = "海岸"
+            let field = try await rendered(NSSearchField.self, in: host) { $0.stringValue == "海岸" }
+            try await Task.sleep(for: .milliseconds(400))
+            let search = field.convert(field.bounds, to: host)
+            #expect(search.width >= 90 && host.bounds.contains(search))
+            #expect(browser.visible.isEmpty)
+            try recordLayout(host, name: "Empty.png")
+            browser.clearFilters()
+            _ = try await rendered(PhotoScrollView.self, in: host) { !$0.bounds.isEmpty }
+            #expect(browser.visible.count == folders.count)
+            #expect(browser.selected?.id == browser.visible.first?.id)
+        }
+    }
+
     @Test func foldersAndThumbnailsScrollIndependently() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -311,11 +372,11 @@ extension ViewerTests {
         }
     }
 
-    private func photoFolders(in root: URL) throws -> [URL] {
+    private func photoFolders(in root: URL, count: Int = 30) throws -> [URL] {
         let source = try #require(
             Bundle(for: ViewerFixtures.self).url(
                 forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
-        let folders = (1...30).map { root.appending(path: "相册\($0)", directoryHint: .isDirectory) }
+        let folders = (1...count).map { root.appending(path: "相册\($0)", directoryHint: .isDirectory) }
         for folder in folders {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: source, to: folder.appending(path: "封面.png"))

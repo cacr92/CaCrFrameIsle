@@ -128,13 +128,7 @@ private struct MediaBrowser: View {
             } else if browser.library == nil {
                 WelcomeView(browser: browser)
             } else {
-                ContentUnavailableView {
-                    Label("没有匹配的文件", systemImage: "magnifyingglass")
-                } description: {
-                    Text("修改文件名或类型筛选条件。")
-                } actions: {
-                    Button("清除筛选") { browser.clearFilters() }
-                }
+                emptyResults
             }
             if browser.immersive {
                 WindowDragArea().frame(height: 54)
@@ -150,6 +144,25 @@ private struct MediaBrowser: View {
         .background { if browser.immersive { Color.black.ignoresSafeArea() } }
         .onContinuousHover { phase in
             if browser.immersive, case .active = phase { controls.reveal() }
+        }
+    }
+
+    private var emptyResults: some View {
+        let query = browser.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let type = browser.kind?.rawValue ?? "文件"
+        return ContentUnavailableView {
+            Label("没有匹配的\(type)", systemImage: "magnifyingglass")
+        } description: {
+            if query.isEmpty {
+                Text("当前范围内没有\(type)，可以切换到全部文件。")
+            } else {
+                Text("没有找到文件名包含「\(query)」的\(type)。")
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+            }
+        } actions: {
+            Button("清除筛选", systemImage: "arrow.counterclockwise") { browser.clearFilters() }
+                .buttonStyle(.borderedProminent)
         }
     }
 
@@ -189,6 +202,9 @@ private struct MediaBrowser: View {
                 .help("下一个 (⌘→)")
                 .accessibilityIdentifier("next")
         }
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.fixed)
+        }
         ToolbarItemGroup {
             Button("无边框查看", systemImage: "arrow.up.left.and.arrow.down.right") {
                 browser.immersive = true
@@ -199,6 +215,7 @@ private struct MediaBrowser: View {
             Toggle("文件信息", systemImage: "info.circle", isOn: inspector)
                 .disabled(browser.selected == nil || browser.immersive)
                 .keyboardShortcut("i")
+                .help("显示或隐藏文件信息 (⌘I)")
                 .accessibilityIdentifier("showInfo")
         }
     }

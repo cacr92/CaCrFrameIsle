@@ -128,12 +128,18 @@ struct ViewerTests {
             #expect(!window.isKeyWindow)
             #expect(!window.isMainWindow)
         }
-        let photo = try await rendered(PhotoScrollView.self, in: host)
+        let photo = try await rendered(PhotoScrollView.self, in: host) {
+            $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
+        }
         #expect(!browser.canMove(by: -1))
         let original = photo.magnification
         photo.zoom(by: 1.25)
         #expect(photo.magnification > original)
         photo.rotate()
+        for factor: CGFloat in [0.25, 0.5, 1, 2, 4] {
+            photo.zoom(toPixelScale: factor)
+            #expect(abs(photo.magnification * window.backingScaleFactor - factor) < 0.000001)
+        }
         photo.fit()
         browser.showInfo = true
         host.layoutSubtreeIfNeeded()
