@@ -29,11 +29,15 @@ lint:
 	plutil -lint CaCrFrameIsle/Resources/Info.plist Config/CaCrFrameIsle.entitlements CaCrFrameIsle.xcodeproj/project.pbxproj
 	./script/check.sh project
 	./script/verify-isolation.sh
+	/usr/bin/ruby script/verify-arguments.rb
 	./script/verify-publishing.sh
 	./script/verify-release-sources.sh
 
-debug unit ui test test-all asan tsan release:
+debug release:
 	./script/check.sh $@
+
+unit ui test test-all asan tsan:
+	/usr/bin/ruby script/test-arguments.rb $@
 
 check:
 	$(MAKE) lint
