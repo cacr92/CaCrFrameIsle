@@ -15,7 +15,10 @@ actor PhotoDecoder {
         let permit: CheckedContinuation<Int, Error>
     }
     private var waiting: Request?
-    var hasWaiter: Bool { waiting != nil }
+
+    #if DEBUG
+        var hasWaiter: Bool { waiting != nil }
+    #endif
 
     func firstPassLimit(for url: URL, at now: ContinuousClock.Instant = .now) -> Int {
         guard !Task.isCancelled else { return MediaFile.previewLimit }

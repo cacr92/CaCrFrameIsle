@@ -15,7 +15,10 @@ actor ThumbnailQueue {
     private var order: [UUID] = []
     private var cursor = 0
     private var waiting: [UUID: CheckedContinuation<Bool, Never>] = [:]
-    var waitingCount: Int { waiting.count }
+
+    #if DEBUG
+        var waitingCount: Int { waiting.count }
+    #endif
 
     func acquire() async -> Bool {
         guard !Task.isCancelled else { return false }

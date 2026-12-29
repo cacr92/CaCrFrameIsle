@@ -32,7 +32,6 @@ final class ThumbnailCache {
     }
 
     private var pending: [Key: Flight] = [:]
-    var subscriberCount: Int { pending.values.reduce(0) { $0 + $1.clients.count } }
     private var images: [Key: CGImage] = [:]
     private var order: [Key] = []
     private var bytes = 0
@@ -40,6 +39,10 @@ final class ThumbnailCache {
     private var generation: UInt = 0
     private var canStore = true
     private var observer: PressureObserver?
+
+    #if DEBUG
+        var subscriberCount: Int { pending.values.reduce(0) { $0 + $1.clients.count } }
+    #endif
 
     // 只在第一次请求本地缩略图后监听，避免 SwiftUI 临时创建的空缓存持有事件源。
     private final class PressureObserver {
