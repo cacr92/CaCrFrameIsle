@@ -21,7 +21,8 @@ codesign --verify --strict "$directory/$dmg"
 
 # 允许构建期间出现不改版本的普通提交。下一版本已进入 main 时，过期任务不能接管 latest。
 check_target() {
-    local current
+    local current own
+    own=${1:-}
     current=$(gh api -H 'Accept: application/vnd.github.raw+json' \
         "$api/contents/Config/Version.xcconfig?ref=main" | ./script/version.sh --stdin)
     [[ "$current" == "$version" ]] || fail "main 已是 $current，停止发布 $tag。"
@@ -29,11 +30,20 @@ check_target() {
         fail '发布提交不在 main 的历史中。'
     gh api "$api/git/matching-refs/tags/$tag" | jq -e --arg ref "refs/tags/$tag" 'all(.[]; .ref != $ref)' >/dev/null ||
         fail "无法确认 $tag 可用，禁止覆盖已有标签。"
+    # 回退也会触发构建检查，但不能把更新渠道降级。上传后再次核对，只放行本轮草稿。
+    gh api --paginate "$api/releases?per_page=100" |
+        jq -se --arg tag "$tag" --arg own "$own" '
+            def version: ltrimstr("v") | split(".") | map(tonumber);
+            ($tag | version) as $target |
+            length > 0 and all(.[]; type == "array") and all(.[][];
+                if .tag_name == $tag then
+                    $own != "" and .draft == true and (.id | tostring) == $own
+                elif .draft or .prerelease or (.tag_name | test("^v[0-9]+[.][0-9]+[.][0-9]+$") | not) then true
+                else (.tag_name | version) < $target end)
+        ' >/dev/null || fail "无法确认 $tag 可用，请使用未发布过且高于所有正式版的版本号。"
 }
 
 check_target
-gh api --paginate "$api/releases?per_page=100" | jq -se --arg tag "$tag" 'all(.[][]; .tag_name != $tag)' >/dev/null ||
-    fail "无法确认 $tag 可用，禁止覆盖已有发布。"
 
 work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/frameisle-publish.XXXXXXXX")
 draft=
@@ -74,7 +84,7 @@ draft=$(jq -n --arg tag "$tag" --arg sha "$sha" --rawfile body "$work/notes.md" 
     jq -er --arg tag "$tag" --arg sha "$sha" 'select(.draft and .tag_name == $tag and .target_commitish == $sha) | .id | numbers')
 gh release upload "$tag" "${files[@]}" --repo "$repo"
 gh api "$api/releases/$draft" | verify_assets true || fail '草稿附件的文件名、大小、状态或摘要不符。'
-check_target
+check_target "$draft"
 gh api --method PATCH "$api/releases/$draft" -F draft=false -f make_latest=true | verify_assets false
 gh api "$api/releases/latest" | verify_assets false || fail '请核对 GitHub 最新正式版。'
 gh api "$api/git/ref/tags/$tag" | jq -e --arg sha "$sha" '.object.sha == $sha' >/dev/null

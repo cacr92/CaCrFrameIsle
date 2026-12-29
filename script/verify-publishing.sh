@@ -67,7 +67,17 @@ case "$*" in
     *contents/Config/Version*) if [[ $CASE == stale ]]; then echo 'MARKETING_VERSION = 0.0.2'; else cat Config/Version.xcconfig; fi ;;
     *compare/*) echo '{"status":"identical"}' ;;
     *matching-refs/*) if [[ $CASE == tag ]]; then echo '[{"ref":"refs/tags/v0.0.1"}]'; else echo '[]'; fi ;;
-    *--paginate*) if [[ $CASE == draft ]]; then echo '[{"tag_name":"v0.0.1"}]'; else echo '[]'; fi ;;
+    *--paginate*)
+        case $CASE in
+            draft) echo '[{"tag_name":"v0.0.1","draft":true,"id":23}]' ;;
+            higher) echo '[{"tag_name":"v0.0.0"}]'; echo '[{"tag_name":"v1.2.3","draft":false,"prerelease":false}]' ;;
+            equivalent) echo '[{"tag_name":"v0.0.01","draft":false,"prerelease":false}]' ;;
+            numeric) echo '[{"tag_name":"v0.0.2"},{"tag_name":"v0.0.9"}]' ;;
+            preview) echo '[{"tag_name":"v2.0.0","draft":true},{"tag_name":"v3.0.0","prerelease":true}]' ;;
+            late) if [[ -f draft.json ]]; then echo '[{"tag_name":"v0.1.0"}]'; else echo '[]'; fi ;;
+            *) echo '[]' ;;
+        esac
+        if [[ -f draft.json ]]; then jq '[.]' draft.json; fi ;;
     *'--method POST'*) jq '. + {id:42, assets:[]}' > draft.json; cat draft.json ;;
     'release upload '*)
         [[ $CASE != upload ]] || exit 1
@@ -84,26 +94,35 @@ case "$*" in
     *'--method DELETE'*) touch discarded ;;
     */releases/42) cat draft.json ;;
     */releases/latest) cat published.json ;;
-    */git/ref/tags/v0.0.1) jq -n --arg sha "$GITHUB_SHA" '{object:{sha:$sha}}' ;;
+    */git/ref/tags/v*) jq -n --arg sha "$GITHUB_SHA" '{object:{sha:$sha}}' ;;
     *) exit 2 ;;
 esac
 STUB
 chmod +x bin/* script/*.sh
 [[ $(command -v gh) == "$tmp/bin/gh" ]]
 export CASE
-for CASE in stale tag draft upload digest ok; do
+for CASE in stale tag draft higher equivalent late upload digest preview ok numeric; do
+    rm -f draft.json published.json discarded
+    if [[ $CASE == numeric ]]; then
+        printf 'MARKETING_VERSION = 0.0.10\n' > Config/Version.xcconfig
+        mkdir -p dist/updates/v0.0.10
+        touch dist/updates/v0.0.10/{appcast.xml,CaCrFrameIsle-0.0.10.dmg,CaCrFrameIsle-0.0.10.dmg.sha256}
+    fi
     : > requests
     result=0
     ./script/publish-release.sh > "$CASE.log" 2>&1 || result=$?
-    if [[ $CASE == ok ]]; then
+    case $CASE in
+        higher|equivalent|late) grep -q '高于所有正式版' "$CASE.log" || { cat "$CASE.log" requests; exit 1; } ;;
+    esac
+    if [[ $CASE == ok || $CASE == preview || $CASE == numeric ]]; then
         if [[ $result != 0 ]] || ! grep -q -- '--method PATCH .*draft=false .*make_latest=true' requests ||
             grep -q -- '--method DELETE' requests; then cat "$CASE.log"; exit 1; fi
     else
         [[ $result != 0 ]] && ! grep -q -- '--method PATCH' requests || exit 1
         case $CASE in
-            stale|tag|draft) ! grep -q -- '--method' requests || exit 1 ;;
-            upload|digest) grep -q -- '--method DELETE .*/releases/42' requests || { cat "$CASE.log" requests; exit 1; } ;;
+            stale|tag|draft|higher|equivalent) ! grep -q -- '--method' requests || exit 1 ;;
+            late|upload|digest) grep -q -- '--method DELETE .*/releases/42' requests || { cat "$CASE.log" requests; exit 1; } ;;
         esac
     fi
 done
-echo '发布门槛、多提交推送、回退、格式变化、过期任务、同名保护、附件校验和草稿清理均已验证。'
+echo '发布门槛、多提交推送、回退、正式版递增、上传后复查、格式变化、过期任务、同名保护、附件校验和草稿清理均已验证。'
