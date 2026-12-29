@@ -222,19 +222,14 @@ extension ViewerTests {
             subtypes: [kCMVideoCodecType_H264], rate: 12, estimatedDataRate: 68_512,
             audio: .init(count: 2, format: format))
         let inspector = MediaInfoView(item: item, details: details, trackInfo: tracks)
-        let host = NSHostingView(rootView: inspector.background(Color(nsColor: .windowBackgroundColor)))
-        let window = NSWindow(
-            contentRect: CGRect(x: 0, y: 0, width: 320, height: 680),
-            styleMask: [.titled], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .aqua)
-        window.contentView = host
-        defer {
-            window.contentView = nil
-            #expect(host.window == nil && !window.isVisible && !window.isKeyWindow)
+        try await withHostedWindow(
+            inspector.background(Color(nsColor: .windowBackgroundColor)), size: NSSize(width: 320, height: 680),
+            appearance: .aqua
+        ) { _, host in
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(350))
+            try recordLayout(host, name: "VideoInfo.png")
         }
-        host.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(350))
-        try recordLayout(host, name: "VideoInfo.png")
     }
 }
 

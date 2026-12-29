@@ -8,16 +8,28 @@ extension ViewerTests {
     func withWindow(
         _ browser: BrowserModel, run: @MainActor (NSWindow, NSHostingView<ContentView>) async throws -> Void
     ) async throws {
-        let host = NSHostingView(rootView: ContentView(browser: browser))
+        try await withHostedWindow(
+            ContentView(browser: browser), size: NSSize(width: 1060, height: 700),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable], run: run)
+    }
+
+    func withHostedWindow<Root: View>(
+        _ root: Root, size: NSSize? = nil, styleMask: NSWindow.StyleMask = [.titled],
+        appearance: NSAppearance.Name? = nil,
+        run: @MainActor (NSWindow, NSHostingView<Root>) async throws -> Void
+    ) async throws {
+        let host = NSHostingView(rootView: root)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1060, height: 700),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            contentRect: NSRect(origin: .zero, size: size ?? host.fittingSize),
+            styleMask: styleMask, backing: .buffered, defer: false)
+        if let appearance { window.appearance = NSAppearance(named: appearance) }
         window.contentView = host
         defer {
             window.contentView = nil
             #expect(host.window == nil)
             #expect(!window.isVisible && !window.isKeyWindow && !window.isMainWindow)
         }
+        try #require(host.window === window)
         try await run(window, host)
     }
 
@@ -33,22 +45,14 @@ extension ViewerTests {
         let updates = SoftwareUpdates()
         try #require(!updates.canCheck && updates.startError == nil)
         let view = UpdateSettings(updates: updates).background(Color(nsColor: .windowBackgroundColor))
-        let host = NSHostingView(rootView: view)
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: host.fittingSize),
-            styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.contentView = host
-        defer {
-            window.contentView = nil
-            #expect(host.window == nil)
-            #expect(!window.isVisible && !window.isKeyWindow && !window.isMainWindow)
+        try await withHostedWindow(view, styleMask: [.titled, .closable]) { _, host in
+            try await Task.sleep(for: .milliseconds(150))
+            try recordLayout(host, name: "UpdateSettings.png")
+            #expect(host.bounds.width == 448 && host.bounds.height >= 200)
+            let menu = try #require(NSApp.mainMenu?.items.first?.submenu)
+            let command = try #require(menu.item(withTitle: "检查更新…"))
+            #expect(!command.isEnabled)
         }
-        try await Task.sleep(for: .milliseconds(150))
-        try recordLayout(host, name: "UpdateSettings.png")
-        #expect(host.bounds.width == 448 && host.bounds.height >= 200)
-        let menu = try #require(NSApp.mainMenu?.items.first?.submenu)
-        let command = try #require(menu.item(withTitle: "检查更新…"))
-        #expect(!command.isEnabled)
     }
 
     @Test(arguments: ["01-photo.png", "02-video.mp4"])

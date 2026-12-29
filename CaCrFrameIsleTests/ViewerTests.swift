@@ -17,6 +17,22 @@ struct ViewerTests {
         #expect(shouldQuit == true)
     }
 
+    @Test func hostedWindowDetachesWhenChecksThrow() async throws {
+        enum Stop: Error { case requested }
+        var retainedHost: NSView?
+        do {
+            try await withHostedWindow(Color.clear, size: NSSize(width: 200, height: 100)) { window, host in
+                retainedHost = host
+                #expect(!window.isVisible && !window.isKeyWindow && !window.isMainWindow)
+                throw Stop.requested
+            }
+            Issue.record("窗口检查未向调用方传播错误")
+        } catch Stop.requested {
+            let host = try #require(retainedHost)
+            #expect(host.window == nil)
+        }
+    }
+
     @Test func welcomeLayout() {
         let browser = BrowserModel()
         let host = NSHostingView(rootView: ContentView(browser: browser))
@@ -115,48 +131,40 @@ struct ViewerTests {
         await browser.load(request)
         try #require(browser.visible.count == 2)
 
-        let host = NSHostingView(rootView: ContentView(browser: browser))
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1060, height: 700),
-            styleMask: [.titled, .resizable], backing: .buffered, defer: false
-        )
-        window.contentView = host
-        defer {
-            window.contentView = nil
-            #expect(host.window == nil)
-            #expect(!window.isVisible)
-            #expect(!window.isKeyWindow)
-            #expect(!window.isMainWindow)
+        try await withHostedWindow(
+            ContentView(browser: browser), size: NSSize(width: 1060, height: 700),
+            styleMask: [.titled, .resizable]
+        ) { window, host in
+            let photo = try await rendered(PhotoScrollView.self, in: host) {
+                $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
+            }
+            #expect(!browser.canMove(by: -1))
+            let original = photo.magnification
+            photo.zoom(by: 1.25)
+            #expect(photo.magnification > original)
+            photo.rotate()
+            for factor: CGFloat in [0.25, 0.5, 1, 2, 4] {
+                photo.zoom(toPixelScale: factor)
+                #expect(abs(photo.magnification * window.backingScaleFactor - factor) < 0.000001)
+            }
+            photo.fit()
+            browser.showInfo = true
+            host.layoutSubtreeIfNeeded()
+            #expect(browser.selected?.kind == .photo)
+            browser.move(by: 1)
+            let movie = try await rendered(AVPlayerView.self, in: host)
+            try await verifyRefresh(browser, in: host, movie: movie)
+            #expect(browser.selected?.name == "02-video.mp4")
+            #expect(!browser.canMove(by: 1))
+            browser.showInfo = false
+            browser.move(by: -1)
+            _ = try await rendered(PhotoScrollView.self, in: host)
+            #expect(movie.player == nil)
+            browser.query = "video"
+            #expect(browser.visible.count == 1)
+            #expect(browser.selected?.kind == .movie)
+            #expect(!browser.canMove(by: -1))
         }
-        let photo = try await rendered(PhotoScrollView.self, in: host) {
-            $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
-        }
-        #expect(!browser.canMove(by: -1))
-        let original = photo.magnification
-        photo.zoom(by: 1.25)
-        #expect(photo.magnification > original)
-        photo.rotate()
-        for factor: CGFloat in [0.25, 0.5, 1, 2, 4] {
-            photo.zoom(toPixelScale: factor)
-            #expect(abs(photo.magnification * window.backingScaleFactor - factor) < 0.000001)
-        }
-        photo.fit()
-        browser.showInfo = true
-        host.layoutSubtreeIfNeeded()
-        #expect(browser.selected?.kind == .photo)
-        browser.move(by: 1)
-        let movie = try await rendered(AVPlayerView.self, in: host)
-        try await verifyRefresh(browser, in: host, movie: movie)
-        #expect(browser.selected?.name == "02-video.mp4")
-        #expect(!browser.canMove(by: 1))
-        browser.showInfo = false
-        browser.move(by: -1)
-        _ = try await rendered(PhotoScrollView.self, in: host)
-        #expect(movie.player == nil)
-        browser.query = "video"
-        #expect(browser.visible.count == 1)
-        #expect(browser.selected?.kind == .movie)
-        #expect(!browser.canMove(by: -1))
     }
 
     private func verifyRefresh(_ browser: BrowserModel, in host: NSView, movie: AVPlayerView) async throws {
@@ -179,47 +187,41 @@ struct ViewerTests {
         defer { try? FileManager.default.removeItem(at: url) }
         try writeJPEG(to: url)
         let item = MediaItem(url: url, kind: .photo, folderAccess: nil)
-        let host = NSHostingView(
-            rootView: MediaPreview(item: item, decoder: PhotoDecoder(), showInfo: .constant(false)))
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 540, height: 380),
-            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        window.contentView = host
-        defer {
-            window.contentView = nil
-            #expect(host.window == nil)
-            #expect(!window.isVisible && !window.isKeyWindow && !window.isMainWindow)
+        let preview = MediaPreview(item: item, decoder: PhotoDecoder(), showInfo: .constant(false))
+        try await withHostedWindow(
+            preview, size: NSSize(width: 540, height: 380), styleMask: [.titled, .resizable]
+        ) { window, host in
+            // SwiftUI may insert the scroll view before AppKit has published its first viewport.
+            let view = try await rendered(PhotoScrollView.self, in: host) { scroll in
+                scroll.window === window && scroll.controls?.scroll === scroll
+                    && !scroll.bounds.isEmpty && !scroll.contentView.bounds.isEmpty
+                    && (scroll.controls?.pixelLimit ?? 0) > 0
+            }
+            let controls = try #require(view.controls)
+            let initial = try #require(view.source)
+            #expect(initial.width < 4096)
+            view.rotate()
+            // Target an absolute scale so the requested pixels do not depend on the initial fit or display.
+            view.zoom(by: 1 / view.magnification)
+            let scale = view.magnification
+            try #require(abs(scale - 1) < 0.000001)
+            let offset = view.contentView.bounds.origin
+            let deadline = ContinuousClock.now + .seconds(6)
+            while view.source?.width != 4096 && ContinuousClock.now < deadline {
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            #expect(controls.scroll === view)
+            #expect(controls.pixelLimit == 4096)
+            #expect(view.source?.width == 4096)
+            #expect(view.documentView?.frame.size == CGSize(width: 2048, height: 4096))
+            #expect(view.magnification == scale)
+            // AppKit 重排后可能只有浮点末位差异，两个轴都必须保持在百万分之一点内。
+            #expect(abs(view.contentView.bounds.minX - offset.x) < 0.000001)
+            #expect(abs(view.contentView.bounds.minY - offset.y) < 0.000001)
+            view.upgrade(initial)
+            #expect(view.source?.width == 4096)
         }
-        // SwiftUI may insert the scroll view before AppKit has published its first viewport.
-        let view = try await rendered(PhotoScrollView.self, in: host) { scroll in
-            scroll.window === window && scroll.controls?.scroll === scroll
-                && !scroll.bounds.isEmpty && !scroll.contentView.bounds.isEmpty
-                && (scroll.controls?.pixelLimit ?? 0) > 0
-        }
-        let controls = try #require(view.controls)
-        let initial = try #require(view.source)
-        #expect(initial.width < 4096)
-        view.rotate()
-        // Target an absolute scale so the requested pixels do not depend on the initial fit or display.
-        view.zoom(by: 1 / view.magnification)
-        let scale = view.magnification
-        try #require(abs(scale - 1) < 0.000001)
-        let offset = view.contentView.bounds.origin
-        let deadline = ContinuousClock.now + .seconds(6)
-        while view.source?.width != 4096 && ContinuousClock.now < deadline {
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(25))
-        }
-        #expect(controls.scroll === view)
-        #expect(controls.pixelLimit == 4096)
-        #expect(view.source?.width == 4096)
-        #expect(view.documentView?.frame.size == CGSize(width: 2048, height: 4096))
-        #expect(view.magnification == scale)
-        // AppKit 重排后可能只有浮点末位差异，两个轴都必须保持在百万分之一点内。
-        #expect(abs(view.contentView.bounds.minX - offset.x) < 0.000001)
-        #expect(abs(view.contentView.bounds.minY - offset.y) < 0.000001)
-        view.upgrade(initial)
-        #expect(view.source?.width == 4096)
     }
 
     func rendered<T: NSView>(

@@ -41,19 +41,14 @@ extension ViewerTests {
             probe: { _ in
                 throw MediaFile.PreviewFailure.dataless
             })
-        let host = NSHostingView(rootView: preview.background(Color(nsColor: .windowBackgroundColor)))
-        let window = NSWindow(
-            contentRect: CGRect(x: 0, y: 0, width: 660, height: 410),
-            styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = host
-        defer {
-            window.contentView = nil
-            #expect(!window.isVisible && !window.isKeyWindow && host.window == nil)
+        try await withHostedWindow(
+            preview.background(Color(nsColor: .windowBackgroundColor)), size: NSSize(width: 660, height: 410)
+        ) { _, host in
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(600))
+            #expect(descendant(PhotoScrollView.self, in: host) == nil)
+            try recordLayout(host, name: "Placeholder.png")
         }
-        host.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(600))
-        #expect(descendant(PhotoScrollView.self, in: host) == nil)
-        try recordLayout(host, name: "Placeholder.png")
     }
 
 }
@@ -144,27 +139,20 @@ extension ViewerTests {
         let preview = MediaPreview(
             item: item, decoder: PhotoDecoder(), showInfo: .constant(false),
             onSettled: { browser.finishArrival(item, stamp: $0) })
-        let host = NSHostingView(rootView: preview)
-        let window = NSWindow(
-            contentRect: CGRect(x: 0, y: 0, width: 660, height: 410),
-            styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = host
-        defer {
-            window.contentView = nil
-            #expect(!window.isVisible && !window.isKeyWindow && host.window == nil)
+        try await withHostedWindow(preview, size: NSSize(width: 660, height: 410)) { _, host in
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(480))
+            try Data(contentsOf: source).write(to: url)
+            let deadline = ContinuousClock.now + .seconds(5)
+            while browser.request == nil && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let refresh = try #require(browser.request)
+            await browser.load(refresh)
+            let fresh = try #require(browser.selected)
+            #expect(fresh.previewID != item.previewID && !browser.isArrival(fresh))
+            #expect(try await MediaFile(fresh.url).loadPreview().details.bytes > 0)
         }
-        host.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(480))
-        try Data(contentsOf: source).write(to: url)
-        let deadline = ContinuousClock.now + .seconds(5)
-        while browser.request == nil && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        let refresh = try #require(browser.request)
-        await browser.load(refresh)
-        let fresh = try #require(browser.selected)
-        #expect(fresh.previewID != item.previewID && !browser.isArrival(fresh))
-        #expect(try await MediaFile(fresh.url).loadPreview().details.bytes > 0)
     }
 }
 
