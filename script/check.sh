@@ -6,13 +6,19 @@ name=CaCrFrameIsle
 mode=${1:-test}
 hosted=NO
 reports="$PWD/.build/reports"
-mkdir -p "$reports"
+# 界面自动化可能切换用户输入法。只允许进程内控件测试和专用样本。
+if [[ -e project.yml ]] && { grep -En 'bundle\.ui-testing|\.xctest/(XCUI|UITest)' project.yml "$name.xcodeproj/project.pbxproj" ||
+   grep -rEn --include='*.swift' 'XCUI(Application|Element|Device|Automation)|\.type(Key|Text)\(|CGEvent|AXIsProcessTrusted|addGlobalMonitorForEvents|requestAccess\(|CGRequestScreenCaptureAccess|NSPasteboard|SCShareableContent|requestAuthorization\(' "${name}Tests"; }; then
+    echo '请使用进程内视图和测试样本，禁止模拟输入、操作剪贴板或请求系统权限。' >&2
+    exit 1
+fi
+
 case "$mode" in
     project|debug|release) ;;
     unit|ui|test|tsan|asan|test-all)
         # Swift Testing 的 TEST_HOST 会启动应用，所有测试模式共用同一个隔离入口。
-        if [[ -n ${MACOS_TEST_PROJECT:-} || -n ${MACOS_TEST_RESULTS:-} ]]; then
-            if [[ ${MACOS_TEST_PROJECT:-} != cacrframeisle ||
+        if [[ -n ${MACOS_TEST_PROJECT:-} || -n ${MACOS_TEST_RESULTS:-} || -n ${MACOS_TEST_RUNNER:-} ]]; then
+            if [[ ${MACOS_TEST_PROJECT:-} != cacrframeisle || ${MACOS_TEST_RUNNER:-} != macos-test-runner ||
                 ! $(/usr/sbin/sysctl -n hw.model) =~ ^VirtualMac[0-9]+,[0-9]+$ ||
                 ! $(pwd -P) =~ ^/private/tmp/macos-tests\.cacrframeisle\.[a-zA-Z0-9]+$ ||
                 ${MACOS_TEST_RESULTS:-} != "$PWD/results" ]]; then
@@ -21,24 +27,24 @@ case "$mode" in
             fi
             reports=$MACOS_TEST_RESULTS
             export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-            # test-all 的五次子调用共用本次快照。
-            if [[ ! -f Config/Sparkle/Sparkle.zip ]]; then
-                mv dist/dependencies/Sparkle.zip Config/Sparkle/
-            fi
+            shasum -a 256 -c tests.sha256
+            if [[ ! -d compiled ]]; then tar -xzf tests.tgz; fi
         elif [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted &&
             $(/usr/sbin/sysctl -n hw.model) =~ ^VirtualMac[0-9]+,[0-9]+$ ]]; then
             # 版本工作流已有独立的 macOS 桌面，无需嵌套虚拟机。
             hosted=YES
         else
-            ./script/prepare-sparkle.sh
-            inputs=(--input project.yml --input script/verify-tests.jq --input dist/dependencies/Sparkle.zip)
-            while IFS= read -r -d '' file; do
-                inputs+=(--input "$file")
-            done < <(git ls-files -z --cached --others --exclude-standard -- "$name" "${name}Tests" \
-                Config Fixtures "$name.xcodeproj/project.pbxproj" "$name.xcodeproj/xcshareddata" \
-                "$name.xcodeproj/project.xcworkspace/contents.xcworkspacedata")
+            if cacr-build active; then
+                echo '请先释放宿主机构建锁，再提交虚拟机验收。' >&2
+                exit 2
+            fi
+            package=$(cacr-build run --wait 10800 -- ./script/prepare-tests.sh "$mode")
+            [[ -n "$package" && -d "$package" ]] || exit 2
+            cd "$package"
+            shasum -a 256 -c tests.sha256
             exec macos-test-vm run --project cacrframeisle --script script/check.sh \
-                --output "$reports" "${inputs[@]}" -- "$mode"
+                --output "$(dirname "$package")/reports" --input script/verify-tests.jq \
+                --input tests.tgz --input tests.sha256 -- "$mode"
         fi
         if [[ $mode == test-all ]]; then
             status=0
@@ -50,15 +56,9 @@ case "$mode" in
         ;;
     *) echo '未知检查模式。' >&2; exit 2 ;;
 esac
+mkdir -p "$reports"
 options=(-project "$name.xcodeproj" -scheme "$name" -derivedDataPath "$PWD/.build")
 if [[ ${hosted:-} == YES ]]; then options+=(FRAMEISLE_GITHUB_HOSTED=YES); fi
-
-# 界面自动化可能切换用户输入法。只允许进程内控件测试和专用样本。
-if grep -En 'bundle\.ui-testing|\.xctest/(XCUI|UITest)' project.yml "$name.xcodeproj/project.pbxproj" ||
-   grep -rEn --include='*.swift' 'XCUI(Application|Element|Device|Automation)|\.type(Key|Text)\(|CGEvent|AXIsProcessTrusted|addGlobalMonitorForEvents|requestAccess\(|CGRequestScreenCaptureAccess|NSPasteboard|SCShareableContent|requestAuthorization\(' "${name}Tests"; then
-    echo '请使用进程内视图和测试样本，禁止模拟输入、操作剪贴板或请求系统权限。' >&2
-    exit 1
-fi
 
 check_project() {
     local copy
@@ -136,7 +136,20 @@ rm -f -- "$reports/$mode.json" "$plan" "$cases"
 if [[ "$mode" == test ]]; then rm -f -- "$reports/coverage.json"; fi
 options+=(-configuration Debug -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO
     -enableCodeCoverage YES "SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$(inherited) FRAMEISLE_TEST_HOST")
-run_build -resultBundlePath "$result" test
+if [[ $hosted == YES ]]; then
+    run_build -resultBundlePath "$result" test
+else
+    variant="test"
+    if [[ $mode == asan || $mode == tsan ]]; then variant=$mode; fi
+    options=(-xctestrun "$PWD/compiled/$variant/tests.xctestrun"
+        -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -enableCodeCoverage YES)
+    case "$mode" in
+        unit) options+=(-only-testing:"${name}Tests" -skip-testing:"${name}Tests/ViewerTests") ;;
+        ui) options+=(-only-testing:"${name}Tests/ViewerTests") ;;
+        *) options+=(-only-testing:"${name}Tests") ;;
+    esac
+    run_build -resultBundlePath "$result" test-without-building
+fi
 if grep -E '✘ (Suite|Test)|Restarting after unexpected exit' "$reports/$mode.log"; then
     echo 'Swift Testing 报告了失败或意外重启，请检查本轮日志。' >&2
     exit 1
@@ -172,8 +185,8 @@ fi
 
 # 用构建结果核对诊断，另查未计入 xcresult 的元数据警告。
 if grep -Ei 'appintentsmetadataprocessor.*warning:' "$reports/$mode.log" ||
-    ! xcrun xcresulttool get build-results --path "$result" |
-        jq -e '.errorCount == 0 and .warningCount == 0 and .analyzerWarningCount == 0' >/dev/null; then
+    { [[ $hosted == YES ]] && ! xcrun xcresulttool get build-results --path "$result" |
+        jq -e '.errorCount == 0 and .warningCount == 0 and .analyzerWarningCount == 0' >/dev/null; }; then
     echo "$mode 测试构建未通过零警告检查，请查看本轮日志和 xcresult。" >&2
     exit 1
 fi

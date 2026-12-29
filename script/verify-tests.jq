@@ -27,5 +27,6 @@ elif $run.result != "Passed" or $run.failedTests != 0 or $run.skippedTests != 0 
 then
     error("测试未完整通过，请检查本轮的 xcresult")
 else
-    $run | {passedTests, failedTests, skippedTests, totalTestCount, executions: $executions}
+    $run | {passedTests, failedTests, skippedTests, totalTestCount, executions: $executions,
+            runtimeWarnings: (.runtimeWarnings | length)}
 end

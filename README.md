@@ -161,7 +161,7 @@ make debug
 
 所有本地测试都以应用作为 `TEST_HOST`，包括模型测试。请通过 [Makefile](Makefile) 调度到后台共享 macOS 测试机，普通工作区会拒绝直接运行 ⌘U 或 `xcodebuild test`。仅构建 Debug 或 Release 无需测试机。
 
-`macos-test-vm` 是独立的调度工具，`make setup` 不会安装它。已配置该工具的开发机可用 `macos-test-vm status` 查看状态。首次准备工作机时用 `macos-test-vm setup`。
+`macos-test-vm` 是独立的调度工具，`make setup` 不会安装它。已配置该工具的开发机可用 `macos-test-vm status` 查看状态。本地已备好镜像时用 `macos-test-vm setup --project cacrframeisle --local-only`。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -195,9 +195,9 @@ make debug
 
 组件测试直接调用进程内视图和控件，只读取 [Fixtures](Fixtures) 和本次测试创建的临时文件，不请求系统权限，也不模拟键鼠或操作剪贴板。系统文件面板、真实快捷键、触控板手势、访达联动和全屏播放需单独验证。
 
-[检查脚本](script/check.sh) 在入队前固定源码、工程、样本和已校验的 Sparkle 包。项目标识为 `cacrframeisle`，工作机为 `macos-test-runner`，基础镜像 `macos-xcode-27.3-base` 仅用于克隆。测试任务不挂载宿主目录。GitHub Actions 使用独立的托管 macOS 运行器。
+[检查脚本](script/check.sh) 调用宿主机的 `cacr-build`，把当前源码和样本编译为测试应用并生成校验清单。构建锁释放后才在工作机排队，工作机校验摘要并执行 `test-without-building`。项目标识为 `cacrframeisle`，与快捷回复共用 `macos-test-runner` 和 `run.lock`。配方与鸿蒙配方使用独立的 `macos-test-runner-2` 和 `run-2.lock`。两机均在用户数据目录 `~/Library/Application Support/macOS-TestVM` 下，基础镜像 `macos-xcode-27.3-base` 仅用于克隆。测试任务不挂载宿主目录。GitHub Actions 使用独立的托管 macOS 运行器。
 
-本地报告位于 `.build/reports/cacrframeisle/<运行编号>/artifacts/`，同一运行目录还保存输入摘要和虚拟机日志。CI 报告位于 `.build/reports/`。可先查 `<模式>.log` 和同名 `.xcresult`。[用例核对脚本](script/verify-tests.jq) 会检查枚举清单、设备摘要和参数化结果，漏跑、跳过或失败都会报错。
+本地报告位于 `/Volumes/data/CaCrBuild/tmp/<构建编号>/reports/cacrframeisle/<运行编号>/artifacts/`，同一运行目录还保存输入摘要和虚拟机日志。CI 报告位于 `.build/reports/`。可先查 `<模式>.log` 和同名 `.xcresult`。[用例核对脚本](script/verify-tests.jq) 会检查枚举清单、设备摘要和参数化结果，漏跑、跳过或失败都会报错。
 
 仅隔离测试启用 `FRAMEISLE_TEST_HOST`。[测试宿主](CaCrFrameIsleTests/TestApplication.swift) 拦截 AppKit 的非公开快捷指令注册入口，避免临时签名缺少 Team ID 时反复连接 `com.apple.linkd.autoShortcut`。升级系统后需复核。执行和枚举时若出现该连接错误、ImageIO 缩略图尺寸越界或 App Intents 元数据警告，检查会失败。仅 TSan 模式直接链接应用，避免重复添加运行库搜索路径。
 

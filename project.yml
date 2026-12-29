@@ -80,7 +80,10 @@ targets:
         shell: /bin/bash
         basedOnDependencyAnalysis: false
         script: |
-          # 即使使用隐藏的测试窗口，TEST_HOST 也会启动 SwiftUI 应用。
+          # 宿主机只在调度器的独立构建副本执行 build-for-testing。测试进程另有硬件校验。
+          if [[ ${FRAMEISLE_BUILD_ONLY:-} == YES && $(cd "$SRCROOT" && pwd -P) =~ ^/Volumes/data/CaCrBuild/tmp/[a-f0-9]{32}/CaCrFrameIsle$ ]]; then
+              exit 0
+          fi
           if [[ ! $(/usr/sbin/sysctl -n hw.model) =~ ^VirtualMac[0-9]+,[0-9]+$ ]] ||
              [[ ${FRAMEISLE_GITHUB_HOSTED:-} != YES && ! $(cd "$SRCROOT" && pwd -P) =~ ^/private/tmp/macos-tests\.cacrframeisle\.[a-zA-Z0-9]+$ ]]; then
               echo 'error: 请通过 make test 在共享测试机中运行，禁止占用当前桌面。' >&2

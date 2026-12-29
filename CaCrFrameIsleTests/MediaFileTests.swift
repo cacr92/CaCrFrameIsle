@@ -117,23 +117,34 @@ struct MediaFileTests {
         #expect(sensitivity(-1, speed: 1.5) == nil)
     }
 
+    // HEIC 编码同步等待 ImageIO 的工作线程，样本生成不继承测试调用方的高优先级。
+    private func encodeFixture(_ encode: @escaping @Sendable () throws -> Void) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            DispatchQueue.global(qos: .utility).async(qos: .utility, flags: .enforceQoS) {
+                continuation.resume(with: Result { try encode() })
+            }
+        }
+    }
+
     @Test(arguments: [UTType.heic, .tiff])
     func containerPreviewAndDetailsUseTheSamePrimaryImage(_ type: UTType) async throws {
         let suffix = try #require(type.preferredFilenameExtension)
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).\(suffix)")
         defer { try? FileManager.default.removeItem(at: url) }
-        let output = try #require(
-            CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 2, nil))
-        for width in [64, 128] {
-            let context = try #require(
-                CGContext(
-                    data: nil, width: width, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
-                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-            let image = try #require(context.makeImage())
-            let properties = [kCGImagePropertyPrimaryImage: width == 128]
-            CGImageDestinationAddImage(output, image, properties as CFDictionary)
+        try await encodeFixture {
+            let output = try #require(
+                CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 2, nil))
+            for width in [64, 128] {
+                let context = try #require(
+                    CGContext(
+                        data: nil, width: width, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+                let image = try #require(context.makeImage())
+                let properties = [kCGImagePropertyPrimaryImage: width == 128]
+                CGImageDestinationAddImage(output, image, properties as CFDictionary)
+            }
+            try #require(CGImageDestinationFinalize(output))
         }
-        try #require(CGImageDestinationFinalize(output))
         let source = try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
         try #require(CGImageSourceGetCount(source) == 2)
         let expectedIndex = type == .heic ? 1 : 0
@@ -170,15 +181,17 @@ struct MediaFileTests {
         let suffix = try #require(type.preferredFilenameExtension)
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).\(suffix)")
         defer { try? FileManager.default.removeItem(at: url) }
-        let image = try #require(
-            CGContext(
-                data: nil, width: 64, height: 96, bitsPerComponent: 8, bytesPerRow: 0,
-                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?
-                .makeImage())
-        let output = try #require(
-            CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil))
-        CGImageDestinationAddImage(output, image, nil)
-        try #require(CGImageDestinationFinalize(output))
+        try await encodeFixture {
+            let image = try #require(
+                CGContext(
+                    data: nil, width: 64, height: 96, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?
+                    .makeImage())
+            let output = try #require(
+                CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(output, image, nil)
+            try #require(CGImageDestinationFinalize(output))
+        }
         let original = try Data(contentsOf: url)
         let file = MediaFile(url)
         let full = try await file.loadPreview()

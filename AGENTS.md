@@ -11,10 +11,10 @@
 
 ## 共享 macOS 测试机与零权限测试
 
-- 所有项目和工作区共用 `macos-test-vm`、工作机 `macos-test-runner`、基础镜像 `macos-xcode-27.3-base` 和一把 `run.lock`。共享资源保持通用名称，基础镜像仅供克隆。先看共享目录的 `AGENTS.md`、`README.md`，用 `macos-test-vm status` 查看状态。不同项目不得各建一套同用途的虚拟机、绕过队列、接管或停止其他任务。
+- 通过 `macos-test-vm` 把 `cacrframeisle` 与快捷回复 `cacrquickreply` 调度到 `macos-test-runner`，共用 `run.lock`。配方组和鸿蒙配方使用 `macos-test-runner-2` 与 `run-2.lock`。同组串行，两组可并行。两机在用户数据目录 `~/Library/Application Support/macOS-TestVM` 下复用 `macos-xcode-27.3-base`，基础镜像只用于克隆。先查该目录的 `AGENTS.md`、`README.md` 和 `macos-test-vm status --project cacrframeisle`。禁止更换标识、重复下载、绕过队列或接管、停止其他任务。
 - 本项目用 `cacrframeisle` 作为任务标识。通过 `make unit`、`make ui`、`make test`、`make asan`、`make tsan` 或 `make test-all` 调度。所有这些模式都使用应用作为 `TEST_HOST`。即使用例只创建隐藏窗口，直接在宿主机测试也可能启动应用并切走焦点。不得在用户桌面运行 ⌘U、直接执行 `xcodebuild test`、运行应用代替测试或用桌面自动化补验。
 - 本机只运行不启动应用的静态检查、构建和调度。脚本校验项目标识、虚拟机型号和任务目录，Xcode 测试目标也有独立构建保护。版本 CI 在 GitHub 托管的独立 macOS 虚拟机中执行。环境变量不能代替硬件检查。环境故障由代理自行修复并重跑，禁止回退到用户桌面。
-- 入队前一起打包源码、工程、构建配置、测试脚本和测试样本，包含本次未提交改动，保存 `source.sha256`。禁止只列文件名、出队后再读文件内容。否则排队期间更新工程会造成源码缺失。每次独立工作目录，按项目和运行编号保存结果。不要挂载宿主机目录，不复制签名、钥匙串、私钥、真实媒体库或 Git 历史。共享测试机仅运行可信代码，不读取、删除其他项目的数据。
+- `script/check.sh` 通过 `cacr-build` 在宿主机取当前源码和测试样本，用 `script/prepare-tests.sh` 生成测试宿主、测试包、运行清单和 `tests.sha256`。宿主机构建名额最多等待 3 小时，超时不投递。释放构建锁后才进入测试机队列。宿主机与客户机各校验一次摘要，保留传输包的 `source.sha256`。客户机只运行 `test-without-building`，不安装依赖。不要将等待测试机的命令整体包入构建锁。每次独立工作目录，按项目和运行编号保存结果。不要挂载宿主机目录，不复制签名、钥匙串、私钥、真实媒体库或 Git 历史。共享测试机仅运行可信代码，不读取、删除其他项目的数据。
 
 - 曾有界面测试模拟快捷键和文本输入，运行时出现 testmanagerd 请求启用第三方输入法的弹窗。测试通过也可能打扰用户。禁止将此类测试重新接入本地、Xcode Scheme、脚本或 CI。
 - 只用 Swift Testing 单元测试目标。界面测试用 NSHostingView 与不可见、非主窗口的 NSWindow，直接调用模型和控件接口。参见 [ViewerTests](CaCrFrameIsleTests/ViewerTests.swift)。测试后解除视图关联，确认窗口未显示、未取得键盘焦点。
@@ -37,7 +37,7 @@
 - 开始界面修改前保留基线图，缺少基线时从修改前的源码在隔离工作树中补取。通过共享测试机的不可见窗口离屏渲染，只用测试样本，不截取用户桌面，不用设计稿代替实测图。缺少任一侧图片时说明原因，不能宣称视觉验收完成。
 - 工程由 XcodeGen 生成。改动目标、目录或构建配置后运行 `make generate`，核对并同步提交 project.yml、工程和共享 Scheme。不要只改生成文件。缺工具时用 `make setup`，具体命令见 Makefile。
 - 修复缺陷时补回归样本。模型先跑 `make unit`，组件先跑 `make ui`，交付前跑 `make check`。并发与内存相关改动分开跑 `make tsan` 和 `make asan`。以本轮日志、xcresult 和 xccov 为准。检查没有漏跑、失败或跳过，应用行覆盖率门槛由 script/check.sh 维护，不能通过删测试或降低门槛掩盖问题。
-- 改动调度、测试目标或验证规则时执行 `make lint` 和 `make test-all`。`script/verify-isolation.sh` 用替身检查全部入口在调度失败时会停止，并验证伪造客户机环境和普通工作区构建均被拒绝。`make test-all` 在一次排队中顺序执行五种模式，汇总所有失败。查看 `.build/reports/cacrframeisle/<运行编号>/artifacts/` 中的本次结果。不得用其他运行的报告填补漏跑用例。
+- 改动调度、测试目标或验证规则时执行 `cacr-build run -- make lint` 和 `make test-all`。`script/verify-isolation.sh` 用替身检查全部入口在调度失败时会停止，并验证伪造客户机环境和普通工作区构建均被拒绝。`make test-all` 在一次排队中顺序执行五种模式，汇总所有失败。查看 `/Volumes/data/CaCrBuild/tmp/<构建编号>/reports/cacrframeisle/<运行编号>/artifacts/` 中的本次结果。不得用其他运行的报告填补漏跑用例。
 - 测试完成后按同一组参数枚举 Xcode 测试清单，对照 xcresult 的用例标识及参数结果。只允许 `make unit` 和 `make ui` 排除各自范围外的用例。发生意外重启、漏跑或跳过时检查本轮报告，逐项列出失败、跳过和未执行。每组参数都必须通过，应用行覆盖率至少 80%。不要采信最后一条成功日志。
 - 所有 CI/CD 工作流只监听 `main` 上版本文件的推送。普通推送、PR、标签、定时和手动事件都不启动工作流。比较整次推送前后的版本值，只有值变化才执行检查、测试和构建。修改触发逻辑时用临时样本验证多提交推送、版本回退和仅改格式，不为测试改动实际版本或打标签。
 - 如需推送，检查远端是否前进，只推本任务提交。核对本地与远端 SHA、工作区状态。普通推送确认无工作流运行，版本推送核对 GitHub Actions 结果。在报告中区分通过、未覆盖与受阻项，不以覆盖率或测试通过承诺零缺陷。

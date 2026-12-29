@@ -18,6 +18,12 @@
     @main
     final class FrameIsleTestApplication: NSApplication {
         static func main() {
+            // 在 AppKit 初始化前拒绝本机直接启动预构建的测试应用。
+            var model = [UInt8](repeating: 0, count: 64)
+            var size = model.count
+            guard sysctlbyname("hw.model", &model, &size, nil, 0) == 0,
+                model.prefix(size).starts(with: "VirtualMac".utf8)
+            else { exit(2) }
             _ = FrameIsleTestApplication.shared
             CaCrFrameIsleApp.main()
         }
