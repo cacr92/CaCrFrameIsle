@@ -229,7 +229,7 @@ final class BrowserModel {
         isLoading = !pending.automatic
         do {
             let known = folders.entries
-            if let saved = pending.saved, !saved.allSatisfy(known.contains) { return }
+            if let saved = pending.saved, !folders.containsAll(saved) { return }
             let scan = try await FolderScan.read(pending, known: known, bookmarks: folders.bookmarks)
             guard request?.id == pending.id, !Task.isCancelled else { return }
             let result = scan.library

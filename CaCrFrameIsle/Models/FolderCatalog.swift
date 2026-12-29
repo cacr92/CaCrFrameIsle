@@ -131,6 +131,12 @@ final class FolderCatalog {
         entries[index].status = nil
     }
 
+    func containsAll(_ saved: [SavedFolder]) -> Bool {
+        if saved.count == 1, let entry = saved.first { return entries.contains(entry) }
+        let current = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+        return saved.allSatisfy { current[$0.id] == $0 }
+    }
+
     func apply(_ scan: FolderScan, basedOn known: [SavedFolder], restoring: Bool) -> Bool {
         guard !scan.updates.isEmpty else {
             clearRecoveredStatus(scan.library, basedOn: known)
@@ -138,8 +144,10 @@ final class FolderCatalog {
         }
         // 另一窗口可能已移除或重新授权了正在解析的目录。
         let changed = Set(scan.updates.map(\.id)).union(scan.aliases.keys)
-        guard known.allSatisfy({ !changed.contains($0.id) || entries.contains($0) }) else { return false }
+        guard containsAll(known.filter { changed.contains($0.id) }) else { return false }
         var next = entries.filter { scan.aliases[$0.id] == nil }
+        var positions = Dictionary(uniqueKeysWithValues: next.indices.map { (next[$0].id, $0) })
+        let originalIDs = Set(known.map(\.id))
         // 同一新路径可由两个窗口同时首次打开。沿用先登记的授权，不覆盖已移除或重新授权的旧记录。
         let knownPaths = Set(known.map(\.path))
         let added = Dictionary(
@@ -147,25 +155,32 @@ final class FolderCatalog {
         var aliases = scan.aliases
         for entry in scan.updates {
             if let current = added[entry.path], current.id != entry.id {
-                guard !known.contains(where: { $0.id == entry.id }), current.directoryID == entry.directoryID
+                guard !originalIDs.contains(entry.id), current.directoryID == entry.directoryID
                 else { return false }
                 aliases[entry.id] = current.id
                 continue
             }
-            if let index = next.firstIndex(where: { $0.id == entry.id }) {
+            if let index = positions[entry.id] {
                 next[index] = entry
             } else {
+                positions[entry.id] = next.count
                 next.append(entry)
             }
         }
         guard Set(next.map(\.path)).count == next.count else { return false }
-        entries = next
+        commit(next, aliases: aliases, scan: scan, restoring: restoring)
+        return true
+    }
+
+    private func commit(_ next: [SavedFolder], aliases: [UUID: UUID], scan: FolderScan, restoring: Bool) {
+        let changedEntries = next != entries
+        let previousFolder = lastFolder
+        if changedEntries { entries = next }
         if let previous = lastFolder, let replacement = aliases[previous] { lastFolder = replacement }
         if !restoring && !scan.library.items.isEmpty {
             lastFolder = scan.library.folder == nil ? nil : scan.updates.first.map { aliases[$0.id] ?? $0.id }
         }
-        save()
-        return true
+        if changedEntries || previousFolder != lastFolder { save() }
     }
 
     func remove(_ entry: SavedFolder) {

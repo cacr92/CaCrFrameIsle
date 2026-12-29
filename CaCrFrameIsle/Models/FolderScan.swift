@@ -19,13 +19,14 @@ struct FolderScan: Sendable {
         if request.saved == nil && !request.directories && !isDirectory(request.urls.first) {
             return try await Self(library: MediaLibrary.read(request.urls))
         }
+        let byPath = request.urls.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: known.map { ($0.path, $0) })
         var picked: [String: URL] = [:]
         var targets = request.saved ?? []
         for url in request.urls {
             guard url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
             let path = url.standardizedFileURL.path
             if picked.updateValue(url, forKey: path) == nil {
-                targets.append(known.first { $0.path == path } ?? SavedFolder(url: url))
+                targets.append(byPath[path] ?? SavedFolder(url: url))
             }
         }
         if picked.count == 1, let url = picked.values.first {
@@ -203,13 +204,17 @@ struct FolderScan: Sendable {
 
     // 单独打开已移动的目录时，只复核与新路径冲突的那个书签，不扫描其他目录。
     private mutating func checkMoves(known: [SavedFolder], bookmarks: FolderBookmarks) {
+        guard !known.isEmpty else { return }
+        let originals = Dictionary(uniqueKeysWithValues: known.map { ($0.id, $0) })
+        let byPath = Dictionary(uniqueKeysWithValues: known.map { ($0.path, $0) })
+        let positions = Dictionary(uniqueKeysWithValues: updates.indices.map { (updates[$0].id, $0) })
         for index in updates.indices {
             let entry = updates[index]
-            guard let original = known.first(where: { $0.id == entry.id }), original.path != entry.path,
-                let other = known.first(where: { $0.path == entry.path }), aliases[other.id] == nil
+            guard let original = originals[entry.id], original.path != entry.path,
+                let other = byPath[entry.path], aliases[other.id] == nil
             else { continue }
-            if let scanned = updates.first(where: { $0.id == other.id }) {
-                if scanned.path == entry.path { updates[index] = original }
+            if let position = positions[other.id] {
+                if updates[position].path == entry.path { updates[index] = original }
                 continue
             }
             guard let (url, stale) = try? Self.resolve(other, picked: [:], bookmarks: bookmarks),

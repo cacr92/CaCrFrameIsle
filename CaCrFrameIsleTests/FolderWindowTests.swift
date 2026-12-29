@@ -295,3 +295,38 @@ extension FolderCatalogTests {
         }
     }
 }
+
+extension FolderCatalogTests {
+    @Test func largeCatalogPreservesOrderAndRejectsStaleUpdates() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let urls = try (0..<1024).map { number in
+            let folder = root.appending(path: "\(number)", directoryHint: .isDirectory)
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            return folder
+        }
+        try Data().write(to: urls[0].appending(path: "照片.jpg"))
+        for count in [128, 256, 512, 1024] {
+            let catalog = FolderCatalog()
+            let request = BrowserModel.OpenRequest(urls: Array(urls.prefix(count)), directories: true)
+            let scan = try await FolderScan.read(request, known: [], bookmarks: catalog.bookmarks)
+            try #require(scan.library.items.count == 1 && scan.updates.count == count)
+            try #require(catalog.apply(scan, basedOn: [], restoring: false))
+            let known = catalog.entries
+            try #require(known.map(\.path) == request.urls.map(\.path))
+            // 只测主执行器提交，不含目录 I/O。不同机器、消毒器之间不设固定耗时门槛。
+            var samples = [Duration]()
+            for _ in 0..<5 {
+                let start = ContinuousClock.now
+                let applied = catalog.apply(scan, basedOn: known, restoring: false)
+                samples.append(start.duration(to: .now))
+                #expect(applied && catalog.entries == known)
+            }
+            print("FolderCatalog.apply count=\(count) median=\(samples.sorted()[2])")
+            catalog.remove(known[count / 2])
+            #expect(!catalog.apply(scan, basedOn: known, restoring: false))
+            #expect(catalog.entries.count == count - 1)
+        }
+    }
+}
