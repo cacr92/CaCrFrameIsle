@@ -36,3 +36,43 @@ extension BrowserTests {
         for name in names { #expect(try Data(contentsOf: folder.appending(path: name)) == Data([1])) }
     }
 }
+
+extension FolderCatalogTests {
+    @Test func companionsRequireReadPermissionForBothFiles() async throws {
+        try await withFolders { folder, _, _ in
+            let raw = folder.appending(path: "同名.dng")
+            let jpeg = folder.appending(path: "同名.jpg")
+            try Data([1]).write(to: raw)
+            try Data([2]).write(to: jpeg)
+            func permissions(_ mode: Int, for file: URL) throws {
+                try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: file.path)
+            }
+            let browser = BrowserModel()
+            browser.open([folder], directories: true)
+            try await finish(browser)
+            for denied in [raw, jpeg] {
+                browser.select(denied == raw ? jpeg : raw)
+                let original = try #require(browser.selected)
+                try #require(browser.canOpenCompanion(of: original))
+                try permissions(0, for: denied)
+                defer { try? permissions(0o600, for: denied) }
+                #expect(throws: CocoaError.self) { try Data(contentsOf: denied) }
+                browser.refresh()
+                try await finish(browser)
+                try #require(browser.visible.count == 2)
+                #expect(browser.visible.allSatisfy { $0.companion == nil })
+                #expect(!browser.canOpenCompanion(of: original))
+                browser.selectCompanion(of: original)
+                #expect(browser.selected?.id == original.id)
+                try permissions(0o600, for: denied)
+                #expect(try Data(contentsOf: denied).count == 1)
+                browser.refresh()
+                try await finish(browser)
+                let recovered = try #require(browser.selected)
+                #expect(browser.canOpenCompanion(of: recovered))
+                browser.selectCompanion(of: recovered)
+                #expect(browser.selected?.url == denied)
+            }
+        }
+    }
+}

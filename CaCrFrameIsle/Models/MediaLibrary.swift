@@ -96,6 +96,7 @@ struct MediaItem: Identifiable, Sendable {
     }
 
     fileprivate let format: PhotoFormat?
+    fileprivate let readableForPairing: Bool
     fileprivate(set) var companion: Companion?
 
     // 仅供本次目录快照比较。资源标识的具体对象类型由文件系统决定。
@@ -175,6 +176,7 @@ struct MediaItem: Identifiable, Sendable {
         self.folderAccess = folderAccess
         cloudRevision = cloud == .current || cloud == .stale ? UUID() : nil
         name = url.lastPathComponent
+        readableForPairing = cloud.readable && values?.isReadable == true
         format = folderAccess != nil && kind == .photo ? values?.contentType.flatMap(PhotoFormat.init) : nil
         previewID = PreviewID(url: url, values: values, cloud: cloud)
     }
@@ -311,7 +313,7 @@ struct MediaLibrary: Sendable, Identifiable {
             let raw = indices[0]
             let rendered = indices[1]
             guard let format = items[rendered].format, format != .raw,
-                items[raw].cloud.readable, items[rendered].cloud.readable
+                items[raw].readableForPairing, items[rendered].readableForPairing
             else { continue }
             items[raw].companion = .init(url: items[rendered].url, format: format)
             items[rendered].companion = .init(url: items[raw].url, format: .raw)
@@ -319,7 +321,7 @@ struct MediaLibrary: Sendable, Identifiable {
     }
 
     private static let keys = MediaItem.PreviewID.keys.union([
-        .isRegularFileKey, .isSymbolicLinkKey, .contentTypeKey,
+        .isRegularFileKey, .isSymbolicLinkKey, .isReadableKey, .contentTypeKey,
         .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey,
     ])
 
