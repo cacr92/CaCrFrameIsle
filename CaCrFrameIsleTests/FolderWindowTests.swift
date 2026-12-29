@@ -235,3 +235,63 @@ extension FolderCatalogTests {
         }
     }
 }
+
+extension FolderCatalogTests {
+    @Test func refreshClearsRecoveredFolderStatusWithoutChangingTheActiveBookmark() async throws {
+        for automatic in [false, true] {
+            try await withFolders { left, right, defaults in
+                let catalog = FolderCatalog(defaults: defaults)
+                let browser = BrowserModel(folders: catalog)
+                browser.open([left], directories: true)
+                try await finish(browser)
+                browser.automaticRefresh = automatic
+                try FileManager.default.removeItem(at: left.appending(path: "同名.jpg"))
+                browser.browse()
+                try await finish(browser)
+                let empty = try #require(catalog.entries.first)
+                try #require(empty.status == .empty && browser.library?.folder == left)
+                browser.openError = nil
+                let other = BrowserModel(folders: catalog)
+                other.open([right], directories: true)
+                try await finish(other)
+                let active = try #require(catalog.lastFolder)
+                let newFile = left.appending(path: "恢复.jpg")
+                try Data().write(to: newFile)
+                browser.refresh(automatic: automatic)
+                try await finish(browser)
+                #expect(browser.selected?.url == newFile && browser.openError == nil)
+                #expect(catalog.entries.first?.status == nil && catalog.entries.first?.bookmark == empty.bookmark)
+                #expect(catalog.lastFolder == active && FolderCatalog(defaults: defaults).lastFolder == active)
+                other.forget(empty)
+                browser.refresh(automatic: automatic)
+                try await finish(browser)
+                #expect(catalog.entries.map(\.path) == [right.path] && browser.selected?.url == newFile)
+            }
+        }
+    }
+
+    @Test func refreshDistinguishesReadFailureFromAnUnsavedGrant() async throws {
+        try await withFolders { left, _, defaults in
+            var bookmarks = FolderBookmarks()
+            bookmarks.resolve = { _ in throw CocoaError(.fileReadNoPermission) }
+            let catalog = FolderCatalog(defaults: defaults, bookmarks: bookmarks)
+            let browser = BrowserModel(folders: catalog)
+            browser.open([left], directories: true)
+            try await finish(browser)
+            browser.browse()
+            try await finish(browser)
+            try #require(catalog.entries.first?.status == .unavailable)
+            browser.refresh()
+            try await finish(browser)
+            #expect(catalog.entries.first?.status == nil && browser.openError == nil)
+            bookmarks.create = { _ in throw CocoaError(.fileWriteUnknown) }
+            let unsaved = BrowserModel(folders: FolderCatalog(bookmarks: bookmarks))
+            unsaved.open([left], directories: true)
+            try await finish(unsaved)
+            try #require(unsaved.folders.entries.first?.status == .notSaved)
+            unsaved.refresh()
+            try await finish(unsaved)
+            #expect(unsaved.folders.entries.first?.status == .notSaved && unsaved.visible.count == 1)
+        }
+    }
+}

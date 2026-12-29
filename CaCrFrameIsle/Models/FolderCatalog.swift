@@ -120,8 +120,22 @@ final class FolderCatalog {
         names[entry.directory] ?? entry.name
     }
 
+    // 单目录刷新沿用窗口的访问权限，只更新仍匹配的临时状态，不重写授权或启动位置。
+    private func clearRecoveredStatus(_ library: MediaLibrary, basedOn known: [SavedFolder]) {
+        guard !library.items.isEmpty, let url = library.folder, let source = library.sources.first?.entry,
+            let prior = known.first(where: { $0.id == source.id }),
+            prior.path == url.standardizedFileURL.path, prior.directoryID == source.directoryID,
+            prior.status == .empty || prior.status == .unavailable,
+            let index = entries.firstIndex(of: prior)
+        else { return }
+        entries[index].status = nil
+    }
+
     func apply(_ scan: FolderScan, basedOn known: [SavedFolder], restoring: Bool) -> Bool {
-        guard !scan.updates.isEmpty else { return true }
+        guard !scan.updates.isEmpty else {
+            clearRecoveredStatus(scan.library, basedOn: known)
+            return true
+        }
         // 另一窗口可能已移除或重新授权了正在解析的目录。
         let changed = Set(scan.updates.map(\.id)).union(scan.aliases.keys)
         guard known.allSatisfy({ !changed.contains($0.id) || entries.contains($0) }) else { return false }
