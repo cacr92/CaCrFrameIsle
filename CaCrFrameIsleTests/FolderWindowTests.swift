@@ -178,3 +178,60 @@ extension FolderCatalogTests {
         }
     }
 }
+
+extension FolderCatalogTests {
+    @Test func repickingARenamedFolderPreservesItsBookmarkIdentity() async throws {
+        for scenario in ["单选", "合并", "旧版记录"] {
+            try await withFolders { left, right, defaults in
+                let initial = BrowserModel(folders: FolderCatalog(defaults: defaults))
+                initial.open([left], directories: true)
+                try await finish(initial)
+                var original = try #require(initial.folders.entries.first)
+                if scenario == "旧版记录" {
+                    original.directoryID = nil
+                    let value = try #require(original.record)
+                    defaults.set(
+                        ["folders": [value], "active": original.id.uuidString], forKey: "savedFolders.v1")
+                }
+                let renamed = left.deletingLastPathComponent().appending(path: "新名称", directoryHint: .isDirectory)
+                try FileManager.default.moveItem(at: left, to: renamed)
+                let catalog = FolderCatalog(defaults: defaults)
+                let browser = BrowserModel(folders: catalog)
+                let resolved = try catalog.bookmarks.resolve(try #require(original.bookmark))
+                try #require(resolved.url.standardizedFileURL.path == renamed.path)
+                browser.open(scenario == "合并" ? [right, renamed] : [renamed], directories: true)
+                try await finish(browser)
+                let expected = scenario == "合并" ? [renamed.path, right.path] : [renamed.path]
+                #expect(catalog.entries.map(\.path) == expected && catalog.entries.first?.id == original.id)
+                #expect(browser.visible.count == expected.count && browser.openError == nil)
+                let reload = FolderCatalog(defaults: defaults)
+                #expect(reload.entries == catalog.entries)
+                #expect(reload.lastFolder == (scenario == "合并" ? nil : original.id))
+                let restored = BrowserModel(folders: reload)
+                restored.restoreFolders()
+                try await finish(restored)
+                #expect(restored.visible.count == expected.count && reload.entries.map(\.path) == expected)
+            }
+        }
+    }
+
+    @Test func matchingIdentityAloneCannotReplaceAnUnresolvableBookmark() async throws {
+        try await withFolders { left, _, defaults in
+            let initial = BrowserModel(folders: FolderCatalog(defaults: defaults))
+            initial.open([left], directories: true)
+            try await finish(initial)
+            let original = try #require(initial.folders.entries.first)
+            let renamed = left.deletingLastPathComponent().appending(path: "新名称", directoryHint: .isDirectory)
+            try FileManager.default.moveItem(at: left, to: renamed)
+            var bookmarks = FolderBookmarks()
+            bookmarks.resolve = { _ in throw CocoaError(.fileReadNoPermission) }
+            let catalog = FolderCatalog(defaults: defaults, bookmarks: bookmarks)
+            let browser = BrowserModel(folders: catalog)
+            browser.open([renamed], directories: true)
+            try await finish(browser)
+            #expect(catalog.entries.count == 2 && catalog.entries.first == original)
+            #expect(browser.library?.folder == renamed && catalog.lastFolder != original.id)
+            #expect(FolderCatalog(defaults: defaults).entries == catalog.entries)
+        }
+    }
+}

@@ -28,7 +28,10 @@ struct FolderScan: Sendable {
                 targets.append(known.first { $0.path == path } ?? SavedFolder(url: url))
             }
         }
-        if picked.count > 1 {
+        if picked.count == 1, let url = picked.values.first {
+            if let moved = movedFolder(at: url, known: known, bookmarks: bookmarks) { targets = [moved] }
+        } else if picked.count > 1 {
+            // 合并浏览会解析全部已有书签，扫描时按实际路径合并并采用本次授权。
             let existing = Set(known.map(\.id))
             targets = known + targets.filter { !existing.contains($0.id) }
         }
@@ -42,6 +45,26 @@ struct FolderScan: Sendable {
                 aliases: result.aliases.merging(fallback.aliases) { first, _ in first })
         }
         return result.checkingSelection(picked)
+    }
+
+    // 单选新路径时不扫描其他目录。文件标识仅用于缩小范围，必须由旧书签确认改名。
+    private static func movedFolder(
+        at url: URL, known: [SavedFolder], bookmarks: FolderBookmarks
+    ) -> SavedFolder? {
+        let path = url.standardizedFileURL.path
+        guard !known.isEmpty, !known.contains(where: { $0.path == path }) else { return nil }
+        let access = MediaFile(url)
+        let identity = withExtendedLifetime(access) { SavedFolder.identity(of: url) }
+        for var entry in known {
+            // 旧版本记录和部分文件系统没有目录标识，仍以无界面、无挂载的解析结果为准。
+            if let identity, let previous = entry.directoryID, identity != previous { continue }
+            guard let (resolved, _) = try? resolve(entry, picked: [:], bookmarks: bookmarks),
+                resolved.standardizedFileURL.path == path
+            else { continue }
+            entry.path = path
+            return entry
+        }
+        return nil
     }
 
     // 多选会同时扫描历史目录。只有本次所选目录提供了媒体才切换浏览内容。
