@@ -4,6 +4,16 @@ import Testing
 @testable import CaCrFrameIsle
 
 extension MediaFileTests {
+    @Test func bundledMediaMatchesTheFixturesDirectory() throws {
+        let directory = try ViewerFixtures.directory()
+        for name in ["01-photo.png", "02-video.mp4"] {
+            let file = try ViewerFixtures.file(name)
+            #expect(file.standardizedFileURL == directory.appending(path: name).standardizedFileURL)
+            let data = try Data(contentsOf: file)
+            #expect(!data.isEmpty)
+        }
+    }
+
     @Test func fileProbeRejectsDatalessFilesAndLinksBeforeContentAccess() async throws {
         var info = stat()
         info.st_mode = S_IFREG
@@ -16,9 +26,7 @@ extension MediaFileTests {
         #expect(throws: MediaFile.PreviewFailure.unreadable) { try MediaFile.checkedSize(info) }
 
         for name in ["01-photo.png", "02-video.mp4"] {
-            let url = try #require(
-                Bundle(for: ViewerFixtures.self).url(
-                    forResource: name, withExtension: nil, subdirectory: "Fixtures"))
+            let url = try ViewerFixtures.file(name)
             let source = MediaFile(url)
             let offline: MediaFile.Probe = { _ in throw MediaFile.PreviewFailure.dataless }
             await #expect(throws: MediaFile.PreviewFailure.dataless) {
@@ -32,9 +40,7 @@ extension MediaFileTests {
 extension ViewerTests {
 
     @Test func placeholderPreviewLayout() async throws {
-        let url = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let url = try ViewerFixtures.file("01-photo.png")
         let item = MediaItem(url: url, kind: .photo, folderAccess: nil)
         let preview = MediaPreview(
             item: item, decoder: PhotoDecoder(), showInfo: .constant(false),
@@ -55,9 +61,7 @@ extension ViewerTests {
 
 extension ViewerTests {
     @Test func replacementDuringGenerationCannotPopulateOldCacheOrUpgrade() async throws {
-        let original = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let original = try ViewerFixtures.file("01-photo.png")
         let data = try Data(contentsOf: original)
         let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".png")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -108,9 +112,7 @@ extension ViewerTests {
         try Data([1, 2, 3]).write(to: url)
         #expect(throws: MediaFile.PreviewFailure.unreadable) { try verify(url) }
         try FileManager.default.removeItem(at: url)
-        let target = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let target = try ViewerFixtures.file("01-photo.png")
         try FileManager.default.createSymbolicLink(at: url, withDestinationURL: target)
         #expect(throws: MediaFile.PreviewFailure.unreadable) { try verify(url) }
     }
@@ -121,9 +123,7 @@ extension ViewerTests {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let source = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let source = try ViewerFixtures.file("01-photo.png")
         let url = root.appending(path: "2.png")
         try Data().write(to: root.appending(path: "1.jpg"))
         let browser = BrowserModel()
@@ -164,7 +164,7 @@ extension PreviewTests {
         defer { try? manager.removeItem(at: root) }
         for name in ["01-photo.png", "02-video.mp4"] {
             let url = root.appending(path: name)
-            let bytes = try Data(contentsOf: fixture(name))
+            let bytes = try Data(contentsOf: ViewerFixtures.file(name))
             var original = Data()
             if url.pathExtension == "mp4" {
                 original = bytes

@@ -7,9 +7,7 @@ extension ViewerTests {
     @Test func matchingFolderNamesHaveDistinctOrigins() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let source = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let source = try ViewerFixtures.file("01-photo.png")
         var items = [MediaItem]()
         for path in ["东/旅行/相册", "西/旅行/相册", "街景"] {
             let folder = root.appending(path: path, directoryHint: .isDirectory)
@@ -48,9 +46,7 @@ extension ViewerTests {
 
 extension ViewerTests {
     @Test func commandWheelKeepsThePointUnderThePointer() async throws {
-        let source = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let source = try ViewerFixtures.file("01-photo.png")
         let browser = BrowserModel()
         browser.display(try await MediaLibrary.read([source]))
         try await withWindow(browser) { window, host in
@@ -80,9 +76,7 @@ extension ViewerTests {
 
 extension PreviewTests {
     @MainActor @Test func wheelFiltersModifiersAndInertiaAndBoundsTheDelta() async throws {
-        let source = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let source = try ViewerFixtures.file("01-photo.png")
         let loaded = try await MediaFile(source).loadPreview()
         guard case .photo(let image) = loaded.preview else {
             Issue.record("缺少滚轮测试图片")
@@ -123,9 +117,7 @@ extension ViewerTests {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let url = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let url = try ViewerFixtures.file("01-photo.png")
         let urls = ["第一张.png", "第二张.png"].map { folder.appending(path: $0) }
         for destination in urls { try FileManager.default.copyItem(at: url, to: destination) }
         let browser = BrowserModel()
@@ -169,9 +161,7 @@ extension ViewerTests {
 extension PreviewTests {
     @MainActor @Test(arguments: ["关闭", "旋转", "方向", "尺寸", "视频", "跳转", "目录", "快速切换", "相邻"])
     func pagingDiscardsIncompatibleViewports(_ scenario: String) async throws {
-        let source = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let source = try ViewerFixtures.file("01-photo.png")
         let result = try await MediaFile(source).loadPreview()
         guard case .photo(let image) = result.preview else {
             Issue.record("缺少翻页测试图片")

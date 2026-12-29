@@ -8,9 +8,7 @@ import Testing
 
 extension ViewerTests {
     @Test func photoFallbackOnlyHandlesExplicitLocalGenerationFailure() async throws {
-        let url = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let url = try ViewerFixtures.file("01-photo.png")
         let cache = ThumbnailCache()
         let request = ThumbnailRequest(url: url, scale: 1)
         let original = try Data(contentsOf: url)
@@ -73,9 +71,7 @@ extension ViewerTests {
     }
 
     @Test func queuedPhotoFallbackIsCancellableAndReleasesQuickLook() async throws {
-        let url = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let url = try ViewerFixtures.file("01-photo.png")
         let photos = ThumbnailCache().photos
         let quickLook = ThumbnailQueue(limit: 1)
         try #require(await photos.acquire())
@@ -97,9 +93,7 @@ extension ViewerTests {
     }
 
     @Test func placeholderRequiresCurrentLocalPhotoAndExactSidebarKey() async throws {
-        let url = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let url = try ViewerFixtures.file("01-photo.png")
         let item = MediaItem(url: url, kind: .photo, folderAccess: nil)
         let cache = ThumbnailCache()
         let loaded = try await MediaFile(url).loadPreview(maxPixel: 80)
@@ -127,8 +121,7 @@ extension ViewerTests {
     }
 
     @Test func quickLookLimitsDistinctRequestsAndCancelsQueuedWork() async throws {
-        let folder = try #require(
-            Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
+        let url = try ViewerFixtures.file("01-photo.png")
         let queue = ThumbnailCache().quickLook
         let gate = AsyncStream<Void>.makeStream()
         defer { gate.continuation.finish() }
@@ -137,8 +130,7 @@ extension ViewerTests {
         var peak = 0
         @MainActor func submit(_ index: Int) -> Task<CGImage?, Never> {
             Task { @MainActor in
-                let url = folder.appending(path: "01-photo.png")
-                return await ThumbnailRequest(url: url, scale: CGFloat(index + 1)).load(
+                await ThumbnailRequest(url: url, scale: CGFloat(index + 1)).load(
                     access: nil, quickLook: queue
                 ) { _ in
                     starts += 1
@@ -173,9 +165,7 @@ extension ViewerTests {
 
 extension ViewerTests {
     @Test func thumbnailRechecksLocalContentAfterQueueing() async throws {
-        let url = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "02-video.mp4", withExtension: nil, subdirectory: "Fixtures"))
+        let url = try ViewerFixtures.file("02-video.mp4")
         let request = ThumbnailRequest(url: url, scale: 1, kind: .movie)
         let videos = ThumbnailQueue(limit: 1)
         let offline = OSAllocatedUnfairLock(initialState: false)
@@ -292,9 +282,7 @@ private final class ThumbnailGate {
 extension PreviewTests {
     @MainActor @Test(arguments: [true, false])
     func lateThumbnailCannotEndOrReplaceNewGeneration(oldFirst: Bool) async throws {
-        let url = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let url = try ViewerFixtures.file("01-photo.png")
         let item = MediaItem(url: url, kind: .photo, folderAccess: nil)
         let request = ThumbnailRequest(url: url, scale: 1)
         let cache = ThumbnailCache()
@@ -338,9 +326,7 @@ extension PreviewTests {
 extension PreviewTests {
     @MainActor @Test(arguments: [true, false])
     func pressureDropsStoredAndInFlightThumbnails(startBeforePressure: Bool) async throws {
-        let url = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let url = try ViewerFixtures.file("01-photo.png")
         let item = MediaItem(url: url, kind: .photo, folderAccess: nil)
         let request = ThumbnailRequest(url: url, scale: 1)
         let second = ThumbnailRequest(url: url, scale: 2)

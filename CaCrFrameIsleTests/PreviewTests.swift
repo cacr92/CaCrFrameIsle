@@ -2,14 +2,7 @@ import AVKit
 import Testing
 @testable import CaCrFrameIsle
 
-private final class TestBundle {}
-
 struct PreviewTests {
-    func fixture(_ name: String) throws -> URL {
-        try #require(
-            Bundle(for: TestBundle.self).url(forResource: name, withExtension: nil, subdirectory: "Fixtures"))
-    }
-
     @Test func rapidChangesOnlyDecodeTheLatestWaitingPhoto() async throws {
         let decoder = PhotoDecoder()
         let gate = AsyncStream<Void>.makeStream()
@@ -41,7 +34,7 @@ struct PreviewTests {
         await #expect(throws: CancellationError.self) { try await obsolete.value }
         let other = try await PhotoDecoder().run { _ in 4 }
         #expect(other == 4)
-        let movie = try await MediaFile(fixture("02-video.mp4")).loadPreview(decoder: decoder)
+        let movie = try await MediaFile(ViewerFixtures.file("02-video.mp4")).loadPreview(decoder: decoder)
         #expect(movie.details.width == 160)
         first.cancel()
         gate.continuation.finish()
@@ -143,7 +136,7 @@ struct PreviewTests {
         let cancelled = await stale.value
         #expect(cancelled == nil)
         #expect(await queue.waitingCount == 0)
-        let video = try fixture("02-video.mp4")
+        let video = try ViewerFixtures.file("02-video.mp4")
         let latest = Task {
             await queue.run {
                 await VideoThumbnails.frame(url: video, size: CGSize(width: 40, height: 40), scale: 2)
@@ -159,7 +152,7 @@ struct PreviewTests {
     }
 
     @Test func videoDurationAndSize() async throws {
-        let video = try fixture("02-video.mp4")
+        let video = try ViewerFixtures.file("02-video.mp4")
         let result = try await MediaFile(video).loadPreview()
         guard case .movie = result.preview else {
             Issue.record("Expected a movie")
@@ -184,7 +177,7 @@ struct PreviewTests {
     }
 
     @MainActor @Test func doubleClickPreservesZoomAnchorAndReturnsToFit() async throws {
-        let result = try await MediaFile(fixture("01-photo.png")).loadPreview()
+        let result = try await MediaFile(ViewerFixtures.file("01-photo.png")).loadPreview()
         guard case .photo(let image) = result.preview else {
             Issue.record("缺少图片")
             return
@@ -221,7 +214,7 @@ struct PreviewTests {
     }
 
     @MainActor @Test func imageZoomAndFitAreBounded() async throws {
-        let url = try fixture("01-photo.png")
+        let url = try ViewerFixtures.file("01-photo.png")
         let before = try Data(contentsOf: url)
         let result = try await MediaFile(url).loadPreview()
         guard case .photo(let image) = result.preview else {
@@ -310,7 +303,7 @@ extension PreviewTests {
     }
 
     @MainActor @Test func repeatedThumbnailsRespectVersionsAndBudget() async throws {
-        let url = try fixture("01-photo.png")
+        let url = try ViewerFixtures.file("01-photo.png")
         let item = MediaItem(url: url, kind: .photo, folderAccess: nil)
         let request = ThumbnailRequest(url: url, scale: 1)
         let photo = try await MediaFile(url).loadPreview()
@@ -354,7 +347,7 @@ extension PreviewTests {
     }
 
     @MainActor @Test func sharedThumbnailOnlyCancelsAfterLastClientLeaves() async throws {
-        let url = try fixture("01-photo.png")
+        let url = try ViewerFixtures.file("01-photo.png")
         let item = MediaItem(url: url, kind: .photo, folderAccess: nil)
         let request = ThumbnailRequest(url: url, scale: 2)
         let cache = ThumbnailCache()

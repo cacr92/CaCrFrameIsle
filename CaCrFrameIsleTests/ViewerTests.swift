@@ -55,9 +55,7 @@ struct ViewerTests {
     }
 
     @Test func movieFailureBelongsOnlyToCurrentItem() async throws {
-        let folder = try #require(
-            Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
-        let url = folder.appending(path: "02-video.mp4")
+        let url = try ViewerFixtures.file("02-video.mp4")
         let movie = MoviePlayback()
         movie.prepare(AVURLAsset(url: url), source: MediaFile(url), folder: nil)
         let first = try #require(movie.player?.currentItem)
@@ -96,8 +94,7 @@ struct ViewerTests {
     }
 
     @Test func detachedPlayerRetainsAccessUntilReleased() async throws {
-        let folder = try #require(
-            Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
+        let folder = try ViewerFixtures.directory()
         let url = folder.appending(path: "02-video.mp4")
         weak var grant: MediaFile?
         weak var file: MediaFile?
@@ -123,8 +120,7 @@ struct ViewerTests {
     }
 
     @Test func folderPhotoVideoAndInspector() async throws {
-        let folder = try #require(
-            Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
+        let folder = try ViewerFixtures.directory()
         let browser = BrowserModel()
         browser.open([folder])
         let request = try #require(browser.request)
@@ -251,9 +247,7 @@ struct ViewerTests {
 
 extension ViewerTests {
     @Test func quickLookFailureFallsBackOnlyForLocalMovies() async throws {
-        let url = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "02-video.mp4", withExtension: nil, subdirectory: "Fixtures"))
+        let url = try ViewerFixtures.file("02-video.mp4")
         let source = MediaFile(url)
         let videos = ThumbnailQueue(limit: 2)
         let movie = ThumbnailRequest(url: url, scale: 1, kind: .movie)
@@ -286,10 +280,8 @@ extension ViewerTests {
     }
 
     @Test func unavailableCloudFilesSkipContentRequests() async throws {
-        let folder = try #require(
-            Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
         for name in ["01-photo.png", "02-video.mp4"] {
-            let url = folder.appending(path: name)
+            let url = try ViewerFixtures.file(name)
             let source = MediaFile(url)
             let request = ThumbnailRequest(url: url, scale: 2)
             let image = await request.load(access: source, cloud: .notDownloaded) { _ in
@@ -356,9 +348,7 @@ extension ViewerTests {
     }
 
     @Test func thumbnailCancellationUsesOriginalRequest() async throws {
-        let url = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let url = try ViewerFixtures.file("01-photo.png")
         let key = ThumbnailRequest(url: url, scale: 2)
         #expect(key != ThumbnailRequest(url: url, scale: 1))
         #expect(key != ThumbnailRequest(url: url, scale: 2, size: CGSize(width: 40, height: 40)))
@@ -390,4 +380,17 @@ extension ViewerTests {
     }
 }
 
-final class ViewerFixtures {}
+final class ViewerFixtures {
+    private static let bundle = Bundle(for: ViewerFixtures.self)
+    private static let folder = "Fixtures"
+
+    static func directory(sourceLocation: SourceLocation = #_sourceLocation) throws -> URL {
+        try #require(bundle.url(forResource: folder, withExtension: nil), sourceLocation: sourceLocation)
+    }
+
+    static func file(_ name: String, sourceLocation: SourceLocation = #_sourceLocation) throws -> URL {
+        try #require(
+            bundle.url(forResource: name, withExtension: nil, subdirectory: folder),
+            "测试包缺少样本 \(name)", sourceLocation: sourceLocation)
+    }
+}

@@ -61,8 +61,7 @@ extension ViewerTests {
         let manager = FileManager.default
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? manager.removeItem(at: folder) }
-        let source = try #require(
-            Bundle(for: ViewerFixtures.self).url(forResource: name, withExtension: nil, subdirectory: "Fixtures"))
+        let source = try ViewerFixtures.file(name)
         let data = try Data(contentsOf: source)
         let url = folder.appending(path: name)
         try Data(repeating: 0, count: data.count).write(to: url)
@@ -95,9 +94,7 @@ extension ViewerTests {
     }
 
     @Test func primaryDragPansOnlyOverflowAndResetsWithCanvas() async throws {
-        let url = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let url = try ViewerFixtures.file("01-photo.png")
         let result = try await MediaFile(url).loadPreview()
         guard case .photo(let image) = result.preview else {
             Issue.record("缺少测试图片")
@@ -141,9 +138,7 @@ extension ViewerTests {
     }
 
     @Test func inspectorUsesExistingMovieAndDropsCancelledOrReplacedResults() async throws {
-        let folder = try #require(
-            Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
-        let url = folder.appending(path: "02-video.mp4")
+        let url = try ViewerFixtures.file("02-video.mp4")
         let movie = MoviePlayback()
         defer { movie.stop() }
         movie.prepare(AVURLAsset(url: url), source: MediaFile(url), folder: nil)
@@ -184,8 +179,7 @@ extension ViewerTests {
         try await withWindow(browser) { _, host in
             try await Task.sleep(for: .milliseconds(150))
             try recordLayout(host, name: "Welcome.png")
-            let folder = try #require(
-                Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
+            let folder = try ViewerFixtures.directory()
             browser.open([folder])
             _ = try await rendered(PhotoScrollView.self, in: host) { $0.controls?.pixelLimit != 0 }
             try await Task.sleep(for: .milliseconds(300))
@@ -198,8 +192,7 @@ extension ViewerTests {
     }
 
     @Test func immersiveKeepsPhotoAndPlayerAndRestoresWindow() async throws {
-        let folder = try #require(
-            Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
+        let folder = try ViewerFixtures.directory()
         let browser = BrowserModel()
         browser.open([folder])
         try await withWindow(browser) { window, host in
@@ -273,8 +266,7 @@ extension ViewerTests {
 
 extension ViewerTests {
     @Test func filmstripSearchAndTypeFilterCanBeClearedIndependently() async throws {
-        let folder = try #require(
-            Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
+        let folder = try ViewerFixtures.directory()
         let browser = BrowserModel()
         browser.display(try await MediaLibrary.read([folder]))
         try await withWindow(browser) { window, host in
@@ -384,9 +376,7 @@ extension ViewerTests {
     }
 
     private func photoFolders(in root: URL, count: Int = 30) throws -> [URL] {
-        let source = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let source = try ViewerFixtures.file("01-photo.png")
         let folders = (1...count).map { root.appending(path: "相册\($0)", directoryHint: .isDirectory) }
         for folder in folders {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
