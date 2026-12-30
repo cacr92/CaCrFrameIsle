@@ -94,9 +94,7 @@ extension ViewerTests {
             window.contentView = nil
             #expect(host.window == nil && !window.isVisible && !window.isKeyWindow && !window.isMainWindow)
         }
-        let photo = try await rendered(PhotoScrollView.self, in: host) {
-            $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
-        }
+        let photo = try await renderedPhoto(in: host, window: window)
         let anchor = try await rendered(ViewingWindow.Anchor.self, in: host)
         try checkDoubleClick(photo)
         let original = photo.magnification
@@ -293,9 +291,7 @@ extension ViewerTests {
         browser.display(try await MediaLibrary.read(urls))
         browser.paging.enabled = true
         try await withWindow(browser) { window, host in
-            let first = try await rendered(PhotoScrollView.self, in: host) {
-                $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
-            }
+            let first = try await renderedPhoto(in: host, window: window)
             let anchor = try await rendered(ViewingWindow.Anchor.self, in: host)
             let controls = try #require(anchor.controls)
             #expect(anchor.handleShortcut(nil, characters: "+"))

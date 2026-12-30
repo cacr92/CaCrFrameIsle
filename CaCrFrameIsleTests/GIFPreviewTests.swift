@@ -45,9 +45,7 @@ extension ViewerTests {
         try #require(browser.selected?.previewID.size != original.count)
         try await withWindow(browser) { window, host in
             window.appearance = NSAppearance(named: .aqua)
-            let photo = try await rendered(PhotoScrollView.self, in: host) {
-                $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
-            }
+            let photo = try await renderedPhoto(in: host, window: window)
             photo.zoom(by: 3 / photo.magnification)
             try await Task.sleep(for: .milliseconds(350))
             let controls = try #require(photo.controls)

@@ -250,13 +250,9 @@ extension ViewerTests {
         try writeJPEG(to: replacement)
         try Data(contentsOf: replacement).write(to: url, options: .atomic)
         try await withWindow(browser) { window, host in
-            @MainActor func ready(_ view: PhotoScrollView) -> Bool {
-                view.window === window && view.controls?.scroll === view && !view.bounds.isEmpty
-                    && !view.contentView.bounds.isEmpty && (view.controls?.pixelLimit ?? 0) > 0
-            }
-            let first = try await rendered(PhotoScrollView.self, in: host, ready: ready)
+            let first = try await renderedPhoto(in: host, window: window)
             browser.select(url)
-            let second = try await rendered(PhotoScrollView.self, in: host) { $0 !== first && ready($0) }
+            let second = try await renderedPhoto(in: host, window: window, excluding: first)
             let initial = try #require(second.source)
             try #require(initial.width < 4096)
             second.zoom(toPixelScale: 1)

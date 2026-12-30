@@ -33,6 +33,16 @@ extension ViewerTests {
         try await run(window, host)
     }
 
+    // SwiftUI 可先插入滚动视图，等 AppKit 完成布局并发出首轮像素请求再操作。
+    func renderedPhoto(
+        in host: NSView, window: NSWindow, excluding previous: PhotoScrollView? = nil
+    ) async throws -> PhotoScrollView {
+        try await rendered(PhotoScrollView.self, in: host) { view in
+            view !== previous && view.window === window && view.controls?.scroll === view
+                && !view.bounds.isEmpty && !view.contentView.bounds.isEmpty && (view.controls?.pixelLimit ?? 0) > 0
+        }
+    }
+
     func recordLayout(_ host: NSView, name: String) throws {
         host.layoutSubtreeIfNeeded()
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
@@ -176,12 +186,12 @@ extension ViewerTests {
 
     @Test func welcomeAndSavedFolderLayout() async throws {
         let browser = BrowserModel()
-        try await withWindow(browser) { _, host in
+        try await withWindow(browser) { window, host in
             try await Task.sleep(for: .milliseconds(150))
             try recordLayout(host, name: "Welcome.png")
             let folder = try ViewerFixtures.directory()
             browser.open([folder])
-            _ = try await rendered(PhotoScrollView.self, in: host) { $0.controls?.pixelLimit != 0 }
+            _ = try await renderedPhoto(in: host, window: window)
             try await Task.sleep(for: .milliseconds(300))
             #expect(browser.folders.entries.count == 1)
             try recordLayout(host, name: "Library.png")
@@ -196,9 +206,7 @@ extension ViewerTests {
         let browser = BrowserModel()
         browser.open([folder])
         try await withWindow(browser) { window, host in
-            let photo = try await rendered(PhotoScrollView.self, in: host) {
-                $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
-            }
+            let photo = try await renderedPhoto(in: host, window: window)
             let original = window.standardWindowButton(.closeButton)?.isHidden
             let title = window.titleVisibility
             let transparency = window.titlebarAppearsTransparent
@@ -301,9 +309,7 @@ extension ViewerTests {
         browser.select(selected.id)
         try await withWindow(browser) { window, host in
             window.appearance = NSAppearance(named: .darkAqua)
-            _ = try await rendered(PhotoScrollView.self, in: host) {
-                $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
-            }
+            _ = try await renderedPhoto(in: host, window: window)
             try await Task.sleep(for: .milliseconds(400))
             try recordLayout(host, name: "Albums.png")
             #expect(browser.selected?.id == selected.id)
@@ -333,9 +339,7 @@ extension ViewerTests {
         try #require(browser.library?.combined == true && browser.visible.count == folders.count)
         let last = try #require(browser.visible.last)
         try await withWindow(browser) { window, host in
-            let photo = try await rendered(PhotoScrollView.self, in: host) {
-                $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
-            }
+            let photo = try await renderedPhoto(in: host, window: window)
             let sidebar = try await rendered(NSScrollView.self, in: host) {
                 !($0 is PhotoScrollView) && $0.documentVisibleRect.height > host.bounds.height / 2
             }

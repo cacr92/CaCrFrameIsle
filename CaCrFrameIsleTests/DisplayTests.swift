@@ -30,9 +30,7 @@ extension ViewerTests {
         browser.showInfo = true
         try await withWindow(browser) { window, host in
             window.appearance = NSAppearance(named: .aqua)
-            _ = try await rendered(PhotoScrollView.self, in: host) {
-                $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
-            }
+            _ = try await renderedPhoto(in: host, window: window)
             try await Task.sleep(for: .milliseconds(600))
             try recordLayout(host, name: "Origins.png")
             #expect(browser.selected?.url == items.first?.url)
@@ -51,9 +49,7 @@ extension ViewerTests {
         browser.display(try await MediaLibrary.read([source]))
         try await withWindow(browser) { window, host in
             window.appearance = NSAppearance(named: .aqua)
-            let photo = try await rendered(PhotoScrollView.self, in: host) {
-                $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
-            }
+            let photo = try await renderedPhoto(in: host, window: window)
             photo.zoom(by: 9 / photo.magnification)
             try await Task.sleep(for: .milliseconds(350))
             let bounds = photo.contentView.bounds
@@ -163,9 +159,7 @@ extension ViewerTests {
         browser.display(try await MediaLibrary.read(urls))
         try await withWindow(browser) { window, host in
             window.appearance = NSAppearance(named: .aqua)
-            let first = try await rendered(PhotoScrollView.self, in: host) {
-                $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
-            }
+            let first = try await renderedPhoto(in: host, window: window)
             #expect(!browser.paging.enabled)
             browser.paging.enabled = true
             #expect(!BrowserModel().paging.enabled)
@@ -175,9 +169,7 @@ extension ViewerTests {
             let position = first.contentView.bounds
             try #require(position.width < 128 && position.height < 128)
             browser.move(by: 1)
-            let second = try await rendered(PhotoScrollView.self, in: host) {
-                $0 !== first && $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
-            }
+            let second = try await renderedPhoto(in: host, window: window, excluding: first)
             try await Task.sleep(for: .milliseconds(450))
             try recordLayout(host, name: "NextPhoto.png")
             #expect(second.source != nil && browser.index == 1)
@@ -189,9 +181,7 @@ extension ViewerTests {
             #expect(second.source?.width == 128 && second.source?.height == 128)
             second.fit()
             browser.select(urls[0], at: 0)
-            let back = try await rendered(PhotoScrollView.self, in: host) {
-                $0 !== second && $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
-            }
+            let back = try await renderedPhoto(in: host, window: window, excluding: second)
             #expect(back.manualPosition == nil && back.controls?.scale == 1)
         }
     }

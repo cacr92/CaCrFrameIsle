@@ -135,9 +135,7 @@ struct ViewerTests {
             ContentView(browser: browser), size: NSSize(width: 1060, height: 700),
             styleMask: [.titled, .resizable]
         ) { window, host in
-            let photo = try await rendered(PhotoScrollView.self, in: host) {
-                $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
-            }
+            let photo = try await renderedPhoto(in: host, window: window)
             #expect(!browser.canMove(by: -1))
             let original = photo.magnification
             photo.zoom(by: 1.25)
@@ -191,12 +189,7 @@ struct ViewerTests {
         try await withHostedWindow(
             preview, size: NSSize(width: 540, height: 380), styleMask: [.titled, .resizable]
         ) { window, host in
-            // SwiftUI may insert the scroll view before AppKit has published its first viewport.
-            let view = try await rendered(PhotoScrollView.self, in: host) { scroll in
-                scroll.window === window && scroll.controls?.scroll === scroll
-                    && !scroll.bounds.isEmpty && !scroll.contentView.bounds.isEmpty
-                    && (scroll.controls?.pixelLimit ?? 0) > 0
-            }
+            let view = try await renderedPhoto(in: host, window: window)
             let controls = try #require(view.controls)
             let initial = try #require(view.source)
             #expect(initial.width < 4096)

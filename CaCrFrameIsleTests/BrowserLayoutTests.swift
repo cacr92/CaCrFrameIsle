@@ -85,9 +85,7 @@ extension ViewerTests {
         browser.showInfo = true
         try await withWindow(browser) { window, host in
             window.appearance = NSAppearance(named: .aqua)
-            let photo = try await rendered(PhotoScrollView.self, in: host) {
-                $0.window === window && !$0.bounds.isEmpty && ($0.controls?.pixelLimit ?? 0) > 0
-            }
+            let photo = try await renderedPhoto(in: host, window: window)
             try await Task.sleep(for: .milliseconds(500))
             try recordLayout(host, name: "FoldersInfo.png")
             window.setContentSize(CGSize(width: 720, height: 440))
