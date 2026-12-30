@@ -82,12 +82,6 @@ private struct MediaBrowser: View {
         return nil
     }
 
-    private var inspector: Binding<Bool> {
-        Binding(
-            get: { !browser.immersive && browser.showInfo },
-            set: { if !browser.immersive { browser.showInfo = $0 } })
-    }
-
     var body: some View {
         NavigationSplitView(columnVisibility: visibility) {
             FolderSidebar(browser: browser)
@@ -113,7 +107,7 @@ private struct MediaBrowser: View {
         .toolbar(removing: hiddenTitle)
         .toolbar(browser.immersive ? .hidden : .automatic, for: .windowToolbar)
         .ignoresSafeArea(.container, edges: browser.immersive ? .all : [])
-        .background { ViewingWindow(immersive: browser.immersive) }
+        .background { ViewingWindow(browser: browser, controls: controls) }
         .onChange(of: browser.immersive, initial: true) {
             controls.hovering = false
             controls.reveal()
@@ -133,13 +127,13 @@ private struct MediaBrowser: View {
         ZStack(alignment: .top) {
             if let item = browser.selected {
                 MediaPreview(
-                    item: item, decoder: decoder, showInfo: inspector, thumbnails: thumbnails,
+                    item: item, decoder: decoder, showInfo: $browser.inspectorVisible, thumbnails: thumbnails,
                     origin: browser.library?.sourceName(for: item), paging: browser.paging,
-                    immersive: browser.immersive,
+                    immersive: browser.immersive, fullScreen: browser.isFullScreen,
                     viewingControls: controls, manualRefreshID: browser.manualRefreshID,
                     onSettled: browser.isArrival(item)
                         ? { browser.finishArrival(item, stamp: $0) } : nil,
-                    openCompanion: browser.showInfo && !browser.immersive && browser.canOpenCompanion(of: item)
+                    openCompanion: browser.inspectorVisible && browser.canOpenCompanion(of: item)
                         ? { browser.selectCompanion(of: item) } : nil
                 )
                 .id(item.previewID)
@@ -149,7 +143,7 @@ private struct MediaBrowser: View {
                 emptyResults
             }
             if browser.immersive {
-                WindowDragArea().frame(height: 54)
+                if !browser.isFullScreen { WindowDragArea().frame(height: 54) }
                 ViewingHeader(browser: browser, controls: controls)
                     .environment(\.colorScheme, .dark)
                     .opacity(controls.visible ? 1 : 0)
@@ -214,11 +208,11 @@ private struct MediaBrowser: View {
         ToolbarItemGroup {
             Button("上一个", systemImage: "chevron.left") { browser.move(by: -1) }
                 .disabled(!browser.canMove(by: -1))
-                .help("上一个 (⌘←)")
+                .help("上一个 (← 或 ↑)")
                 .accessibilityIdentifier("previous")
             Button("下一个", systemImage: "chevron.right") { browser.move(by: 1) }
                 .disabled(!browser.canMove(by: 1))
-                .help("下一个 (⌘→)")
+                .help("下一个 (→ 或 ↓)")
                 .accessibilityIdentifier("next")
         }
         if #available(macOS 26, *) {
@@ -231,9 +225,8 @@ private struct MediaBrowser: View {
             .disabled(browser.selected == nil)
             .help("无边框查看 (⇧⌘F)")
             .accessibilityIdentifier("immersive")
-            Toggle("文件信息", systemImage: "info.circle", isOn: inspector)
-                .disabled(browser.selected == nil || browser.immersive)
-                .keyboardShortcut("i")
+            Toggle("文件信息", systemImage: "info.circle", isOn: $browser.inspectorVisible)
+                .disabled(browser.selected == nil)
                 .help("显示或隐藏文件信息 (⌘I)")
                 .accessibilityIdentifier("showInfo")
         }

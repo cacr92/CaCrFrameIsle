@@ -29,6 +29,10 @@ final class PhotoPaging {
 
     func reset() { pending = nil }
 
+    func scroll(for version: MediaItem.PreviewID) -> PhotoScrollView? {
+        current?.version == version ? view : nil
+    }
+
     func prepare(from source: MediaItem, to target: MediaItem) {
         reset()
         guard enabled, source.kind == .photo, target.kind == .photo, target.cloud.readable,

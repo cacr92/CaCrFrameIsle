@@ -38,7 +38,7 @@ struct MediaStrip: View {
                 typeFilter.pickerStyle(.segmented).fixedSize()
                 typeFilter.pickerStyle(.menu).fixedSize()
             }
-            FilenameSearch(text: $browser.query)
+            FilenameSearch(browser: browser)
                 .frame(minWidth: 100, idealWidth: 162, maxWidth: 200)
             if browser.index != nil && !browser.query.isEmpty && browser.kind != nil {
                 Button("清除筛选", systemImage: "arrow.counterclockwise") { browser.clearFilters() }
@@ -120,13 +120,6 @@ struct MediaStrip: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .onChange(of: selection, initial: true) {
                     if let id = selection.id { proxy.scrollTo(id) }
-                }
-                .onMoveCommand { direction in
-                    switch direction {
-                    case .left: browser.move(by: -1)
-                    case .right: browser.move(by: 1)
-                    default: break
-                    }
                 }
             }
         }
@@ -231,9 +224,9 @@ private struct ThumbnailButtonStyle: ButtonStyle {
 
 /// 搜索属于缩略图栏。用系统搜索框保留原生清空操作，目录和筛选状态仍由当前窗口持有。
 private struct FilenameSearch: NSViewRepresentable {
-    @Binding var text: String
+    let browser: BrowserModel
 
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+    func makeCoordinator() -> Coordinator { Coordinator(browser: browser) }
 
     func makeNSView(context: Context) -> NSSearchField {
         let field = NSSearchField()
@@ -241,6 +234,7 @@ private struct FilenameSearch: NSViewRepresentable {
         field.setAccessibilityLabel("搜索文件名")
         field.setAccessibilityIdentifier("filenameSearch")
         field.sendsSearchStringImmediately = true
+        field.delegate = context.coordinator
         field.target = context.coordinator
         field.action = #selector(Coordinator.search(_:))
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -248,17 +242,43 @@ private struct FilenameSearch: NSViewRepresentable {
     }
 
     func updateNSView(_ field: NSSearchField, context: Context) {
-        context.coordinator.text = $text
-        if field.stringValue != text { field.stringValue = text }
+        context.coordinator.browser = browser
+        if field.stringValue != browser.query { field.stringValue = browser.query }
+        guard browser.viewing.focusSearch else { return }
+        // 全屏时搜索框可能刚刚随缩略图栏一起挂载。只聚焦发起请求的活动窗口。
+        Task { @MainActor [weak field, weak browser] in
+            guard let browser, browser.viewing.focusSearch else { return }
+            browser.viewing.focusSearch = false
+            guard let field, let window = field.window, window.isKeyWindow, window.attachedSheet == nil else {
+                return
+            }
+            field.selectText(nil)
+        }
     }
 
-    @MainActor final class Coordinator: NSObject {
-        var text: Binding<String>
+    @MainActor final class Coordinator: NSObject, NSSearchFieldDelegate {
+        var browser: BrowserModel
 
-        init(text: Binding<String>) { self.text = text }
+        init(browser: BrowserModel) { self.browser = browser }
 
         @objc func search(_ field: NSSearchField) {
-            text.wrappedValue = field.stringValue
+            browser.query = field.stringValue
+        }
+
+        func controlTextDidBeginEditing(_ notification: Notification) {
+            browser.viewing.editingSearch = true
+        }
+
+        func controlTextDidEndEditing(_ notification: Notification) {
+            browser.viewing.editingSearch = false
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+            guard command == #selector(NSResponder.insertNewline(_:)), !textView.hasMarkedText() else {
+                return false
+            }
+            browser.query = textView.string
+            return control.window?.makeFirstResponder(nil) == true
         }
     }
 }

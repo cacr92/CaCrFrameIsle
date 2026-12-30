@@ -10,25 +10,25 @@ struct PhotoTools: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Button("缩小", systemImage: "minus") { controls.scroll?.zoom(by: 0.8) }
+            Button("缩小", systemImage: "minus") { controls.scroll?.perform(.zoomOut) }
                 .keyboardShortcut("-")
-                .help("缩小 (⌘−)")
+                .help("缩小 (− 或 ⌘−)")
                 .accessibilityIdentifier("zoomOut")
             scaleMenu
-            Button("放大", systemImage: "plus") { controls.scroll?.zoom(by: 1.25) }
+            Button("放大", systemImage: "plus") { controls.scroll?.perform(.zoomIn) }
                 .keyboardShortcut("=")
-                .help("放大 (⌘=)")
+                .help("放大 (+ 或 ⌘=)")
                 .accessibilityIdentifier("zoomIn")
             Divider().frame(height: 16)
             Button("适应窗口", systemImage: "arrow.up.left.and.down.right.magnifyingglass") {
-                controls.scroll?.fit()
+                controls.scroll?.perform(.fit)
             }
             .keyboardShortcut("0")
-            .help("适应窗口 (⌘0)")
+            .help("适应窗口 (0 或 ⌘0)")
             .accessibilityIdentifier("fit")
-            Button("向右旋转", systemImage: "rotate.right") { controls.scroll?.rotate() }
+            Button("向右旋转", systemImage: "rotate.right") { controls.scroll?.perform(.rotateRight) }
                 .keyboardShortcut("r")
-                .help("向右旋转 (⌘R)")
+                .help("向右旋转 (R)，向左旋转 (⇧R)")
                 .accessibilityIdentifier("rotate")
             if hasGIF {
                 let playing = controls.playbackID != nil
@@ -57,7 +57,7 @@ struct PhotoTools: View {
     private var scaleMenu: some View {
         let scale = Double(controls.scale).formatted(.percent.precision(.fractionLength(0)))
         return Menu {
-            Button("适应窗口") { controls.scroll?.fit() }
+            Button("适应窗口") { controls.scroll?.perform(.fit) }
             Divider()
             ForEach([25, 50, 100, 200, 400], id: \.self) { percent in
                 Button(percent == 100 ? "100%（预览原始像素）" : "\(percent)%") {
