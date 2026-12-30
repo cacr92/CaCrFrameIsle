@@ -74,33 +74,33 @@ struct PreviewTests {
         let dim = try frame(0.015)
         let light = try frame(0.7)
         var times: [Double] = []
-        let bright = await VideoThumbnails.representativeFrame(duration: 1) { time in
+        let bright = await VideoThumbnails.representativeFrame(duration: 1) { time, _ in
             times.append(time.seconds)
-            return light
+            return (light, time)
         }
         #expect(bright === light && times == [0.25])
         times = []
-        let later = await VideoThumbnails.representativeFrame(duration: 60) { time in
+        let later = await VideoThumbnails.representativeFrame(duration: 60) { time, _ in
             times.append(time.seconds)
-            return time.seconds > 1 ? light : black
+            return (time.seconds > 1 ? light : black, time)
         }
         #expect(later === light && times == [1, 8])
         times = []
-        let dark = await VideoThumbnails.representativeFrame(duration: 1) { time in
+        let dark = await VideoThumbnails.representativeFrame(duration: 1) { time, _ in
             times.append(time.seconds)
-            return time.seconds == 0.5 ? dim : black
+            return (time.seconds == 0.5 ? dim : black, time)
         }
         #expect(dark === dim && times == [0.25, 0.5, 0])
         times = []
-        let missing = await VideoThumbnails.representativeFrame(duration: 1) { time in
+        let missing = await VideoThumbnails.representativeFrame(duration: 1) { time, _ in
             times.append(time.seconds)
-            return time == .zero ? light : nil
+            return time == .zero ? (light, time) : nil
         }
         #expect(missing === light && times == [0.25, 0])
         let cancelled = await Task {
-            await VideoThumbnails.representativeFrame(duration: 1) { _ in
+            await VideoThumbnails.representativeFrame(duration: 1) { time, _ in
                 withUnsafeCurrentTask { $0?.cancel() }
-                return black
+                return (black, time)
             }
         }.value
         #expect(cancelled == nil)

@@ -1,3 +1,4 @@
+import AVFoundation
 import ImageIO
 import os
 import QuickLookThumbnailing
@@ -364,5 +365,30 @@ extension PreviewTests {
         let end = ContinuousClock.now + .seconds(3)
         while released != nil && ContinuousClock.now < end { await Task.yield() }
         #expect(released == nil)
+    }
+}
+
+extension PreviewTests {
+    @Test func darkFrameRetriesRespectActualTimesAndShortClips() async throws {
+        let context = try #require(
+            CGContext(
+                data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 16,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        context.clear(CGRect(x: 0, y: 0, width: 16, height: 16))
+        let black = try #require(context.makeImage())
+        for duration in [0.4, 60] {
+            var requests: [CMTime] = []
+            let result = await VideoThumbnails.representativeFrame(duration: duration) { time, tolerance in
+                if requests.isEmpty {
+                    #expect(tolerance == nil)
+                } else {
+                    #expect(tolerance == CMTime(seconds: min(0.1, duration / 16), preferredTimescale: 600))
+                }
+                requests.append(time)
+                return (black, .zero)
+            }
+            #expect(requests.count == 2 && !requests.contains(.zero))
+            #expect(result === black)
+        }
     }
 }

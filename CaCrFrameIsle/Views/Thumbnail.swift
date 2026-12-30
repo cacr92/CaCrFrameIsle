@@ -89,18 +89,26 @@ enum VideoThumbnails {
         return time > .zero ? [time, .zero] : [.zero]
     }
 
+    typealias Sample = (image: CGImage, actual: CMTime)
+
     // 只检查回退生成的小图。接近全黑时多尝试一个较晚时刻，取不到更亮的帧仍保留原图。
     static func representativeFrame(
-        duration: Double, read: (CMTime) async -> CGImage?
+        duration: Double, read: (CMTime, CMTime?) async -> Sample?
     ) async -> CGImage? {
         var pending = times(duration: duration)
         var best: CGImage?
         var brightest = -1
+        var sampled: [CMTime] = []
         while !pending.isEmpty {
             guard !Task.isCancelled else { return nil }
             let time = pending.removeFirst()
-            guard let image = await read(time) else { continue }
+            guard !sampled.contains(time) else { continue }
+            // 首次沿用快速取帧，已有暗帧时才缩窄容差。短视频按片长收窄，避免相邻采样重叠。
+            let tolerance = best == nil ? nil : CMTime(seconds: min(0.1, duration / 16), preferredTimescale: 600)
+            guard let (image, actual) = await read(time, tolerance) else { continue }
             guard !Task.isCancelled else { return nil }
+            guard !actual.isNumeric || !sampled.contains(actual) else { continue }
+            sampled.append(actual)
             guard let level = brightness(image), level < 8 else { return image }
             if best == nil, duration.isFinite, duration > 0 {
                 let later = CMTime(seconds: min(8, duration / 2), preferredTimescale: 600)
@@ -138,7 +146,9 @@ enum VideoThumbnails {
         let reader = FrameReader(asset: asset, limit: limit)
         return await withTaskCancellationHandler {
             guard !Task.isCancelled, let duration = try? await asset.load(.duration) else { return nil }
-            return await representativeFrame(duration: duration.seconds) { await reader.image(at: $0) }
+            return await representativeFrame(duration: duration.seconds) {
+                await reader.image(at: $0, tolerance: $1)
+            }
         } onCancel: {
             asset.cancelLoading()
             Task { await reader.cancel() }
@@ -155,11 +165,15 @@ enum VideoThumbnails {
             generator.maximumSize = limit
         }
 
-        func image(at time: CMTime) async -> CGImage? {
+        func image(at time: CMTime, tolerance: CMTime?) async -> Sample? {
             guard !Task.isCancelled else { return nil }
+            if let tolerance {
+                generator.requestedTimeToleranceBefore = tolerance
+                generator.requestedTimeToleranceAfter = tolerance
+            }
             return await withCheckedContinuation { continuation in
-                generator.generateCGImageAsynchronously(for: time) { image, _, _ in
-                    continuation.resume(returning: image)
+                generator.generateCGImageAsynchronously(for: time) { image, actual, _ in
+                    continuation.resume(returning: image.map { ($0, actual) })
                 }
             }
         }
