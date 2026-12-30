@@ -124,7 +124,13 @@ struct MediaPreview: View {
                         if !Task.isCancelled { backdrop = sample }
                     }
                 } else if let player = movie.player {
-                    MoviePlayerView(player: player)
+                    VStack(spacing: 0) {
+                        MoviePlayerView(player: player)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .clipped()
+                        MovieControls(player: player, duration: details?.duration ?? 0)
+                            .id(ObjectIdentifier(player))
+                    }
                 } else if failure != nil || movie.failed {
                     let offline = failure == .dataless
                     PreviewMessage(

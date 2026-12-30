@@ -1,6 +1,6 @@
 import Foundation
 
-/// 在后台逐个解析书签、读取当前层级。只有仍有效的窗口请求可以提交结果。
+/// 在后台逐个解析书签、读取目录树。只有仍有效的窗口请求可以提交结果。
 struct FolderScan: Sendable {
     let library: MediaLibrary
     var updates: [SavedFolder] = []
@@ -71,16 +71,13 @@ struct FolderScan: Sendable {
     // 多选会同时扫描历史目录。只有本次所选目录提供了媒体才切换浏览内容。
     private func checkingSelection(_ picked: [String: URL]) -> Self {
         guard picked.count > 1 else { return self }
-        var previous: MediaFile?
-        for item in library.items {
-            guard let access = item.folderAccess, access !== previous else { continue }
-            if picked[access.url.standardizedFileURL.path] != nil { return self }
-            previous = access
+        for source in library.sources where !source.contents.items.isEmpty {
+            if picked[source.entry.path] != nil { return self }
         }
         let issue = updates.first { picked[$0.path] != nil }?.issue
         return Self(
             library: MediaLibrary(id: library.id, items: [], folder: nil), updates: updates, aliases: aliases,
-            selectionIssue: issue ?? "所选文件夹的当前层级没有可浏览的图片或视频。")
+            selectionIssue: issue ?? "所选文件夹及其子文件夹中没有可浏览的图片或视频。")
     }
 
     private static func refreshFolder(
@@ -140,7 +137,7 @@ struct FolderScan: Sendable {
         id: UUID?, retained: [UUID: MediaFile] = [:]
     ) throws -> Self {
         var updates = [SavedFolder]()
-        var items = [MediaItem]()
+        var contents = [UUID: FolderTree.Contents]()
         var seen = [String: Int]()
         var aliases = [UUID: UUID]()
         var accesses = [UUID: MediaFile]()
@@ -168,8 +165,8 @@ struct FolderScan: Sendable {
                 } else {
                     entry.status = .notSaved
                 }
-                if files.isEmpty && entry.status == nil { entry.status = .empty }
-                items += files
+                if entry.status == nil { entry.status = files.issue }
+                contents[entry.id] = files
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -178,11 +175,12 @@ struct FolderScan: Sendable {
             updates.append(entry)
         }
         try Task.checkCancellation()
-        let combined = updates.count > 1
-        let sources = updates.map { MediaLibrary.Source(entry: $0, access: accesses[$0.id] ?? retained[$0.id]) }
-        let library = MediaLibrary(
-            id: id ?? UUID(), items: items, folder: combined ? nil : sources.first?.access?.url,
-            combined: combined, sources: sources)
+        let sources = updates.map {
+            MediaLibrary.Source(
+                entry: $0, access: accesses[$0.id] ?? retained[$0.id],
+                contents: contents[$0.id] ?? FolderTree.Contents())
+        }
+        let library = MediaLibrary(id: id ?? UUID(), sources: sources)
         updates.removeAll { retained[$0.id] != nil }
         var result = Self(library: library, updates: updates, aliases: aliases)
         result.checkMoves(known: known, bookmarks: bookmarks)
@@ -239,5 +237,21 @@ struct FolderScan: Sendable {
         let (url, stale) = try bookmarks.resolve(data)
         guard url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
         return (url, stale || url.standardizedFileURL.path != entry.path)
+    }
+}
+
+extension BrowserModel {
+    func reportNoResults(_ scan: FolderScan) {
+        let combined = scan.selectionIssue == nil && scan.updates.count > 1
+        if combined && scan.updates.contains(where: { $0.status == .unavailable }) {
+            reportError("没有可浏览的文件", message: "请查看侧栏中的文件夹状态。重新连接磁盘后，点按文件夹重试。")
+        } else if let title = scan.selectionIssue ?? scan.updates.first?.issue {
+            let issue = SavedFolder.Issue(rawValue: title) ?? .empty
+            reportError(title, message: issue.guidance)
+        } else if scan.library.folder != nil || scan.library.combined {
+            reportError(SavedFolder.Issue.empty.rawValue, message: SavedFolder.Issue.empty.guidance)
+        } else {
+            reportError("没有可打开的文件", message: "请选择可读取的图片或视频。")
+        }
     }
 }

@@ -86,7 +86,7 @@ struct MediaInfoView: View {
                     .truncationMode(.middle)
                     .textSelection(.enabled)
                     .help(item.name)
-                if let folder = item.folderAccess?.url {
+                if let folder = item.directory {
                     Label {
                         Text(origin ?? folder.lastPathComponent)
                     } icon: {

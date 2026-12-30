@@ -11,6 +11,8 @@ final class BrowserModel {
     }
 
     private(set) var library: MediaLibrary?
+    private(set) var branch: FolderTree.Node?
+    var scopeCount: Int { branch?.range.count ?? library?.items.count ?? 0 }
     private(set) var visible: [MediaItem] = []
     private(set) var index: Int?
     private struct Filter: Equatable, Sendable {
@@ -26,7 +28,7 @@ final class BrowserModel {
         }
 
         // 在非主执行器上处理大列表，连续输入时及时放弃旧结果。
-        func matching(_ items: [MediaItem]) async -> [MediaItem] {
+        func matching(_ items: ArraySlice<MediaItem>) async -> [MediaItem] {
             var result: [MediaItem] = []
             for item in items {
                 if Task.isCancelled { break }
@@ -113,6 +115,7 @@ final class BrowserModel {
         var external = false
         var saved: [SavedFolder]?
         var restoring = false
+        var branchPath: String?
     }
 
     var selected: MediaItem? {
@@ -147,10 +150,13 @@ final class BrowserModel {
         browse(last, restoring: true)
     }
 
-    func browse(_ entry: SavedFolder? = nil, restoring: Bool = false) {
+    func browse(_ entry: SavedFolder? = nil, restoring: Bool = false, branchPath: String? = nil) {
         guard !folders.entries.isEmpty else { return }
+        if let entry, selectBranch(branchPath, in: entry) { return }
         refreshQueued = false
-        request = OpenRequest(urls: [], saved: entry.map { [$0] } ?? folders.entries, restoring: restoring)
+        request = OpenRequest(
+            urls: [], saved: entry.map { [$0] } ?? folders.entries,
+            restoring: restoring, branchPath: branchPath)
     }
 
     func forget(_ entry: SavedFolder) {
@@ -166,12 +172,13 @@ final class BrowserModel {
         let source = library.sources.first { $0.entry.id == entry.id || $0.entry.path == entry.path }
         if library.combined && source == nil { return }
         let sources = library.sources.filter { $0.entry.id != source?.entry.id }
-        let remaining = library.combined ? library.items.filter { $0.folderAccess !== source?.access } : []
+        let remaining = MediaLibrary(id: library.id, sources: sources)
         paging.reset()
-        if remaining.isEmpty {
+        if remaining.items.isEmpty {
             automaticRefresh = false
             filterTask?.cancel()
             filterTask = nil
+            branch = nil
             self.library = nil
             visible = []
             index = nil
@@ -180,12 +187,7 @@ final class BrowserModel {
             showInfo = false
             if request == nil { restoreFolders() }
         } else {
-            let single = sources.count == 1
-            display(
-                MediaLibrary(
-                    id: library.id, items: remaining,
-                    folder: single ? remaining.first?.folderAccess?.url : nil, combined: !single, sources: sources)
-            )
+            display(remaining)
         }
     }
 
@@ -240,7 +242,7 @@ final class BrowserModel {
                 return
             }
             trackArrivals(pending.automatic ? scan : nil)
-            display(result)
+            display(result, branchPath: pending.branchPath)
             if !pending.automatic {
                 manualRefreshID = pending.refreshing.map { _ in pending.id }
                 openError = nil
@@ -253,9 +255,10 @@ final class BrowserModel {
         }
     }
 
-    func display(_ result: MediaLibrary) {
+    func display(_ result: MediaLibrary, branchPath: String? = nil) {
         if library?.id != result.id { paging.reset() }
         if let previous = library, previous.id == result.id {
+            branch = result.combined ? nil : result.sources.first?.contents.tree.branch(at: branch?.path)
             library = result
             refilter(refreshing: previous)
         } else {
@@ -264,14 +267,31 @@ final class BrowserModel {
             filterTask = nil
             library = nil
             clearFilters()
+            branch = result.combined ? nil : result.sources.first?.contents.tree.branch(at: branchPath)
             library = result
-            visible = result.items
+            visible = branch.map { Array(result.items[$0.range]) } ?? result.items
             index = visible.indices.first
         }
     }
 }
 
 extension BrowserModel {
+    // 只使用当前窗口的快照。切换根目录时按书签重新读取，不能用另一窗口缓存的区间访问文件。
+    private func selectBranch(_ path: String?, in entry: SavedFolder) -> Bool {
+        guard path != nil || branch != nil, let library,
+            library.folder?.standardizedFileURL.path == entry.path, let source = library.sources.first
+        else { return false }
+        let node = source.contents.tree.branch(at: path)
+        guard path == nil || node != nil else { return false }
+        if request?.refreshing == nil {
+            request = nil
+            isLoading = false
+        }
+        branch = node
+        refilter()
+        return true
+    }
+
     func select(_ url: URL?, at position: Int? = nil) {
         guard let url else { return }
         let items = visible
@@ -327,13 +347,14 @@ extension BrowserModel {
         filterTask = nil
         guard let library else { return }
         let criteria = filter.normalized
+        let items = library.items[branch?.range ?? library.items.indices]
         if criteria == Filter() {
-            apply(library.items, refreshing: previous)
-        } else if library.items.count < 1024 {
-            apply(library.items.filter(criteria.matches), refreshing: previous)
+            apply(branch == nil ? library.items : Array(items), refreshing: previous)
+        } else if items.count < 1024 {
+            apply(items.filter(criteria.matches), refreshing: previous)
         } else {
             filterTask = Task { [weak self] in
-                let matches = await criteria.matching(library.items)
+                let matches = await criteria.matching(items)
                 guard !Task.isCancelled, let self, self.library?.id == library.id,
                     filter.normalized == criteria
                 else { return }
@@ -370,20 +391,6 @@ extension BrowserModel {
     func reportError(_ title: String, message: String) {
         openError = title
         openErrorMessage = message
-    }
-
-    private func reportNoResults(_ scan: FolderScan) {
-        let combined = scan.selectionIssue == nil && scan.updates.count > 1
-        if combined && scan.updates.contains(where: { $0.status == .unavailable }) {
-            reportError("没有可浏览的文件", message: "请查看侧栏中的文件夹状态。重新连接磁盘后，点按文件夹重试。")
-        } else if let title = scan.selectionIssue ?? scan.updates.first?.issue {
-            let issue = SavedFolder.Issue(rawValue: title) ?? .empty
-            reportError(title, message: issue.guidance)
-        } else if scan.library.folder != nil || scan.library.combined {
-            reportError(SavedFolder.Issue.empty.rawValue, message: SavedFolder.Issue.empty.guidance)
-        } else {
-            reportError("没有可打开的文件", message: "请选择可读取的图片或视频。")
-        }
     }
 
     func pickerFailed(_ error: Error) {

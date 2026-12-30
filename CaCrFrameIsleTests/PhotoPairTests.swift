@@ -19,7 +19,7 @@ extension BrowserTests {
             #expect(path == folder)
             calls += 1
             return sensitive
-        }
+        }.items
         #expect(calls == 1 && items.count == names.count)
         func companion(_ name: String) -> String? {
             items.first { $0.name == name }?.companion?.url.lastPathComponent

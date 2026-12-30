@@ -19,7 +19,8 @@ struct SavedFolder: Identifiable, Equatable, Sendable {
     }
 
     enum Issue: String, Sendable {
-        case empty = "当前层级没有图片或视频"
+        case empty = "没有找到图片或视频"
+        case incomplete = "部分子文件夹无法访问"
         case unavailable = "无法访问文件夹"
         case notSaved = "未保存访问权限"
 
@@ -27,13 +28,14 @@ struct SavedFolder: Identifiable, Equatable, Sendable {
             switch self {
             case .empty: "没有图片或视频"
             case .unavailable: "无法访问"
-            case .notSaved: rawValue
+            case .notSaved, .incomplete: rawValue
             }
         }
 
         var guidance: String {
             switch self {
-            case .empty: "这里只显示当前文件夹中的图片和视频。请直接添加存放文件的子文件夹。"
+            case .empty: "已检查所选文件夹及其子文件夹。请选择包含图片或视频的文件夹。"
+            case .incomplete: "请检查子文件夹的读取权限，或重新连接磁盘后刷新。"
             case .unavailable: "请确认磁盘已连接，或重新添加这个文件夹。"
             case .notSaved: "下次打开应用时可能需要重新添加这个文件夹。"
             }
@@ -90,6 +92,8 @@ final class FolderCatalog {
         didSet { updateNames() }
     }
     private var names: [URL: String] = [:]
+    // 仅缓存已扫描的目录结构，切换根目录后仍能导航。不写入书签，也不持有媒体或访问对象。
+    private(set) var trees: [String: FolderTree] = [:]
     private(set) var lastFolder: UUID?
     private let defaults: UserDefaults?
     let bookmarks: FolderBookmarks
@@ -121,14 +125,15 @@ final class FolderCatalog {
     }
 
     // 单目录刷新沿用窗口的访问权限，只更新仍匹配的临时状态，不重写授权或启动位置。
-    private func clearRecoveredStatus(_ library: MediaLibrary, basedOn known: [SavedFolder]) {
+    private func refreshStatus(_ library: MediaLibrary, basedOn known: [SavedFolder]) {
         guard !library.items.isEmpty, let url = library.folder, let source = library.sources.first?.entry,
             let prior = known.first(where: { $0.id == source.id }),
             prior.path == url.standardizedFileURL.path, prior.directoryID == source.directoryID,
-            prior.status == .empty || prior.status == .unavailable,
-            let index = entries.firstIndex(of: prior)
+            let index = entries.firstIndex(of: prior), let tree = library.sources.first?.contents.tree
         else { return }
-        entries[index].status = nil
+        trees[prior.path] = tree
+        let status: SavedFolder.Issue? = tree.incomplete ? .incomplete : nil
+        if prior.status != .notSaved && prior.status != status { entries[index].status = status }
     }
 
     func containsAll(_ saved: [SavedFolder]) -> Bool {
@@ -139,7 +144,7 @@ final class FolderCatalog {
 
     func apply(_ scan: FolderScan, basedOn known: [SavedFolder], restoring: Bool) -> Bool {
         guard !scan.updates.isEmpty else {
-            clearRecoveredStatus(scan.library, basedOn: known)
+            refreshStatus(scan.library, basedOn: known)
             return true
         }
         // 另一窗口可能已移除或重新授权了正在解析的目录。
@@ -175,7 +180,15 @@ final class FolderCatalog {
     private func commit(_ next: [SavedFolder], aliases: [UUID: UUID], scan: FolderScan, restoring: Bool) {
         let changedEntries = next != entries
         let previousFolder = lastFolder
-        if changedEntries { entries = next }
+        if changedEntries {
+            entries = next
+            let paths = Set(next.map(\.path))
+            trees = trees.filter { paths.contains($0.key) }
+        }
+        let updated = Set(scan.updates.map(\.path))
+        for source in scan.library.sources where updated.contains(source.entry.path) {
+            trees[source.entry.path] = source.contents.tree
+        }
         if let previous = lastFolder, let replacement = aliases[previous] { lastFolder = replacement }
         if !restoring && !scan.library.items.isEmpty {
             lastFolder = scan.library.folder == nil ? nil : scan.updates.first.map { aliases[$0.id] ?? $0.id }
@@ -184,6 +197,7 @@ final class FolderCatalog {
     }
 
     func remove(_ entry: SavedFolder) {
+        trees[entry.path] = nil
         entries.removeAll { $0.id == entry.id }
         if lastFolder == entry.id { lastFolder = nil }
         save()
