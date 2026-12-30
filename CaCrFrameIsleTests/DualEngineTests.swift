@@ -46,6 +46,8 @@ extension ViewerTests {
             }
             movie.pause()
             #expect(!movie.playing)
+            movie.seek(to: 0)
+            try await waitForMovie { !movie.seeking && movie.position < 0.1 }
             #expect(movie.tuning.message == nil)
         }
     }

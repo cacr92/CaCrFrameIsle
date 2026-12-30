@@ -24,11 +24,11 @@ echo "$6" > "$LOG.build"
 if [[ ${REJECT_BUILD:-} == YES ]]; then exit 39; fi
 cd "$(dirname "$LOG")"
 mkdir -p inputs/script
-touch inputs/script/{check.sh,verify-tests.jq} inputs/tests.tgz
+touch inputs/script/{check.sh,verify-tests.jq,diagnostics.py} inputs/tests.tgz
 if [[ ${LARGE_PACKAGE:-} == YES ]]; then
     /usr/bin/python3 -I -c 'open("inputs/tests.tgz", "wb").truncate(33554433)'
 fi
-(cd inputs && shasum -a 256 script/{check.sh,verify-tests.jq} tests.tgz > tests.sha256)
+(cd inputs && shasum -a 256 script/{check.sh,verify-tests.jq,diagnostics.py} tests.tgz > tests.sha256)
 if [[ ${DAMAGE_PACKAGE:-} == YES ]]; then echo invalid >> inputs/tests.tgz; fi
 echo "$PWD/inputs"
 STUB
@@ -40,10 +40,13 @@ make -n check MAKE=check-step > "$stub/steps"
 diff -u - "$stub/steps" <<'STEPS'
 cacr-build run -- check-step lint
 cacr-build run -- check-step debug
+cacr-build run -- check-step analyze
 check-step test
 cacr-build run -- check-step release
 STEPS
-for mode in unit ui test asan tsan test-all; do
+make -n quality MAKE=check-step > "$stub/quality"
+sed 's/^check-step test$/check-step test-all/' "$stub/steps" | diff -u - "$stub/quality"
+for mode in unit ui test asan tsan ubsan malloc test-all; do
     status=0
     ./script/check.sh "$mode" || status=$?
     [[ $status == 41 ]] || { echo "$mode 没有传回调度错误，退出码为 $status" >&2; exit 1; }
@@ -54,6 +57,7 @@ for mode in unit ui test asan tsan test-all; do
     grep -Fxq 'tests.tgz' "$LOG"
     grep -Fxq 'tests.sha256' "$LOG"
     grep -Fxq 'script/verify-tests.jq' "$LOG"
+    grep -Fxq 'script/diagnostics.py' "$LOG"
     if grep -Eq '\.(swift|xcodeproj|zip)$|^Fixtures/' "$LOG"; then exit 1; fi
     [[ $(tail -1 "$LOG") == "$mode" ]]
 done
@@ -97,8 +101,8 @@ import sys
 def main(*, transfer):
     assert callable(transfer)
     assert sys.argv[1:6] == ["run", "--project", "cacrframeisle", "--script", "script/check.sh"]
-    assert sys.argv[8:] == ["--input", "script/verify-tests.jq", "--input", "tests.tgz",
-                            "--input", "tests.sha256", "--", "test-all"]
+    assert sys.argv[8:] == ["--input", "script/verify-tests.jq", "--input", "script/diagnostics.py",
+                            "--input", "tests.tgz", "--input", "tests.sha256", "--", "test-all"]
     return 43
 
 def cli(callback):

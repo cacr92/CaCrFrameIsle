@@ -363,6 +363,7 @@ extension FolderCatalogTests {
                 #expect(applied != nil && catalog.entries == known)
             }
             print("FolderCatalog.apply count=\(count) median=\(samples.sorted()[2])")
+            try recordMetrics("folders\(count)", ["median": samples.sorted()[2] / .seconds(1)])
             catalog.remove(known[count / 2])
             #expect(catalog.apply(scan, basedOn: known, rememberSelection: true) == nil)
             #expect(catalog.entries.count == count - 1)

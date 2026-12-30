@@ -3,6 +3,13 @@ import Testing
 
 @testable import CaCrFrameIsle
 
+// 数值使用秒和 MiB。用单行 JSON 传递，避免从本地化的附件文字反推计量单位。
+func recordMetrics(_ name: String, _ measurements: [String: Double]) throws {
+    let data = try JSONEncoder().encode(measurements)
+    let json = try #require(String(data: data, encoding: .utf8))
+    print("FrameIsleMetrics \(name) \(json)")
+}
+
 extension ViewerTests {
     // 同一段 3840×2160 / 30 fps 的 H.264 测试片，青色方块从左向右移动。
     @Test func measureUHD() async throws {
@@ -27,8 +34,16 @@ extension ViewerTests {
             peakMiB = Double(usage.ru_maxrss) / 1_048_576
         }
 
-        func report() -> String {
+        func report(
+            _ engine: String, first: Duration, play: Duration, frames: Int, seek: Duration
+        ) throws -> String {
             let current = ProcessUsage()
+            try recordMetrics(
+                engine,
+                [
+                    "first": first / .seconds(1), "play": play / .seconds(1), "frames": Double(frames),
+                    "seek": seek / .seconds(1), "cpu": current.cpu - cpu, "peakMiB": current.peakMiB,
+                ])
             return String(
                 format: "本段测试宿主 CPU 时间 %.3f 秒，进程累计驻留峰值 %.1f MiB",
                 current.cpu - cpu, current.peakMiB)
@@ -72,11 +87,15 @@ extension ViewerTests {
             }
             return abs(stamp - 3.5) < 0.04
         }
+        let seek = stopped.duration(to: .now)
+        let report = try usage.report(
+            "avfoundation", first: start.duration(to: seen), play: ready.duration(to: stopped),
+            frames: stamps.count, seek: seek)
         return """
             AVFoundation 3840×2160，首个原始帧 \(start.duration(to: seen))
             前两秒读到 \(stamps.count) 个独立时间戳，耗时 \(ready.duration(to: stopped))
-            定位至 3.5 秒并读到目标帧 \(stopped.duration(to: .now))
-            \(usage.report())
+            定位至 3.5 秒并读到目标帧 \(seek)
+            \(report)
             """
     }
 
@@ -118,11 +137,15 @@ extension ViewerTests {
         try #require(count > 1)
         movie.seek(to: 3.5)
         try await waitForMovie { hasTeal(client, at: 0.62) }
+        let seek = stopped.duration(to: .now)
+        let report = try usage.report(
+            "mpv", first: start.duration(to: seen), play: seen.duration(to: stopped), frames: Int(count),
+            seek: seek)
         return """
             libmpv 3840×2160 → 1920×1080，\(backend.decoder)，GPU 渲染 \(backend.accelerated)
             首个渲染帧 \(start.duration(to: seen))，播放至 2 秒渲染 \(count) 帧，耗时 \(seen.duration(to: stopped))
-            定位至 3.5 秒并验证色块位置 \(stopped.duration(to: .now))
-            \(usage.report())
+            定位至 3.5 秒并验证色块位置 \(seek)
+            \(report)
             """
     }
 

@@ -123,7 +123,7 @@ struct MovieQueueTests {
         #expect(bounded.position(for: "0") == nil && bounded.position(for: "1") != nil)
     }
 
-    @Test func queueSupportsLargeListsAndKeepsWindowsIndependent() {
+    @Test func queueSupportsLargeListsAndKeepsWindowsIndependent() throws {
         let browser = BrowserModel()
         let items = (0..<10_000).map { index in
             MediaItem(
@@ -145,6 +145,12 @@ struct MovieQueueTests {
         }
         let finished = ContinuousClock.now
         #expect(sum == 100_000_000)
+        try recordMetrics(
+            "queue",
+            [
+                "index": start.duration(to: indexed) / .seconds(1),
+                "lookups": indexed.duration(to: finished) / .seconds(1),
+            ])
         let timing = "index \(start.duration(to: indexed)), 20000 lookups \(indexed.duration(to: finished))"
         Attachment.record(Data(timing.utf8), named: "MovieQueueTiming.txt")
         browser.moveToEdge(last: true)

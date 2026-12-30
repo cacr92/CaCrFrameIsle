@@ -14,8 +14,8 @@ if [[ -e project.yml ]] && { grep -En 'bundle\.ui-testing|\.xctest/(XCUI|UITest)
 fi
 
 case "$mode" in
-    project|debug|release) ;;
-    unit|ui|test|tsan|asan|test-all)
+    project|debug|analyze|release) ;;
+    unit|ui|test|tsan|asan|ubsan|malloc|test-all)
         # Swift Testing 的 TEST_HOST 会启动应用，所有测试模式共用同一个隔离入口。
         if [[ -n ${MACOS_TEST_PROJECT:-} || -n ${MACOS_TEST_RESULTS:-} || -n ${MACOS_TEST_RUNNER:-} ]]; then
             if [[ ${MACOS_TEST_PROJECT:-} != cacrframeisle || ${MACOS_TEST_RUNNER:-} != macos-test-runner ||
@@ -49,11 +49,11 @@ case "$mode" in
             shasum -a 256 -c tests.sha256
             exec "${runner[@]}" run --project cacrframeisle --script script/check.sh \
                 --output "$(dirname "$package")/reports" --input script/verify-tests.jq \
-                --input tests.tgz --input tests.sha256 -- "$mode"
+                --input script/diagnostics.py --input tests.tgz --input tests.sha256 -- "$mode"
         fi
         if [[ $mode == test-all ]]; then
             status=0
-            for suite in unit ui test asan tsan; do
+            for suite in unit ui test asan tsan ubsan malloc; do
                 ./script/check.sh "$suite" || status=1
             done
             exit "$status"
@@ -105,6 +105,30 @@ check_build() {
     fi
 }
 
+check_analysis() (
+    local result="$reports/analyze.xcresult" objects source
+    # 增量 ScanDependencies 可能把上次已修复的警告带入本轮 xcresult。只隔离中间文件。
+    objects=$(mktemp -d "$PWD/.build/analysis.XXXXXXXX")
+    trap 'rm -rf -- "$objects"' EXIT
+    rm -rf -- "$result"
+    rm -f -- "$reports/analyze.json"
+    run_build -configuration Debug -destination "platform=macOS,arch=$(uname -m)" \
+        -resultBundlePath "$result" OBJROOT="$objects" CLANG_ANALYZER_MODE=deep analyze
+    xcrun xcresulttool get build-results --path "$result" > "$reports/analyze.json"
+    for source in "$name"/Playback/*.m; do
+        grep '^Analyze ' "$reports/analyze.log" | grep -F " /" | grep -F "/$source " >/dev/null || {
+            echo "未分析 $source，请核对本轮编译输入。" >&2
+            return 1
+        }
+    done
+    if grep -Ei '(^|[[:space:]])(warning|error):' "$reports/analyze.log" ||
+        ! jq -e '.errorCount == 0 and .warningCount == 0 and .analyzerWarningCount == 0' \
+            "$reports/analyze.json" >/dev/null; then
+        echo '静态分析发现问题，请查看本轮 analyze.log 和 analyze.json。' >&2
+        return 1
+    fi
+)
+
 check_release() {
     local app="$PWD/.build/Build/Products/Release/$name.app"
     check_build Release 'generic/platform=macOS'
@@ -112,7 +136,7 @@ check_release() {
     if ! grep -q '^Release 已生成 ' "$reports/release.log" || ! awk '
         /\/swiftc / && / -module-name CaCrFrameIsle / {
             if (!/ -no-serialize-debugging-options( |$)/ ||
-                / -(serialize-debugging-options|profile-coverage-mapping|profile-generate)( |$)/) exit 1
+                / -(serialize-debugging-options|profile-coverage-mapping|profile-generate|enable-actor-data-race-checks|sanitize=[^ ]+)( |$)/) exit 1
         }
     ' "$reports/release.log"; then
         echo 'Release 生成阶段缺失或 Swift 编译参数含调试序列化、覆盖率插桩，请检查构建日志。' >&2
@@ -125,6 +149,7 @@ check_release() {
 
 case "$mode" in
     project) check_project; exit 0 ;;
+    analyze) check_analysis; exit 0 ;;
     debug) check_build Debug "platform=macOS,arch=$(uname -m)"; exit 0 ;;
     release) check_release; exit 0 ;;
 esac
@@ -134,6 +159,7 @@ rm -rf -- "$result"
 plan="$reports/$mode-plan.json"
 cases="$reports/$mode-cases.json"
 rm -f -- "$reports/$mode.json" "$plan" "$cases"
+rm -f -- "$reports/$mode-diagnostics.json"
 if [[ "$mode" == test ]]; then rm -f -- "$reports/coverage.json"; fi
 status=0
 record_failure() {
@@ -147,15 +173,21 @@ if [[ $hosted == YES ]]; then
         asan) options+=(-enableAddressSanitizer YES) ;;
         # TSan 运行库和调试动态库启动器都会添加 @executable_path，仅此模式直接链接应用。
         tsan) options+=(-enableThreadSanitizer YES ENABLE_DEBUG_DYLIB=NO) ;;
+        ubsan) options+=(-enableUndefinedBehaviorSanitizer YES) ;;
     esac
 else
     action=test-without-building
     variant="test"
-    if [[ $mode == asan || $mode == tsan ]]; then variant=$mode; fi
+    if [[ $mode == asan || $mode == tsan || $mode == ubsan ]]; then variant=$mode; fi
     options=(-xctestrun "$PWD/compiled/$variant/tests.xctestrun")
+fi
+# 只给本次测试宿主传递分配器开关，编译器、普通测试和消毒器不继承。
+if [[ $mode == malloc ]]; then
+    export TEST_RUNNER_MallocScribble=1 TEST_RUNNER_MallocGuardEdges=1
 fi
 # 两种运行环境和事后枚举使用完全相同的目标范围。
 options+=(-destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -enableCodeCoverage YES)
+options+=(-test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300)
 case "$mode" in
     unit) options+=(-only-testing:"${name}Tests" -skip-testing:"${name}Tests/ViewerTests") ;;
     ui) options+=(-only-testing:"${name}Tests/ViewerTests") ;;
@@ -177,6 +209,9 @@ if ! xcrun xcresulttool get test-results tests --path "$result" > "$cases"; then
     record_failure
 fi
 if ! xcrun xcresulttool get test-results summary --path "$result" > "$reports/$mode.json"; then
+    record_failure
+fi
+if ! /usr/bin/python3 -I script/diagnostics.py "$reports" "$mode"; then
     record_failure
 fi
 if ! xcodebuild "${options[@]}" test-without-building -enumerate-tests -test-enumeration-style flat \

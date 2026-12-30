@@ -75,7 +75,7 @@ module TestArguments
   # 单组报告缺失、损坏或参数不符都不应阻止检查后面的组。
   def verify_runs(expected, mode, directory, started: nil)
     errors = []
-    modes = mode == "test-all" ? %w[unit ui test asan tsan] : [mode]
+    modes = mode == "test-all" ? %w[unit ui test asan tsan ubsan malloc] : [mode]
     modes.each do |suite|
       path = File.join(directory, "#{suite}-cases.json")
       if (started && !started.include?(suite)) || !File.file?(path)
@@ -103,7 +103,7 @@ if $PROGRAM_NAME == __FILE__
     io.each_line do |line|
       print line
       runs << File.join($1, "artifacts") if line.chomp =~ %r{\A测试结果 (.+/cacrframeisle/[\w-]+)\z}
-      started << $1 if line.chomp =~ /\A本轮托管测试 (unit|ui|test|asan|tsan)\z/
+      started << $1 if line.chomp =~ /\A本轮托管测试 (unit|ui|test|asan|tsan|ubsan|malloc)\z/
     end
   end
   status = $?.exitstatus || 1

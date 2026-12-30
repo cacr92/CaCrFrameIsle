@@ -1,5 +1,6 @@
 #if DEBUG && FRAMEISLE_TEST_HOST
     import AppKit
+    import MachO
     import SwiftUI
 
     /// 只在隔离测试宿主中标记重试按钮的实际布局，不模拟点击或访问系统辅助功能。
@@ -24,8 +25,23 @@
             guard sysctlbyname("hw.model", &model, &size, nil, 0) == 0,
                 model.prefix(size).starts(with: "VirtualMac".utf8)
             else { exit(2) }
+            reportDiagnostics()
             _ = FrameIsleTestApplication.shared
             CaCrFrameIsleApp.main()
+        }
+
+        // 仅记录测试宿主实际加载的检查器和两个分配开关，不转储路径或其他环境变量。
+        private static func reportDiagnostics() {
+            let images = (0..<_dyld_image_count()).compactMap { index in
+                _dyld_get_image_name(index).map { URL(fileURLWithPath: String(cString: $0)).lastPathComponent }
+            }
+            let libraries = images.filter {
+                $0.hasPrefix("libclang_rt.") || $0 == "libMainThreadChecker.dylib" || $0 == "libRPAC.dylib"
+            }
+            let flags = ["MallocScribble", "MallocGuardEdges"].filter {
+                ProcessInfo.processInfo.environment[$0] == "1"
+            }
+            print("FrameIsleDiagnostics " + (libraries + flags).sorted().joined(separator: " "))
         }
 
         // AppKit 启动时会自动向 linkd 注册，临时签名没有服务要求的 Team ID。

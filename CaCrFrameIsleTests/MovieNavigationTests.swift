@@ -280,6 +280,14 @@ extension MovieQueueTests {
         }
         let finished = ContinuousClock.now
         #expect(seen.count == 10_000 && shuffle.neighbor(forward: true, moving: true) == nil)
+        try recordMetrics(
+            "catalog",
+            [
+                "index": start.duration(to: indexed) / .seconds(1),
+                "reuse": indexed.duration(to: reused) / .seconds(1),
+                "filter": reused.duration(to: filtered) / .seconds(1),
+                "shuffle": began.duration(to: finished) / .seconds(1),
+            ])
         let report = """
             一万部合成视频，首次索引 \(start.duration(to: indexed))，复用 \(indexed.duration(to: reused))
             文件名及目录筛选 \(reused.duration(to: filtered))，命中 \(matches.count) 部

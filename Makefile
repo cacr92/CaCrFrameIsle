@@ -1,4 +1,4 @@
-.PHONY: setup setup-signing generate run format lint debug unit ui test test-all asan tsan release check package install verify-installed update verify-update
+.PHONY: setup setup-signing generate run format lint analyze debug unit ui test test-all asan tsan ubsan malloc release check quality package install verify-installed update verify-update
 
 SWIFT_DIRS := CaCrFrameIsle CaCrFrameIsleTests Config/Sparkle/Package.swift script/ReleaseSources.swift script/VerifyUpdate.swift
 
@@ -29,14 +29,15 @@ lint:
 	plutil -lint CaCrFrameIsle/Resources/Info.plist Config/CaCrFrameIsle.entitlements CaCrFrameIsle.xcodeproj/project.pbxproj
 	./script/check.sh project
 	./script/verify-isolation.sh
+	/usr/bin/python3 -I script/verify-diagnostics.py
 	/usr/bin/ruby script/verify-arguments.rb
 	./script/verify-publishing.sh
 	./script/verify-release-sources.sh
 
-debug release:
+debug release analyze:
 	./script/check.sh $@
 
-unit ui test test-all asan tsan:
+unit ui test test-all asan tsan ubsan malloc:
 	/usr/bin/ruby script/test-arguments.rb $@
 
 # 本机只为宿主机阶段持有构建锁。测试入口自行构建并在入队前释放锁。
@@ -48,10 +49,11 @@ HOST_MAKE := $(MAKE)
 endif
 endif
 
-check:
+check quality:
 	$(HOST_MAKE) lint
 	$(HOST_MAKE) debug
-	$(CHECK_MAKE) test
+	$(HOST_MAKE) analyze
+	$(CHECK_MAKE) $(if $(filter quality,$@),test-all,test)
 	$(HOST_MAKE) release
 
 package install:

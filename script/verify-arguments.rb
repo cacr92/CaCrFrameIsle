@@ -48,7 +48,7 @@ Dir.mktmpdir("arguments-") do |dir|
   end
   errors = TestArguments.verify_runs(expected, "test-all", dir).join("\n")
   ["unit #{model} nil 结果为 Failed", "unit #{model} 参数不符", "test #{model} 参数不符",
-   "test #{view} 参数不符", "asan 未取得", "tsan #{model} 参数不符"].each do |message|
+   "test #{view} 参数不符", "asan 未取得", "tsan #{model} 参数不符", "ubsan 未取得", "malloc 未取得"].each do |message|
     abort "没有汇总 #{message}" unless errors.include?(message)
   end
   abort "误报通过的界面测试" if errors.include?("ui 核对失败")

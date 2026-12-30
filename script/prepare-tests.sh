@@ -6,9 +6,9 @@ cacr-build active
 [[ "$TMPDIR" == /Volumes/data/CaCrBuild/tmp/* ]] || exit 2
 exec 3>&1 1>&2
 case "${1:-}" in
-    test-all) variants=(test asan tsan) ;;
-    unit|ui|test) variants=(test) ;;
-    asan|tsan) variants=("$1") ;;
+    test-all) variants=(test asan tsan ubsan) ;;
+    unit|ui|test|malloc) variants=(test) ;;
+    asan|tsan|ubsan) variants=("$1") ;;
     *) exit 2 ;;
 esac
 name=CaCrFrameIsle
@@ -30,7 +30,7 @@ if [[ ${CACR_SWIFT_DERIVED_DATA:-} == "${TMPDIR%/tmp/*}"/trees/* ]]; then
 fi
 "$work/Config/MPV/prepare.sh" "$work/dist/dependencies/MPV"
 cp dist/dependencies/Sparkle.zip "$work/Config/Sparkle/"
-cp script/check.sh script/verify-tests.jq "$package/script/"
+cp script/check.sh script/verify-tests.jq script/diagnostics.py "$package/script/"
 cd "$work"
 for variant in "${variants[@]}"; do
     derived="$TMPDIR/derived-$variant"
@@ -43,6 +43,7 @@ for variant in "${variants[@]}"; do
     case "$variant" in
         asan) options+=(-enableAddressSanitizer YES) ;;
         tsan) options+=(-enableThreadSanitizer YES ENABLE_DEBUG_DYLIB=NO) ;;
+        ubsan) options+=(-enableUndefinedBehaviorSanitizer YES) ;;
     esac
     if ! xcodebuild "${options[@]}" -resultBundlePath "$report.xcresult" build-for-testing >"$report.log" 2>&1; then
         tail -n 55 "$report.log"
@@ -65,5 +66,5 @@ for variant in "${variants[@]}"; do
 done
 cd "$package"
 COPYFILE_DISABLE=1 tar -czf tests.tgz -C "$TMPDIR" compiled
-shasum -a 256 script/check.sh script/verify-tests.jq tests.tgz > tests.sha256
+shasum -a 256 script/check.sh script/verify-tests.jq script/diagnostics.py tests.tgz > tests.sha256
 printf '%s\n' "$package" >&3

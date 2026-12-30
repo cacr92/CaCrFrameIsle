@@ -145,7 +145,8 @@ static id FIValue(mpv_node value, int depth) {
                 // FILE_LOADED 可能早于解码器选定，此时再读取一次实际的音频和硬解参数。
                 if (!_restarting) refresh = YES;
                 NSNumber *stamp = [self read:"time-pos"];
-                if (stamp) [self emit:_restarting ? @"seeked" : @"position" values:@{@"time": stamp}];
+                // 零秒也是有效位置，只有缺失时间时才跳过通知。
+                if (stamp != nil) [self emit:_restarting ? @"seeked" : @"position" values:@{@"time": stamp}];
                 _restarting = NO;
                 break;
             }

@@ -218,9 +218,23 @@ make debug
 | `make ui` | 在不可见窗口中验证界面组件 |
 | `make test` | 运行全部测试，核对用例清单和参数结果，要求应用行覆盖率至少为 80% |
 | `make asan` / `make tsan` | 分别检查内存访问错误和数据竞争 |
-| `make test-all` | 一次排队，顺序执行 unit、ui、test、asan、tsan |
+| `cacr-build run -- make analyze` | 用 Clang 深度分析播放器的 Objective-C 源文件，核对每个文件是否实际参与 |
+| `make ubsan` | 检查已插桩的原生代码中的未定义行为，例如无效移位、未对齐访问 |
+| `make malloc` | 复用普通测试包，仅给该组宿主开启 MallocScribble 和 MallocGuardEdges |
+| `make test-all` | 一次排队，顺序执行 unit、ui、test、asan、tsan、ubsan、malloc |
 | `make release` | 构建并校验 arm64 与 x86_64 通用应用 |
-| `make check` | 顺序执行 lint、debug、test 和 release。本机的 lint、debug、release 分别排队，test 自行调度，不安装应用 |
+| `make check` | 顺序执行 lint、debug、analyze、test 和 release，不安装应用 |
+| `make quality` | 版本 CI 与本机完整验证，顺序执行 lint、debug、analyze、test-all 和 release |
+
+本机聚合命令分别调度各阶段，进入测试机队列前会释放构建锁。检查器按组独立运行。Debug 增加 Swift 执行器和独占访问检查。静态分析检查本项目的 Objective-C 源码，UBSan 不覆盖 Swift 和未经插桩的预编译播放库。资源生命周期仍需用释放和解绑断言验证。
+
+### 如何阅读诊断报告
+
+在本次测试报告目录查看 `<模式>-diagnostics.json`。`loaded` 记录测试进程实际加载的 Main Thread Checker、Thread Performance Checker、消毒器和分配器开关。`errors` 列出运行时错误和数据异常。`threadPerformance` 按第一个非消毒器栈帧汇总性能提示，请对照对应的 `.log` 找到等待来源。JSON 只统计执行阶段。按 `.log` 中的 `Command line invocation` 分段，另查枚举阶段的提示。完整分析结果保存在构建机的 `.build/reports/analyze.json`。执行与枚举向 Xcode 请求单例默认 180 秒、最长 300 秒的超时策略。
+
+`test-diagnostics.json` 的 `metrics` 使用秒、帧和 MiB。普通测试按[诊断脚本](script/diagnostics.py)的门槛拦截明显退化。万部视频首次建索引最多 2 秒，复用最多 0.1 秒，搜索和随机一轮各最多 0.6 秒。混排列表索引和两万次相邻查找各最多 0.5 秒。两套内核的 4K 首帧和定位各最多 2 秒，播放到第 2 秒最多用 6 秒，期间至少记录 15 个原始时间戳或渲染帧。门槛用于发现严重退化，帧数不代表屏幕刷新率。
+
+目录提交中位数、CPU 时间和进程累计驻留峰值用于同机对比。峰值包含测试宿主和系统框架，不能据此计算单个播放器的内存增量。消毒器和内存填充会改变耗时，只对普通全量测试应用性能门槛。详见 Apple 的[内存与线程诊断](https://developer.apple.com/documentation/xcode/diagnosing-memory-thread-and-crash-issues-early)、[线程性能检查](https://developer.apple.com/documentation/xcode/diagnosing-performance-issues-early)和[内存分配调试](https://developer.apple.com/library/archive/documentation/Performance/Conceptual/ManagingMemory/Articles/MallocDebug.html)。
 
 ### 测试分工
 
@@ -317,7 +331,7 @@ GitHub 发布包和本机包使用不同的自签名证书，均没有 Apple Tea
 
 1. 选择未发布过的更高版本号，更新版本文件和[变更记录](CHANGELOG.md)。[发布说明](script/release-notes.sh)优先取同版本小节，没有时取「未发布」。
 2. 工作流比较整次推送前后的版本值。只改注释、空白或在同一次推送中改回原值会跳过构建。版本回退仍会触发检查，已有标签和附件不会被覆盖。
-3. `make check` 通过后，发布任务在独立的 macOS 运行器上构建通用应用，签署服务、框架、应用和 DMG，再用 Sparkle 签署 DMG 和更新清单，并用应用内公钥验签。
+3. `make quality` 通过后，发布任务在独立的 macOS 运行器上构建通用应用，签署服务、框架、应用和 DMG，再用 Sparkle 签署 DMG 和更新清单，并用应用内公钥验签。
 4. [发布脚本](script/publish-release.sh) 创建草稿，上传 `appcast.xml`、DMG 和 SHA-256 文件，核对文件名、状态、大小、摘要和主分支版本，再发布并复核标签和附件。上传失败时只清理本次创建的草稿。
 
 发布任务串行执行，只有它具备仓库内容写权限。将 GitHub 的 `release` 环境限制为 `main`，并配置以下密钥。

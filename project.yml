@@ -23,6 +23,8 @@ settings:
   configs:
     Debug:
       CLANG_COVERAGE_MAPPING: YES
+      # Swift 6 的静态检查之外，在调试和隔离测试中检查执行器与独占访问。
+      OTHER_SWIFT_FLAGS: "$(inherited) -enable-actor-data-race-checks -enforce-exclusivity=checked"
       # 应用和测试均未使用 App Intents，接入时与 Release.xcconfig 一起恢复提取。
       LM_SKIP_METADATA_EXTRACTION: YES
 targets:
