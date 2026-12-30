@@ -122,6 +122,17 @@ struct MediaPreview: View {
                     .accessibilityLabel(item.name)
                     .accessibilityHint(fullScreen ? "双击或按 F 退出全屏" : "双击或按 F 全屏查看")
                     .task(id: limit) { await upgrade(to: limit) }
+                    .task(id: max(limit, loadedLimit), priority: .utility) {
+                        guard let browser, browser.thumbnails.prefetch.target != nil, playback == nil else {
+                            return
+                        }
+                        try? await Task.sleep(for: PhotoDecoder.settlingTime * 2)
+                        guard !Task.isCancelled, controls.playbackID == nil,
+                            loadedLimit >= controls.pixelLimit
+                                || max(details?.width ?? 0, details?.height ?? 0) <= loadedLimit
+                        else { return }
+                        await browser.prefetchNeighbor(after: item, decoder: decoder)
+                    }
                     .task(id: playback) { await playGIF(playback, poster: image) }
                     .task {
                         let sample = await PhotoBackdrop.sample(image)
@@ -259,6 +270,9 @@ struct MediaPreview: View {
         details = nil
     }
 
+}
+
+extension MediaPreview {
     private func upgrade(to limit: Int) async {
         guard let file, let originalSize, let version = details?.photoVersion, limit > loadedLimit,
             max(originalSize.width, originalSize.height) > CGFloat(loadedLimit)
@@ -293,8 +307,14 @@ struct MediaPreview: View {
                 return
             }
             let limit = await decoder.firstPassLimit(for: item.url)
-            let result = try await source.loadPreview(
-                decoder: decoder, maxPixel: limit, viewportPixels: viewportPixels, cloud: item.cloud, probe: probe)
+            let result: MediaFile.Loaded
+            if let cached = await thumbnails?.prefetch.take(item, probe: probe) {
+                result = cached
+            } else {
+                result = try await source.loadPreview(
+                    decoder: decoder, maxPixel: limit, viewportPixels: viewportPixels, cloud: item.cloud,
+                    probe: probe)
+            }
             try Task.checkCancellation()
             details = result.details
             switch result.preview {

@@ -8,6 +8,12 @@ import UniformTypeIdentifiers
 final class ThumbnailCache {
     let quickLook = ThumbnailQueue(limit: 4)
     let photos = ThumbnailQueue(limit: 1)
+    let prefetch = PhotoPrefetch()
+
+    func permitsPrefetch() -> Bool {
+        if observer == nil { observer = PressureObserver(cache: self) }
+        return canStore
+    }
 
     private struct Key: Hashable {
         let source: MediaItem.PreviewID
@@ -46,7 +52,8 @@ final class ThumbnailCache {
 
     // 只在第一次请求本地缩略图后监听，避免 SwiftUI 临时创建的空缓存持有事件源。
     private final class PressureObserver {
-        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .critical], queue: .main)
+        let source = DispatchSource.makeMemoryPressureSource(
+            eventMask: [.normal, .warning, .critical], queue: .main)
 
         @MainActor init(cache: ThumbnailCache) {
             source.setEventHandler(
@@ -61,6 +68,7 @@ final class ThumbnailCache {
     }
 
     func handlePressure(_ event: DispatchSource.MemoryPressureEvent) {
+        if event.contains(.warning) || event.contains(.critical) { prefetch.reset() }
         if event.contains(.critical) {
             generation &+= 1
             canStore = false

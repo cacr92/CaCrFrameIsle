@@ -159,3 +159,75 @@ extension PreviewTests {
         await queue.release()
     }
 }
+
+extension ViewerTests {
+    @Test func adjacentJPEGIsSingleUseAndKeepsOriginalDimensions() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for index in 1...3 { try writeJPEG(to: root.appending(path: "\(index).jpg"), width: 2048) }
+        let browser = BrowserModel()
+        let decoder = PhotoDecoder()
+        browser.display(try await MediaLibrary.read([root]))
+        let cache = browser.thumbnails.prefetch
+        try #require(browser.visible.count == 3)
+        let last = browser.visible[2]
+        #expect(cache.target == nil)
+        browser.move(by: 1)
+        #expect(cache.target == last.previewID)
+        await browser.prefetchNeighbor(after: browser.visible[1], decoder: decoder)
+        browser.move(by: 1)
+        let result = try #require(await cache.take(last, probe: MediaFile.localSize))
+        guard case .photo(let image) = result.preview else {
+            Issue.record("预读结果应为图片")
+            return
+        }
+        #expect(result.pixelLimit == 1024 && image.width == 1024 && image.height == 512)
+        #expect(result.details.width == 2048 && result.details.height == 1024)
+        #expect(result.details.photoVersion == last.previewID)
+        #expect(await cache.take(last, probe: MediaFile.localSize) == nil)
+        browser.move(by: -1)
+        let first = browser.visible[0]
+        #expect(cache.target == first.previewID)
+        await browser.prefetchNeighbor(after: browser.visible[1], decoder: decoder)
+        try Data(contentsOf: first.url).write(to: first.url, options: .atomic)
+        browser.move(by: -1)
+        #expect(await cache.take(first, probe: MediaFile.localSize) == nil)
+    }
+
+    @Test func prefetchYieldsToForegroundAndDropsInvalidatedItems() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for index in 1...3 { try writeJPEG(to: root.appending(path: "\(index).jpg"), width: 128) }
+        let browser = BrowserModel()
+        browser.display(try await MediaLibrary.read([root]))
+        try #require(browser.visible.count == 3)
+        let last = browser.visible[2]
+        browser.move(by: 1)
+        let decoder = PhotoDecoder()
+        let gate = DecodeGate()
+        defer { gate.release() }
+        let foreground = Task { try await decoder.run { await gate.hold($0) } }
+        try await gate.waitForEntry()
+        let cache = browser.thumbnails.prefetch
+        await cache.prepare(last, decoder: decoder)
+        #expect(await cache.take(last, probe: MediaFile.localSize) == nil)
+        #expect(await !decoder.hasWaiter)
+        gate.release()
+        #expect(try await foreground.value == MediaFile.previewLimit)
+        await cache.prepare(last, decoder: decoder)
+        browser.thumbnails.handlePressure(.critical)
+        #expect(cache.target == nil && !browser.thumbnails.permitsPrefetch())
+        #expect(await cache.take(last, probe: MediaFile.localSize) == nil)
+        browser.thumbnails.handlePressure(.normal)
+        browser.move(by: -1)
+        browser.move(by: 1)
+        #expect(cache.target == last.previewID)
+        browser.query = "2.jpg"
+        #expect(cache.target == nil)
+        let cloud = MediaItem(url: last.url, kind: .photo, folderAccess: nil, cloud: .notDownloaded)
+        cache.turn(from: 0, to: 1, in: [last, last, cloud])
+        #expect(cache.target == nil)
+    }
+}

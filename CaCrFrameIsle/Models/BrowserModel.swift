@@ -5,6 +5,7 @@ import Foundation
 final class BrowserModel {
     let folders: FolderCatalog
     let paging = PhotoPaging()
+    let thumbnails = ThumbnailCache()
 
     let movies = MovieQueue()
     let history: MovieHistory
@@ -18,7 +19,10 @@ final class BrowserModel {
     private(set) var branch: FolderTree.Node?
     var scopeCount: Int { branch?.range.count ?? library?.items.count ?? 0 }
     private(set) var visible: [MediaItem] = [] {
-        didSet { movies.invalidate() }
+        didSet {
+            movies.invalidate()
+            thumbnails.prefetch.reset()
+        }
     }
     private(set) var index: Int?
     private struct Filter: Equatable, Sendable {
@@ -304,6 +308,7 @@ extension BrowserModel {
     }
 
     private func select(at next: Int) {
+        thumbnails.prefetch.turn(from: index, to: next, in: visible)
         if let index, let selected, abs(index - next) == 1 {
             paging.prepare(from: selected, to: visible[next])
         } else {
@@ -389,10 +394,5 @@ extension BrowserModel {
     func reportError(_ title: String, message: String) {
         openError = title
         openErrorMessage = message
-    }
-
-    func pickerFailed(_ error: Error) {
-        guard !(error is CancellationError), (error as? CocoaError)?.code != .userCancelled else { return }
-        reportError(picker == .folder ? "无法添加文件夹" : "无法打开文件", message: error.localizedDescription)
     }
 }

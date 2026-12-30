@@ -15,6 +15,7 @@ actor PhotoDecoder {
         let permit: CheckedContinuation<Int, Error>
     }
     private var waiting: Request?
+    var idle: Bool { active.isEmpty && waiting == nil }
 
     #if DEBUG
         var hasWaiter: Bool { waiting != nil }
@@ -334,44 +335,6 @@ extension MediaFile {
             _ = try verify(self.url)
             return result
         }
-    }
-
-    private func decodePhoto(_ metadata: Details, maxPixel: Int, viewportPixels: CGSize?) throws -> Loaded {
-        var details = metadata
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
-            throw PreviewFailure.unreadable
-        }
-        guard CGImageSourceGetCount(source) > 0 else {
-            throw PreviewFailure(status: CGImageSourceGetStatus(source))
-        }
-        try Task.checkCancellation()
-        let index = CGImageSourceGetPrimaryImageIndex(source)
-        guard (0..<CGImageSourceGetCount(source)).contains(index),
-            let info = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
-            let (width, height) = Self.dimensions(info)
-        else { throw PreviewFailure(status: CGImageSourceGetStatus(source)) }
-        let orientation = info[kCGImagePropertyOrientation] as? Int ?? 1
-        details.orientation = orientation
-        let rotated = (5...8).contains(orientation)
-        let (displayWidth, displayHeight) = rotated ? (height, width) : (width, height)
-        details.width = displayWidth
-        details.height = displayHeight
-        let oriented = CGSize(width: displayWidth, height: displayHeight)
-        let fitted = viewportPixels.map { Self.fittedPixelLimit(for: oriented, in: $0) } ?? Self.previewLimit
-        let limit = max(1, min(maxPixel, fitted))
-        try Task.checkCancellation()
-        guard let image = Self.decodeThumbnail(source, at: index, width: width, height: height, limit: limit)
-        else { throw PreviewFailure(status: CGImageSourceGetStatusAtIndex(source, index)) }
-        try Task.checkCancellation()
-        if let identifier = CGImageSourceGetType(source) {
-            details.imageType = UTType(identifier as String)
-        }
-        if details.imageType == .gif, orientation == 1, index == 0, GIFPreview.local(url) {
-            details.gif = GIFPreview(
-                width: width, height: height, count: CGImageSourceGetCount(source), bytes: details.bytes)
-        }
-        details.readImageProperties(info)
-        return Loaded(preview: .photo(image), details: details, pixelLimit: limit)
     }
 }
 

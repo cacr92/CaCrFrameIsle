@@ -93,3 +93,22 @@ extension BrowserModel {
         openError = nil
     }
 }
+
+extension BrowserModel {
+    func pickerFailed(_ error: Error) {
+        guard !(error is CancellationError), (error as? CocoaError)?.code != .userCancelled else { return }
+        reportError(picker == .folder ? "无法添加文件夹" : "无法打开文件", message: error.localizedDescription)
+    }
+}
+
+extension BrowserModel {
+    func prefetchNeighbor(after item: MediaItem, decoder: PhotoDecoder) async {
+        guard item.previewID == selected?.previewID, let index,
+            let target = thumbnails.prefetch.target, filterTask == nil, request == nil,
+            let neighbor = [index + 1, index - 1].first(where: {
+                visible.indices.contains($0) && visible[$0].previewID == target
+            }), thumbnails.permitsPrefetch()
+        else { return }
+        await thumbnails.prefetch.prepare(visible[neighbor], decoder: decoder)
+    }
+}
