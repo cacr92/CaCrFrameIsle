@@ -17,6 +17,7 @@ final class BrowserModel {
 
     private(set) var library: MediaLibrary?
     private(set) var branch: FolderTree.Node?
+    @ObservationIgnored private var branchMemory = BranchMemory()
     var scopeCount: Int { branch?.range.count ?? library?.items.count ?? 0 }
     private(set) var visible: [MediaItem] = [] {
         didSet {
@@ -122,15 +123,6 @@ final class BrowserModel {
         request = OpenRequest(urls: urls, directories: directories)
     }
 
-    // 访达可能把一批同类项目逐个交给 onOpenURL。合并尚未完成的同类打开请求。
-    func openExternal(_ url: URL) {
-        var urls = [url]
-        if let request, request.external, request.urls.first?.hasDirectoryPath == url.hasDirectoryPath {
-            urls = request.urls + urls
-        }
-        request = OpenRequest(urls: urls, external: true)
-    }
-
     func browse(_ entry: SavedFolder? = nil, restoring: Bool = false, branchPath: String? = nil) {
         guard !folders.entries.isEmpty else { return }
         // 有异常的根目录需要重新解析书签并扫描，不能只从子目录退回缓存快照。
@@ -154,6 +146,7 @@ final class BrowserModel {
         if library.combined && source == nil { return }
         let sources = library.sources.filter { $0.entry.id != source?.entry.id }
         let remaining = MediaLibrary(id: library.id, sources: sources)
+        branchMemory = BranchMemory()
         paging.reset()
         if remaining.items.isEmpty {
             automaticRefresh = false
@@ -248,7 +241,10 @@ final class BrowserModel {
     }
 
     func display(_ result: MediaLibrary, branchPath: String? = nil, selecting url: URL? = nil) {
-        if library?.id != result.id { paging.reset() }
+        if library?.id != result.id {
+            branchMemory = BranchMemory()
+            paging.reset()
+        }
         if let previous = library, previous.id == result.id {
             branch = result.combined ? nil : result.sources.first?.contents.tree.branch(at: branch?.path)
             library = result
@@ -283,8 +279,10 @@ extension BrowserModel {
             refresh()
             return true
         }
+        let remembered = branchMemory.switching(
+            from: branch?.path, selection: filterTask == nil ? selected?.url : nil, to: node?.path)
         branch = node
-        refilter()
+        refilter(remembered: remembered)
         return true
     }
 
@@ -339,7 +337,7 @@ extension BrowserModel {
         if let index, canMove(by: offset) { select(at: index + offset) }
     }
 
-    private func refilter(refreshing previous: MediaLibrary? = nil) {
+    private func refilter(refreshing previous: MediaLibrary? = nil, remembered: URL? = nil) {
         // 刷新沿用目录 ID，每次重筛仍须取消旧任务，不能只按目录与搜索词判断。
         filterTask?.cancel()
         filterTask = nil
@@ -347,9 +345,9 @@ extension BrowserModel {
         let criteria = filter.normalized
         let items = library.items[branch?.range ?? library.items.indices]
         if criteria == Filter() {
-            apply(branch == nil ? library.items : Array(items), refreshing: previous)
+            apply(branch == nil ? library.items : Array(items), refreshing: previous, remembered: remembered)
         } else if items.count < 1024 {
-            apply(items.filter(criteria.matches), refreshing: previous)
+            apply(items.filter(criteria.matches), refreshing: previous, remembered: remembered)
         } else {
             filterTask = Task { [weak self] in
                 let matches = await criteria.matching(items)
@@ -357,12 +355,12 @@ extension BrowserModel {
                     filter.normalized == criteria
                 else { return }
                 filterTask = nil
-                apply(matches, refreshing: previous)
+                apply(matches, refreshing: previous, remembered: remembered)
             }
         }
     }
 
-    private func apply(_ matches: [MediaItem], refreshing previous: MediaLibrary?) {
+    private func apply(_ matches: [MediaItem], refreshing previous: MediaLibrary?, remembered: URL?) {
         let old = visible
         let selection = selected
         // 同一目录插入文件可以改变下标，只有切换范围或实际选中版本才取消片单、点播。
@@ -374,6 +372,8 @@ extension BrowserModel {
         visible = matches
         if let match = visible.firstIndex(where: { $0.id == selection?.id }) {
             index = match
+        } else if let remembered, let position = visible.firstIndex(where: { $0.url == remembered }) {
+            index = position
         } else if let previous, let current = index, let selection, !visible.isEmpty {
             let positions = Dictionary(
                 uniqueKeysWithValues: visible.enumerated().map { ($0.element.id, $0.offset) })

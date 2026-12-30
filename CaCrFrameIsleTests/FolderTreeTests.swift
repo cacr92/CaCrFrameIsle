@@ -309,3 +309,58 @@ extension FolderCatalogTests {
         }
     }
 }
+
+extension FolderCatalogTests {
+    @Test func branchVisitsKeepOnlyVisibleURLsInTheSameWindow() async throws {
+        try await withFolders { root, _, _ in
+            let left = root.appending(path: "甲", directoryHint: .isDirectory)
+            let right = root.appending(path: "乙", directoryHint: .isDirectory)
+            for folder in [left, right] {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                for name in ["1.jpg", "2.jpg", "3.jpg"] { try Data().write(to: folder.appending(path: name)) }
+            }
+            let browser = BrowserModel()
+            browser.open([root], directories: true)
+            try await finish(browser)
+            let entry = try #require(browser.folders.entries.first)
+            let second = left.appending(path: "2.jpg")
+            let third = right.appending(path: "3.jpg")
+            browser.browse(entry, branchPath: left.path)
+            browser.select(second)
+            browser.browse(entry, branchPath: right.path)
+            browser.select(third)
+            browser.browse(entry, branchPath: left.path)
+            #expect(browser.selected?.id == second)
+            browser.browse(entry, branchPath: right.path)
+            #expect(browser.selected?.id == third)
+            browser.browse(entry)
+            #expect(browser.selected?.id == third)
+            let other = BrowserModel(folders: browser.folders)
+            other.browse(entry, branchPath: left.path)
+            try await finish(other)
+            #expect(other.selected?.url == left.appending(path: "1.jpg"))
+            browser.query = "1.jpg"
+            browser.browse(entry, branchPath: left.path)
+            #expect(browser.selected?.url == left.appending(path: "1.jpg"))
+            browser.clearFilters()
+            browser.select(second)
+            browser.browse(entry, branchPath: right.path)
+            try FileManager.default.removeItem(at: second)
+            browser.refresh()
+            try await finish(browser)
+            browser.browse(entry, branchPath: left.path)
+            #expect(browser.selected?.url == left.appending(path: "1.jpg"))
+        }
+    }
+
+    @Test func branchMemoryEvictsOldestAndIgnoresUnfinishedSelections() {
+        var memory = BrowserModel.BranchMemory()
+        let base = FileManager.default.temporaryDirectory
+        for index in 0..<33 {
+            _ = memory.switching(from: String(index), selection: base.appending(path: String(index)), to: nil)
+        }
+        #expect(memory.switching(from: nil, selection: nil, to: "0") == nil)
+        #expect(memory.switching(from: "1", selection: nil, to: "32") == base.appending(path: "32"))
+        #expect(memory.switching(from: nil, selection: nil, to: "1") == base.appending(path: "1"))
+    }
+}

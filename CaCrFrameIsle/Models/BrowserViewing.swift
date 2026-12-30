@@ -112,3 +112,29 @@ extension BrowserModel {
         await thumbnails.prefetch.prepare(visible[neighbor], decoder: decoder)
     }
 }
+
+extension BrowserModel {
+    // 访达可能把一批同类项目逐个交给 onOpenURL。合并尚未完成的同类打开请求。
+    func openExternal(_ url: URL) {
+        var urls = [url]
+        if let request, request.external, request.urls.first?.hasDirectoryPath == url.hasDirectoryPath {
+            urls = request.urls + urls
+        }
+        request = OpenRequest(urls: urls, external: true)
+    }
+
+    /// 只在同一窗口、同一根目录的子目录间复用。记录完整 URL，不保存媒体、授权或索引。
+    struct BranchMemory {
+        private var visits: [(path: String, url: URL)] = []
+
+        mutating func switching(from path: String?, selection: URL?, to target: String?) -> URL? {
+            guard path != target else { return nil }
+            if let path, let selection {
+                visits.removeAll { $0.path == path }
+                if visits.count >= 32 { visits.removeFirst() }
+                visits.append((path, selection))
+            }
+            return visits.first { $0.path == target }?.url
+        }
+    }
+}
