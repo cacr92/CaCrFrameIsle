@@ -64,7 +64,7 @@ final class BrowserModel {
 
     private(set) var manualRefreshID: UUID?
     var showInfo = false
-    var immersive = false
+    var viewing = ViewingMode()
     var openError: String? {
         didSet { openErrorMessage = nil }
     }

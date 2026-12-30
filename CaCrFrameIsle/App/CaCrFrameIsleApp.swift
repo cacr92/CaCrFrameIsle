@@ -29,18 +29,35 @@ struct CaCrFrameIsleApp: App {
             }
             SidebarCommands()
             CommandGroup(after: .sidebar) {
+                Button("搜索文件名") { browser?.findFilename() }
+                    .keyboardShortcut("f")
+                    .disabled(browser?.library == nil)
                 Button(browser?.immersive == true ? "退出无边框查看" : "无边框查看") {
                     browser?.immersive.toggle()
                 }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
                 .disabled(browser?.selected == nil && browser?.immersive != true)
+                Button(browser?.inspectorVisible == true ? "隐藏文件信息" : "显示文件信息") {
+                    browser?.inspectorVisible.toggle()
+                }
+                .keyboardShortcut("i")
+                .disabled(browser?.selected == nil)
                 Divider()
-                Button("上一个") { browser?.move(by: -1) }
-                    .keyboardShortcut(.leftArrow, modifiers: .command)
-                    .disabled(browser?.canMove(by: -1) != true)
-                Button("下一个") { browser?.move(by: 1) }
-                    .keyboardShortcut(.rightArrow, modifiers: .command)
-                    .disabled(browser?.canMove(by: 1) != true)
+                Group {
+                    Button("上一个") { browser?.move(by: -1) }
+                        .keyboardShortcut(.leftArrow, modifiers: .command)
+                        .disabled(browser?.canMove(by: -1) != true)
+                    Button("下一个") { browser?.move(by: 1) }
+                        .keyboardShortcut(.rightArrow, modifiers: .command)
+                        .disabled(browser?.canMove(by: 1) != true)
+                    Button("第一项") { browser?.moveToEdge(last: false) }
+                        .keyboardShortcut(.upArrow, modifiers: .command)
+                        .disabled(browser?.canMove(by: -1) != true)
+                    Button("最后一项") { browser?.moveToEdge(last: true) }
+                        .keyboardShortcut(.downArrow, modifiers: .command)
+                        .disabled(browser?.canMove(by: 1) != true)
+                }
+                .disabled(browser?.viewing.editingSearch == true)
             }
         }
 

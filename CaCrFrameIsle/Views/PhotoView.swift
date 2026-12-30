@@ -18,11 +18,13 @@ struct PhotoView: NSViewRepresentable {
     var version: MediaItem.PreviewID?
     var orientation = 1
     var showCheckerboard = false
+    var fullScreen = false
 
     func makeNSView(context: Context) -> PhotoScrollView {
         let scroll = PhotoScrollView()
         controls.scroll = scroll
         scroll.controls = controls
+        scroll.fullScreen = fullScreen
         scroll.showCheckerboard = showCheckerboard
         scroll.show(image, originalSize: originalSize)
         if let version, let originalSize {
@@ -32,6 +34,7 @@ struct PhotoView: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: PhotoScrollView, context: Context) {
+        scroll.fullScreen = fullScreen
         scroll.showCheckerboard = showCheckerboard
         if scroll.source !== image { scroll.upgrade(image) }
     }
@@ -52,12 +55,22 @@ private final class CenteredClipView: NSClipView {
     }
 }
 
+/// 点回图片时允许窗口把焦点从搜索框交还给预览，解码和翻页本身不抢焦点。
+private final class PhotoImageView: NSImageView {
+    override var acceptsFirstResponder: Bool { true }
+}
+
 /// NSScrollView handles pinch, scrolling, zoom limits and scroll indicators.
 final class PhotoScrollView: NSScrollView {
-    private let photo = NSImageView()
+    private let photo = PhotoImageView()
     private(set) var source: CGImage?
     private enum Sizing { case automatic, fit, manual }
     private var sizing = Sizing.automatic
+    var fullScreen = false {
+        didSet {
+            if fullScreen != oldValue && sizing == .automatic { resizePhoto() }
+        }
+    }
     private var turns = 0
     private var fittedSize = CGSize.zero
     private var dragOrigin: CGPoint?
@@ -95,7 +108,7 @@ final class PhotoScrollView: NSScrollView {
         requested = 0
         pendingPosition = nil
         if source == nil {
-            let click = NSClickGestureRecognizer(target: self, action: #selector(doubleClick(_:)))
+            let click = NSClickGestureRecognizer(target: self, action: #selector(doubleClick))
             click.numberOfClicksRequired = 2
             photo.addGestureRecognizer(click)
             let drag = NSPanGestureRecognizer(target: self, action: #selector(dragPhoto(_:)))
@@ -123,9 +136,9 @@ final class PhotoScrollView: NSScrollView {
         updateImage()
     }
 
-    func rotate() {
+    func rotate(clockwise: Bool = true) {
         pendingPosition = nil
-        turns = (turns + 1) % 4
+        turns = (turns + (clockwise ? 1 : 3)) % 4
         updateImage()
     }
 
@@ -198,7 +211,7 @@ final class PhotoScrollView: NSScrollView {
         let size = photo.frame.size
         guard size.width > 0, size.height > 0, bounds.width > 0, bounds.height > 0 else { return }
         let fitScale = min(bounds.width / size.width, bounds.height / size.height)
-        let scale = sizing == .automatic ? min(nativeScale, fitScale) : fitScale
+        let scale = sizing == .automatic && !fullScreen ? min(nativeScale, fitScale) : fitScale
         magnification = min(maxMagnification, max(minMagnification, scale))
         contentView.scroll(to: contentView.constrainBoundsRect(contentView.bounds).origin)
         requestDetail()
@@ -230,8 +243,8 @@ final class PhotoScrollView: NSScrollView {
         bounds.width > photo.frame.width * nativeScale && bounds.height > photo.frame.height * nativeScale
     }
 
-    @objc private func doubleClick(_ click: NSClickGestureRecognizer) {
-        toggleZoom(at: click.location(in: contentView))
+    @objc func doubleClick() {
+        window?.toggleFullScreen(nil)
     }
 
     override func smartMagnify(with event: NSEvent) {
@@ -242,6 +255,8 @@ final class PhotoScrollView: NSScrollView {
         guard photo.frame.contains(point), contentView.bounds.contains(point) else { return }
         if sizing == .manual {
             fit()
+        } else if fullScreen && magnification > nativeScale {
+            zoom(by: nativeScale / magnification, at: point)
         } else if sizing == .fit && magnification > nativeScale {
             sizing = .automatic
             resizePhoto()

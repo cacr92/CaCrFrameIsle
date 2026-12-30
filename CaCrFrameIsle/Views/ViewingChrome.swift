@@ -51,6 +51,7 @@ struct ViewingButtonStyle: ButtonStyle {
 @MainActor @Observable
 final class ViewingControls {
     private(set) var visible = true
+    @ObservationIgnored weak var window: NSWindow?
     @ObservationIgnored private var deadline = ContinuousClock.now
     @ObservationIgnored var hovering = false
 
@@ -74,17 +75,27 @@ final class ViewingControls {
     }
 }
 
+extension BrowserModel {
+    func exitViewing(in window: NSWindow?) {
+        if isFullScreen {
+            window?.toggleFullScreen(nil)
+        } else {
+            immersive = false
+        }
+    }
+}
+
 struct ViewingHeader: View {
     let browser: BrowserModel
     let controls: ViewingControls
 
     var body: some View {
         HStack(spacing: 8) {
-            Button("退出无边框查看", systemImage: "arrow.down.right.and.arrow.up.left") {
-                browser.immersive = false
+            let exitTitle = browser.isFullScreen ? "退出全屏" : "退出无边框查看"
+            Button(exitTitle, systemImage: "arrow.down.right.and.arrow.up.left") {
+                browser.exitViewing(in: controls.window)
             }
-            .keyboardShortcut(.escape, modifiers: [])
-            .help("退出无边框查看 (Esc)")
+            .help("\(exitTitle) (Esc)")
             .accessibilityIdentifier("exitImmersive")
             if let item = browser.selected {
                 VStack(alignment: .leading, spacing: 1) {
@@ -101,7 +112,7 @@ struct ViewingHeader: View {
             Divider().frame(height: 18)
             Button("上一个", systemImage: "chevron.left") { browser.move(by: -1) }
                 .disabled(!browser.canMove(by: -1))
-                .help("上一个 (⌘←)")
+                .help("上一个 (← 或 ↑)")
             Text("\((browser.index ?? -1) + 1) / \(browser.visible.count)")
                 .monospacedDigit()
                 .font(.callout.weight(.medium))
@@ -109,7 +120,7 @@ struct ViewingHeader: View {
                 .contentTransition(.numericText())
             Button("下一个", systemImage: "chevron.right") { browser.move(by: 1) }
                 .disabled(!browser.canMove(by: 1))
-                .help("下一个 (⌘→)")
+                .help("下一个 (→ 或 ↓)")
         }
         .labelStyle(.iconOnly)
         .buttonStyle(ViewingButtonStyle())
@@ -124,44 +135,96 @@ struct ViewingHeader: View {
 
 /// 保留原生窗口的焦点、缩放和全屏能力，只在当前窗口隐藏标题栏装饰。
 struct ViewingWindow: NSViewRepresentable {
-    let immersive: Bool
+    let browser: BrowserModel
+    let controls: ViewingControls
 
-    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func makeNSView(context: Context) -> Anchor {
+        let view = Anchor()
+        view.browser = browser
+        view.controls = controls
+        return view
+    }
 
     func updateNSView(_ view: Anchor, context: Context) {
-        view.immersive = immersive
+        view.browser = browser
+        view.controls = controls
+        controls.window = view.window
+        view.immersive = browser.immersive
     }
 
     static func dismantleNSView(_ view: Anchor, coordinator: ()) {
-        view.restore()
+        view.detach()
     }
 
     final class Anchor: NSView {
+        weak var browser: BrowserModel?
+        weak var controls: ViewingControls?
+        private var keyMonitor: Any?
         var immersive = false {
             didSet { updateAppearance() }
         }
         private var reset: (() -> Void)?
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
-            if window !== newWindow { restore() }
+            if window !== newWindow { detach() }
             super.viewWillMove(toWindow: newWindow)
         }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            guard let window, keyMonitor == nil else { return }
+            controls?.window = window
+            for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+                NotificationCenter.default.addObserver(
+                    self, selector: #selector(fullScreenChanged(_:)), name: name, object: window)
+            }
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                self?.handleKeyDown(event) == true ? nil : event
+            }
+            // 仅补齐挂载前的全屏变化，避免首帧的异步同步覆盖后续窗口通知。
+            let fullScreen = window.styleMask.contains(.fullScreen)
+            if browser?.isFullScreen != fullScreen {
+                Task { @MainActor [weak self, weak window] in
+                    guard let self, let window, self.window === window,
+                        window.styleMask.contains(.fullScreen) == fullScreen
+                    else { return }
+                    browser?.setFullScreen(fullScreen)
+                }
+            }
             updateAppearance()
         }
 
-        func restore() {
+        @objc private func fullScreenChanged(_ note: Notification) {
+            browser?.setFullScreen(note.name == NSWindow.didEnterFullScreenNotification)
+        }
+
+        func detach() {
+            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+            keyMonitor = nil
+            NotificationCenter.default.removeObserver(
+                self, name: NSWindow.didEnterFullScreenNotification, object: window)
+            NotificationCenter.default.removeObserver(
+                self, name: NSWindow.didExitFullScreenNotification, object: window)
+            if controls?.window === window { controls?.window = nil }
+            restore()
+        }
+
+        private func restore() {
             reset?()
             reset = nil
         }
 
         private func updateAppearance() {
+            // 系统全屏由 AppKit 管理窗口样式，保留进入前的无边框恢复信息。
+            if window?.styleMask.contains(.fullScreen) == true { return }
             guard immersive, let window else {
                 restore()
                 return
             }
+            hideChrome(in: window)
+        }
+
+        private func hideChrome(in window: NSWindow) {
             // SwiftUI 在同一轮更新末尾同步导航标题。旧系统没有 toolbar(removing: .title)。
             if #unavailable(macOS 15) {
                 Task { @MainActor [weak self, weak window] in

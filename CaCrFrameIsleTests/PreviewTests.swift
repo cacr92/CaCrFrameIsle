@@ -176,7 +176,7 @@ struct PreviewTests {
         #expect(details.time == "1:01:01")
     }
 
-    @MainActor @Test func doubleClickPreservesZoomAnchorAndReturnsToFit() async throws {
+    @MainActor @Test func smartMagnifyPreservesZoomAnchorAndReturnsToFit() async throws {
         let result = try await MediaFile(ViewerFixtures.file("01-photo.png")).loadPreview()
         guard case .photo(let image) = result.preview else {
             Issue.record("缺少图片")

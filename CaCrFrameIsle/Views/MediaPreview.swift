@@ -68,6 +68,7 @@ struct MediaPreview: View {
     var origin: String?
     var paging: PhotoPaging?
     var immersive = false
+    var fullScreen = false
     var viewingControls: ViewingControls?
     var manualRefreshID: UUID?
     var onSettled: ((FolderWatch.Stamp?) -> Bool)?
@@ -114,9 +115,11 @@ struct MediaPreview: View {
                     PhotoView(
                         image: image, controls: controls, originalSize: originalSize,
                         paging: paging, version: item.previewID, orientation: details?.orientation ?? 1,
-                        showCheckerboard: showCheckerboard && details?.hasAlpha == true
+                        showCheckerboard: showCheckerboard && details?.hasAlpha == true,
+                        fullScreen: fullScreen
                     )
                     .accessibilityLabel(item.name)
+                    .accessibilityHint(fullScreen ? "双击或按 F 退出全屏" : "双击或按 F 全屏查看")
                     .task(id: limit) { await upgrade(to: limit) }
                     .task(id: playback) { await playGIF(playback, poster: image) }
                     .task {
