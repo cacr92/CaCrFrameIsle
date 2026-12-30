@@ -93,6 +93,15 @@ final class MediaFile: Sendable {
         case movie(AVURLAsset)
     }
 
+    static func formattedDuration(_ seconds: TimeInterval?) -> String? {
+        guard let seconds, seconds.isFinite, seconds >= 0, let whole = Int64(exactly: seconds.rounded(.down))
+        else { return nil }
+        let length = Duration.seconds(whole)
+        return whole < 3600
+            ? length.formatted(.time(pattern: .minuteSecond))
+            : length.formatted(.time(pattern: .hourMinuteSecond))
+    }
+
     struct Details: Sendable {
         let bytes: Int64
         var modified: Date?
@@ -186,13 +195,7 @@ final class MediaFile: Sendable {
             return "\(width) × \(height) px"
         }
 
-        var time: String? {
-            guard let duration, duration.isFinite, duration >= 0 else { return nil }
-            let length = Duration.seconds(duration)
-            return duration < 3600
-                ? length.formatted(.time(pattern: .minuteSecond))
-                : length.formatted(.time(pattern: .hourMinuteSecond))
-        }
+        var time: String? { MediaFile.formattedDuration(duration) }
 
         var size: String {
             ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)

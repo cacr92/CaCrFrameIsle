@@ -76,11 +76,7 @@ struct MovieControls: View {
     }
 
     static func timestamp(_ seconds: TimeInterval) -> String {
-        guard seconds.isFinite, seconds >= 0 else { return "–:––" }
-        let value = Duration.seconds(seconds.rounded(.down))
-        return seconds < 3600
-            ? value.formatted(.time(pattern: .minuteSecond))
-            : value.formatted(.time(pattern: .hourMinuteSecond))
+        MediaFile.formattedDuration(seconds) ?? "–:––"
     }
 
     private var progress: some View {

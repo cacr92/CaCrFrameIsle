@@ -5,6 +5,20 @@ import Testing
 @testable import CaCrFrameIsle
 
 extension ViewerTests {
+    @Test func inspectorAndControlsShowTheSameWholeSeconds() {
+        for (seconds, expected) in [
+            (0.8, "0:00"), (59.9, "0:59"), (60.6, "1:00"), (3599.9, "59:59"), (3600.9, "1:00:00"),
+        ] {
+            let details = MediaFile.Details(bytes: 1, duration: seconds)
+            #expect(details.time == expected)
+            #expect(MovieControls.timestamp(seconds) == expected)
+        }
+        for invalid in [-1, .nan, .infinity, .greatestFiniteMagnitude] as [Double] {
+            #expect(MediaFile.Details(bytes: 1, duration: invalid).time == nil)
+            #expect(MovieControls.timestamp(invalid) == "–:––")
+        }
+    }
+
     @Test func movieControlsBelowPreview() async throws {
         let browser = BrowserModel()
         browser.open([try ViewerFixtures.directory()], directories: true)
