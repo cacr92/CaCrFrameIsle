@@ -143,6 +143,33 @@ extension FolderCatalogTests {
 }
 
 extension FolderCatalogTests {
+    @Test func retryFromChildReadsTheRecoveredRootAgain() async throws {
+        try await withFolders { root, _, _ in
+            let files = FileManager.default
+            let readable = root.appending(path: "可读", directoryHint: .isDirectory)
+            let denied = root.appending(path: "受限", directoryHint: .isDirectory)
+            for child in [readable, denied] {
+                try files.createDirectory(at: child, withIntermediateDirectories: true)
+                try Data().write(to: child.appending(path: "照片.jpg"))
+            }
+            try files.setAttributes([.posixPermissions: 0], ofItemAtPath: denied.path)
+            defer { try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: denied.path) }
+            let browser = BrowserModel()
+            browser.open([root], directories: true)
+            try await finish(browser)
+            let entry = try #require(browser.folders.entries.first)
+            try #require(entry.status == .incomplete)
+            browser.browse(entry, branchPath: readable.standardizedFileURL.path)
+            try #require(browser.branch != nil && browser.request == nil && browser.visible.count == 1)
+            try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: denied.path)
+            browser.browse(entry)
+            try await finish(browser)
+            #expect(browser.branch == nil && browser.visible.count == 3)
+            #expect(browser.folders.entries.first?.status == nil)
+            #expect(browser.folders.trees[entry.path]?.nodes.count == 3)
+        }
+    }
+
     @Test func unreadableBranchDoesNotHideReadableSiblings() async throws {
         try await withFolders { root, _, _ in
             let files = FileManager.default

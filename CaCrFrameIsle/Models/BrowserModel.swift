@@ -150,7 +150,8 @@ final class BrowserModel {
 
     func browse(_ entry: SavedFolder? = nil, restoring: Bool = false, branchPath: String? = nil) {
         guard !folders.entries.isEmpty else { return }
-        if let entry, selectBranch(branchPath, in: entry) { return }
+        // 有异常的根目录需要重新解析书签并扫描，不能只从子目录退回缓存快照。
+        if let entry, branchPath != nil || entry.status == nil, selectBranch(branchPath, in: entry) { return }
         request = OpenRequest(
             urls: [], saved: entry.map { [$0] } ?? folders.entries,
             restoring: restoring, branchPath: branchPath)
