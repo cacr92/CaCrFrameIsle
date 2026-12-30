@@ -14,13 +14,26 @@ actor ThumbnailQueue {
     private var active = 0
     private var order: [UUID] = []
     private var cursor = 0
-    private var waiting: [UUID: CheckedContinuation<Bool, Never>] = [:]
+    private struct Waiter {
+        let version: MediaItem.PreviewID?
+        let permit: CheckedContinuation<Bool, Never>
+    }
+
+    private var waiting: [UUID: Waiter] = [:]
+    private var latest: [MediaItem.PreviewID: UUID] = [:]
+    private var preferred: MediaItem.PreviewID?
+    private var servedPreferred = false
+
+    func prefer(_ version: MediaItem.PreviewID?) {
+        guard !Task.isCancelled else { return }
+        preferred = version
+    }
 
     #if DEBUG
         var waitingCount: Int { waiting.count }
     #endif
 
-    func acquire() async -> Bool {
+    func acquire(for version: MediaItem.PreviewID? = nil) async -> Bool {
         guard !Task.isCancelled else { return false }
         if active < limit {
             active += 1
@@ -30,7 +43,8 @@ actor ThumbnailQueue {
         let granted = await withTaskCancellationHandler {
             await withCheckedContinuation { permit in
                 order.append(id)
-                waiting[id] = permit
+                waiting[id] = Waiter(version: version, permit: permit)
+                if let version { latest[version] = id }
             }
         } onCancel: {
             Task { await self.cancel(id) }
@@ -43,11 +57,17 @@ actor ThumbnailQueue {
     }
 
     func release() {
+        // 连续翻页时，每优先交付一次，下一个空位按原顺序分配，避免其他可见项一直等候。
+        if !servedPreferred, let preferred, let id = latest[preferred], let permit = take(id) {
+            servedPreferred = !waiting.isEmpty
+            permit.resume(returning: true)
+            return
+        }
+        servedPreferred = false
         while cursor < order.count {
             let id = order[cursor]
             cursor += 1
-            if let permit = waiting.removeValue(forKey: id) {
-                compactIfNeeded()
+            if let permit = take(id) {
                 permit.resume(returning: true)
                 return
             }
@@ -55,8 +75,10 @@ actor ThumbnailQueue {
         active -= 1
     }
 
-    func run(_ generate: @Sendable () async -> CGImage?) async -> CGImage? {
-        guard await acquire() else { return nil }
+    func run(
+        for version: MediaItem.PreviewID? = nil, _ generate: @Sendable () async -> CGImage?
+    ) async -> CGImage? {
+        guard await acquire(for: version) else { return nil }
         defer { release() }
         guard !Task.isCancelled else { return nil }
         let image = await generate()
@@ -64,14 +86,20 @@ actor ThumbnailQueue {
     }
 
     private func cancel(_ id: UUID) {
-        guard let permit = waiting.removeValue(forKey: id) else { return }
+        take(id)?.resume(returning: false)
+    }
+
+    private func take(_ id: UUID) -> CheckedContinuation<Bool, Never>? {
+        guard let waiter = waiting.removeValue(forKey: id) else { return nil }
+        if let version = waiter.version, latest[version] == id { latest[version] = nil }
         compactIfNeeded()
-        permit.resume(returning: false)
+        return waiter.permit
     }
 
     // 单次取消只取走等待者。已消费或取消的标识占到一半时再批量压缩。
     private func compactIfNeeded() {
         if waiting.isEmpty {
+            servedPreferred = false
             order.removeAll()
             waiting.removeAll()
             cursor = 0
@@ -214,7 +242,7 @@ struct ThumbnailRequest: Equatable, Sendable {
             QLThumbnailGenerator.shared.cancel($0)
         }
     ) async -> CGImage? {
-        guard await quickLook.acquire() else { return nil }
+        guard await quickLook.acquire(for: version) else { return nil }
         let grant = access ?? MediaFile(url)
         defer { withExtendedLifetime(grant) {} }
         let verify = version?.checking(probe) ?? probe
@@ -230,7 +258,7 @@ struct ThumbnailRequest: Equatable, Sendable {
                 (error as NSError).underlyingErrors.isEmpty
             else { return nil }
             if kind == .photo, cloud == .local, failure.code == .generationFailed, let photos {
-                return await photos.run {
+                return await photos.run(for: version) {
                     let image = await localPhotoThumbnail(probe: verify)
                     return await validated(image, probe: verify)
                 }
@@ -239,7 +267,7 @@ struct ThumbnailRequest: Equatable, Sendable {
             break
         }
         guard kind == .movie, let videos else { return nil }
-        return await videos.run {
+        return await videos.run(for: version) {
             guard await cloud.canRead(url, probe: verify) else { return nil }
             if MovieEngine.prefersMPV(url) {
                 let result = await MovieStills.shared.sample(url, version: version)

@@ -129,6 +129,12 @@ struct MediaStrip: View {
                 }
             }
         }
+        .task(id: browser.selected?.previewID) {
+            let version = browser.selected?.previewID
+            for queue in [thumbnails.quickLook, thumbnails.photos, videos] {
+                await queue.prefer(version)
+            }
+        }
         .clipped()
         .padding(.horizontal, 12)
         .padding(.bottom, 6)

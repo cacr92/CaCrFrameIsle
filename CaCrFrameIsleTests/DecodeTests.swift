@@ -1,5 +1,6 @@
 import Foundation
 import ImageIO
+import os
 import UniformTypeIdentifiers
 import Testing
 @testable import CaCrFrameIsle
@@ -120,5 +121,41 @@ extension PreviewTests {
         let oversized = await request.localPhotoThumbnail { _ in 64 * 1024 * 1024 + 1 }
         #expect(oversized == nil)
         #expect(try Data(contentsOf: url) == original)
+    }
+}
+
+extension PreviewTests {
+    @Test func selectedThumbnailMovesAheadWithoutStarvingEarlierWork() async throws {
+        let url = try ViewerFixtures.file("01-photo.png")
+        let versions = (0..<6).map { _ in MediaItem(url: url, kind: .photo, folderAccess: nil).previewID }
+        let queue = ThumbnailQueue(limit: 1)
+        let trace = OSAllocatedUnfairLock(initialState: [Int]())
+        try #require(await queue.acquire())
+        var tasks: [Task<Void, Never>] = []
+        defer { for task in tasks { task.cancel() } }
+        let deadline = ContinuousClock.now + .seconds(5)
+        for index in versions.indices {
+            tasks.append(
+                Task {
+                    guard await queue.acquire(for: versions[index]) else { return }
+                    trace.withLock { $0.append(index) }
+                    if index == 4 { await queue.prefer(versions[3]) }
+                    await queue.release()
+                })
+            while await queue.waitingCount <= index && ContinuousClock.now < deadline { await Task.yield() }
+            try #require(await queue.waitingCount == index + 1)
+        }
+        await queue.prefer(versions[5])
+        tasks[5].cancel()
+        await tasks[5].value
+        await queue.prefer(versions[2])
+        await queue.prefer(versions[4])
+        #expect(trace.withLock { $0.isEmpty })
+        await queue.release()
+        for task in tasks { await task.value }
+        #expect(trace.withLock { $0 } == [4, 0, 3, 1, 2])
+        #expect(await queue.waitingCount == 0)
+        #expect(await queue.acquire(for: versions[5]))
+        await queue.release()
     }
 }
