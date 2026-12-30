@@ -240,3 +240,46 @@ extension ViewerTests {
         }
     }
 }
+
+extension ViewerTests {
+    @Test func manualRefreshOnlyResubscribesFailedThumbnail() async throws {
+        let url = try ViewerFixtures.file("01-photo.png")
+        let item = MediaItem(url: url, kind: .photo, folderAccess: nil)
+        let request = ThumbnailRequest(url: url, scale: 1, version: item.previewID)
+        let image = try #require(await request.localPhotoThumbnail())
+        let cache = ThumbnailCache()
+        let videos = ThumbnailQueue(limit: 1)
+        func tile(_ refresh: UUID?) -> some View {
+            Thumbnail(item: item, videos: videos, cache: cache, manualRefreshID: refresh)
+                .environment(\.displayScale, 1)
+        }
+        func subscribe(_ gate: ThumbnailGate) -> Task<CGImage?, Never> {
+            Task { await cache.image(for: item, request: request) { await gate.generate(url) } }
+        }
+        let first = ThumbnailGate()
+        let second = ThumbnailGate()
+        defer {
+            first.release(nil)
+            second.release(nil)
+        }
+        let initial = subscribe(first)
+        try await first.wait(ready: true)
+        try await withHostedWindow(tile(nil)) { _, host in
+            _ = try await rendered(NSView.self, in: host) { _ in cache.subscriberCount == 2 }
+            first.release(nil)
+            #expect(await initial.value == nil)
+            let next = subscribe(second)
+            try await second.wait(ready: true)
+            host.rootView = tile(UUID())
+            _ = try await rendered(NSView.self, in: host) { _ in cache.subscriberCount == 2 }
+            second.release(image)
+            #expect(await next.value === image)
+            #expect(cache.cachedPhoto(for: item, scale: 1) === image)
+            cache.handlePressure(.critical)
+            cache.handlePressure(.normal)
+            host.rootView = tile(UUID())
+            try await Task.sleep(for: .milliseconds(120))
+            #expect(cache.subscriberCount == 0 && cache.cachedPhoto(for: item, scale: 1) == nil)
+        }
+    }
+}

@@ -244,7 +244,7 @@ extension PreviewTests {
 }
 
 @MainActor
-private final class ThumbnailGate {
+final class ThumbnailGate {
     private var permit: CheckedContinuation<CGImage?, Never>?
     weak var access: MediaFile?
     private(set) var cancelled: Bool?

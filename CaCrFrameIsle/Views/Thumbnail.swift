@@ -282,6 +282,15 @@ struct Thumbnail: View {
     let item: MediaItem
     let videos: ThumbnailQueue
     let cache: ThumbnailCache
+    let manualRefreshID: UUID?
+
+    private struct Attempt: Equatable {
+        let request: ThumbnailRequest
+        let retry: UUID?
+    }
+
+    @State private var failedRequest: ThumbnailRequest?
+    @State private var retry: UUID?
     @Environment(\.displayScale) private var scale
     @State private var preview: CGImage?
 
@@ -301,7 +310,14 @@ struct Thumbnail: View {
         .background(.quaternary.opacity(0.5))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .accessibilityHidden(true)
-        .task(id: request) {
+        .onChange(of: manualRefreshID) {
+            // 只重新提交上次已经失败的本地请求，保留成功图片和进行中的共享任务。
+            guard item.cloud == .local, let manualRefreshID, failedRequest == request else { return }
+            failedRequest = nil
+            retry = manualRefreshID
+        }
+        .task(id: Attempt(request: request, retry: retry)) {
+            failedRequest = nil
             guard item.cloud.readable else { return }
             let quickLook = cache.quickLook
             let photos = cache.photos
@@ -310,7 +326,9 @@ struct Thumbnail: View {
                     access: item.folderAccess, cloud: item.cloud, quickLook: quickLook, videos: videos,
                     photos: photos)
             }
-            if !Task.isCancelled { preview = result }
+            guard !Task.isCancelled else { return }
+            preview = result
+            failedRequest = result == nil ? request : nil
         }
     }
 }

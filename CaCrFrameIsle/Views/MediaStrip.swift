@@ -136,7 +136,7 @@ struct MediaStrip: View {
             browser.select(item.id, at: index)
         } label: {
             VStack(spacing: 3) {
-                Thumbnail(item: item, videos: videos, cache: thumbnails)
+                Thumbnail(item: item, videos: videos, cache: thumbnails, manualRefreshID: browser.manualRefreshID)
                     .id(item.previewID).id(item.cloudRevision)
                     .overlay(alignment: .bottomTrailing) { badge(for: item) }
                     .overlay {
