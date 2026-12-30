@@ -170,6 +170,33 @@ extension FolderCatalogTests {
         }
     }
 
+    @Test func pickingEmptyRootsClearsTheirStaleTreesButKeepsTheOpenFile() async throws {
+        try await withFolders { left, right, _ in
+            let files = FileManager.default
+            let roots = [left, right]
+            let browser = BrowserModel()
+            for root in roots {
+                let child = root.appending(path: "旧分支", directoryHint: .isDirectory)
+                try files.createDirectory(at: child, withIntermediateDirectories: true)
+                try files.moveItem(at: root.appending(path: "同名.jpg"), to: child.appending(path: "照片.jpg"))
+            }
+            browser.open(roots, directories: true)
+            try await finish(browser)
+            let photo = try ViewerFixtures.file("01-photo.png")
+            browser.open([photo])
+            try await finish(browser)
+            for root in roots {
+                try #require(browser.folders.trees[root.path]?.nodes.count == 2)
+                try files.removeItem(at: root.appending(path: "旧分支"))
+            }
+            browser.open(roots, directories: true)
+            try await finish(browser)
+            #expect(browser.selected?.url == photo && browser.visible.count == 1)
+            #expect(browser.folders.entries.map(\.status) == [.empty, .empty])
+            for root in roots { #expect(browser.folders.trees[root.path]?.nodes.isEmpty == true) }
+        }
+    }
+
     @Test func retryFromChildReadsTheRecoveredRootAgain() async throws {
         try await withFolders { root, _, _ in
             let files = FileManager.default

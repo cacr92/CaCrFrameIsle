@@ -76,7 +76,8 @@ struct FolderScan: Sendable {
         }
         let issue = updates.first { picked[$0.path] != nil }?.issue
         return Self(
-            library: MediaLibrary(id: library.id, items: [], folder: nil), updates: updates, aliases: aliases,
+            library: MediaLibrary(id: library.id, items: [], folder: nil, sources: library.sources),
+            updates: updates, aliases: aliases,
             selectionIssue: issue ?? "所选文件夹及其子文件夹中没有可浏览的图片或视频。")
     }
 
