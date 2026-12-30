@@ -32,33 +32,26 @@ extension ViewerTests {
                 probes.withLock { $0 += 1 }
                 return try MediaFile.localSize(url)
             })
-        let host = NSHostingView(rootView: preview)
-        let window = NSWindow(
-            contentRect: CGRect(x: 0, y: 0, width: 660, height: 410),
-            styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = host
-        defer {
-            window.contentView = nil
-            #expect(host.window == nil && !window.isVisible && !window.isKeyWindow && !window.isMainWindow)
+        try await withHostedWindow(preview, size: NSSize(width: 660, height: 410)) { window, host in
+            host.layoutSubtreeIfNeeded()
+            let deadline = ContinuousClock.now + .seconds(5)
+            while await !decoder.hasWaiter && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            try #require(await decoder.hasWaiter)
+            try #require(probes.withLock { $0 } == 1)
+            preview.manualRefreshID = UUID()
+            host.rootView = preview
+            let refreshed = ContinuousClock.now + .seconds(5)
+            while probes.withLock({ $0 }) < 2 && ContinuousClock.now < refreshed {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            try #require(probes.withLock { $0 } == 2)
+            gate.continuation.finish()
+            try await blocker.value
+            let photo = try await rendered(PhotoScrollView.self, in: host) { $0.source != nil }
+            #expect(photo.window === window && photo.source?.width == 128)
         }
-        host.layoutSubtreeIfNeeded()
-        let deadline = ContinuousClock.now + .seconds(5)
-        while await !decoder.hasWaiter && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        try #require(await decoder.hasWaiter)
-        try #require(probes.withLock { $0 } == 1)
-        preview.manualRefreshID = UUID()
-        host.rootView = preview
-        let refreshed = ContinuousClock.now + .seconds(5)
-        while probes.withLock({ $0 }) < 2 && ContinuousClock.now < refreshed {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        try #require(probes.withLock { $0 } == 2)
-        gate.continuation.finish()
-        try await blocker.value
-        let photo = try await rendered(PhotoScrollView.self, in: host) { $0.source != nil }
-        #expect(photo.window === window && photo.source?.width == 128)
     }
 
     @Test func compactLibraryWithInspectorAndLongNames() async throws {
@@ -245,20 +238,15 @@ extension ViewerTests {
         #expect(details.captureTimeText == "2025-01-02 03:04:05")
         #expect(details.captured == "2025:01:02 03:04:05")
         let info = MediaInfoView(item: item, details: details)
-        let host = NSHostingView(rootView: info.background(Color(nsColor: .windowBackgroundColor)))
-        let window = NSWindow(
-            contentRect: CGRect(x: 0, y: 0, width: 215, height: 720),
-            styleMask: [.titled], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.contentView = host
-        defer {
-            window.contentView = nil
-            #expect(host.window == nil && !window.isVisible && !window.isKeyWindow && !window.isMainWindow)
+        try await withHostedWindow(
+            info.background(Color(nsColor: .windowBackgroundColor)),
+            size: NSSize(width: 215, height: 720), appearance: .darkAqua
+        ) { _, host in
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(350))
+            try recordLayout(host, name: "CaptureInfo.png")
+            #expect(host.bounds.width == 215)
         }
-        host.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(350))
-        try recordLayout(host, name: "CaptureInfo.png")
-        #expect(host.bounds.width == 215)
     }
 }
 

@@ -17,30 +17,25 @@ extension ViewerTests {
         }
         let model = PreviewHistogram()
         let inspector = MediaInfoView(item: item, details: details, preview: image, histogram: model)
-        let host = NSHostingView(rootView: inspector.background(Color(nsColor: .windowBackgroundColor)))
-        let window = NSWindow(
-            contentRect: CGRect(x: 0, y: 0, width: 320, height: 740),
-            styleMask: [.titled], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .aqua)
-        window.contentView = host
-        defer {
-            window.contentView = nil
-            #expect(host.window == nil && !window.isVisible && !window.isKeyWindow)
-        }
-        host.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(400))
-        try #require(!model.expanded && model.bins == nil)
-        model.expanded = true
-        let deadline = ContinuousClock.now + .seconds(5)
-        while model.bins == nil && ContinuousClock.now < deadline {
+        try await withHostedWindow(
+            inspector.background(Color(nsColor: .windowBackgroundColor)),
+            size: NSSize(width: 320, height: 740), appearance: .aqua
+        ) { _, host in
             host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(25))
+            try await Task.sleep(for: .milliseconds(400))
+            try #require(!model.expanded && model.bins == nil)
+            model.expanded = true
+            let deadline = ContinuousClock.now + .seconds(5)
+            while model.bins == nil && ContinuousClock.now < deadline {
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            try #require(model.sampled == ObjectIdentifier(image))
+            try await Task.sleep(for: .milliseconds(350))
+            try recordLayout(host, name: "Brightness.png")
+            model.expanded = false
+            #expect(model.bins == nil && model.sampled == nil)
         }
-        try #require(model.sampled == ObjectIdentifier(image))
-        try await Task.sleep(for: .milliseconds(350))
-        try recordLayout(host, name: "Brightness.png")
-        model.expanded = false
-        #expect(model.bins == nil && model.sampled == nil)
     }
 }
 
