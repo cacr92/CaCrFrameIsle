@@ -42,7 +42,31 @@ enum FolderWatch {
         }
     }
 
-    static func observe(_ access: MediaFile, changed: @escaping @MainActor @Sendable () -> Void) async throws {
+    // 静默 300 毫秒后扫描。连续导入时固定每批的最晚触发点，到达上限后不再取消定时任务。
+    struct Burst {
+        private(set) var deadline: ContinuousClock.Instant?
+        private var limit: ContinuousClock.Instant?
+
+        mutating func schedule(at now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
+            if let deadline, deadline <= now { limit = nil }
+            let latest = limit ?? now + .milliseconds(1500)
+            limit = latest
+            let next = min(latest, now + .milliseconds(300))
+            guard next != deadline else { return nil }
+            deadline = next
+            return next
+        }
+    }
+
+    typealias Start = @Sendable (AsyncStream<Bool>.Continuation, URL) -> FSEventStreamRef?
+
+    static func start(_ events: AsyncStream<Bool>.Continuation, at url: URL) -> FSEventStreamRef? {
+        Changes(events).start(at: url)
+    }
+
+    static func observe(
+        _ access: MediaFile, startStream: Start = start, changed: @escaping @MainActor @Sendable () -> Void
+    ) async throws {
         try Task.checkCancellation()
         let descriptor = access.url.withUnsafeFileSystemRepresentation { path in
             guard let path else { return Int32(-1) }
@@ -67,26 +91,41 @@ enum FolderWatch {
             close(descriptor)
             withExtendedLifetime(access) {}
         }
-        var debounce: Task<Void, Never>?
         source.activate()
-        let stream = Changes(events.continuation).start(at: access.url)
+        let stream = startStream(events.continuation, access.url)
         defer {
             if let stream {
                 FSEventStreamStop(stream)
                 FSEventStreamInvalidate(stream)
                 FSEventStreamRelease(stream)
             }
-            debounce?.cancel()
             source.cancel()
         }
+        guard stream != nil else { throw CocoaError(.fileReadUnknown) }
         // 建立监听后补扫一次，覆盖从打开目录到监听生效之间的变化。
         await changed()
-        for await available in events.stream {
+        try await consume(events.stream, changed: changed)
+    }
+
+    private static func consume(
+        _ events: AsyncStream<Bool>, changed: @escaping @MainActor @Sendable () -> Void
+    ) async throws {
+        var debounce: Task<Void, Never>?
+        defer { debounce?.cancel() }
+        var burst = Burst()
+        for await available in events {
             try Task.checkCancellation()
             guard available else { throw CocoaError(.fileReadNoSuchFile) }
+            let now = ContinuousClock.now
+            if let last = burst.deadline, last <= now {
+                // 边界处先让已到期的回调完成，不能被下一批的事件取消。
+                await debounce?.value
+                try Task.checkCancellation()
+            }
+            guard let deadline = burst.schedule(at: now) else { continue }
             debounce?.cancel()
             debounce = Task {
-                try? await Task.sleep(for: .milliseconds(300))
+                try? await Task.sleep(until: deadline, clock: .continuous)
                 if !Task.isCancelled { await changed() }
             }
         }
@@ -94,19 +133,19 @@ enum FolderWatch {
 }
 
 extension BrowserModel {
-    func watchFolder() async {
+    func watchFolder(startStream: FolderWatch.Start = FolderWatch.start) async {
         guard automaticRefresh, let id = library?.id, library?.folder != nil,
             let access = library?.items.first?.folderAccess
         else { return }
         do {
-            try await FolderWatch.observe(access) { [weak self] in
+            try await FolderWatch.observe(access, startStream: startStream) { [weak self] in
                 guard !Task.isCancelled, self?.library?.id == id else { return }
                 self?.refresh(automatic: true)
             }
         } catch {
             guard !Task.isCancelled, self.library?.id == id, automaticRefresh else { return }
             automaticRefresh = false
-            reportError("自动刷新已停止", message: "无法继续访问当前文件夹。请检查磁盘连接或重新添加文件夹，再开启自动刷新。")
+            reportError("自动刷新已停止", message: "无法监听当前文件夹及其子文件夹。请手动刷新，或检查磁盘连接后重新开启自动刷新。")
         }
     }
 }

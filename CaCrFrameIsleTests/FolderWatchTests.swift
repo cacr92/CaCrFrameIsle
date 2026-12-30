@@ -17,6 +17,38 @@ struct FolderWatchTests {
         try await test(folder, browser)
     }
 
+    @Test func continuousEventsCannotPostponeTheSameBatchForever() {
+        let origin = ContinuousClock.now
+        var burst = FolderWatch.Burst()
+        for index in 0..<50 {
+            let now = origin + .milliseconds(index * 100)
+            let scheduled = burst.schedule(at: now)
+            let offset = index % 15
+            if offset <= 12 {
+                #expect(scheduled == now + .milliseconds(300))
+            } else {
+                #expect(scheduled == nil)
+            }
+        }
+        let later = origin + .seconds(8)
+        #expect(burst.schedule(at: later) == later + .milliseconds(300))
+    }
+
+    @Test func failedRecursiveStreamStopsWatchingAndReleasesAccess() async throws {
+        weak var grant: MediaFile?
+        try await withFolder { _, browser in
+            grant = browser.selected?.folderAccess
+            browser.automaticRefresh = true
+            await browser.watchFolder { _, _ in nil }
+            #expect(!browser.automaticRefresh && browser.request == nil)
+            #expect(browser.openError == "自动刷新已停止")
+            #expect(browser.selected?.name == "1.jpg")
+        }
+        let end = ContinuousClock.now + .seconds(3)
+        while grant != nil && ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(grant == nil)
+    }
+
     @Test func burstOnlyQueuesOneRefreshAndRespectsManualRequests() async throws {
         try await withFolder { folder, browser in
             browser.refresh(automatic: true)
