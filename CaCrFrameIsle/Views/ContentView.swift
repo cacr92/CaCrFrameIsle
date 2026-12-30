@@ -130,17 +130,19 @@ private struct MediaBrowser: View {
     private var preview: some View {
         ZStack(alignment: .top) {
             if let item = browser.selected {
-                MediaPreview(
-                    item: item, decoder: decoder, showInfo: $browser.inspectorVisible, thumbnails: thumbnails,
-                    browser: browser, origin: browser.library?.sourceName(for: item), paging: browser.paging,
-                    immersive: browser.immersive, fullScreen: browser.isFullScreen,
-                    viewingControls: controls, manualRefreshID: browser.manualRefreshID,
-                    onSettled: browser.isArrival(item)
-                        ? { browser.finishArrival(item, stamp: $0) } : nil,
-                    openCompanion: browser.inspectorVisible && browser.canOpenCompanion(of: item)
-                        ? { browser.selectCompanion(of: item) } : nil
-                )
-                .id(item.previewID)
+                ComparisonLayout(browser: browser, item: item) {
+                    MediaPreview(
+                        item: item, decoder: decoder, showInfo: $browser.inspectorVisible, thumbnails: thumbnails,
+                        browser: browser, origin: browser.library?.sourceName(for: item), paging: browser.paging,
+                        immersive: browser.immersive, fullScreen: browser.isFullScreen,
+                        viewingControls: controls, manualRefreshID: browser.manualRefreshID,
+                        onSettled: browser.isArrival(item)
+                            ? { browser.finishArrival(item, stamp: $0) } : nil,
+                        openCompanion: browser.inspectorVisible && browser.canOpenCompanion(of: item)
+                            ? { browser.selectCompanion(of: item) } : nil
+                    )
+                    .id(item.previewID)
+                }
             } else if browser.library == nil {
                 WelcomeView(browser: browser)
             } else {

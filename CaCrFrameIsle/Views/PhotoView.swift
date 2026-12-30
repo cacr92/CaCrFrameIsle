@@ -17,6 +17,7 @@ struct PhotoView: NSViewRepresentable {
     var paging: PhotoPaging?
     var version: MediaItem.PreviewID?
     var orientation = 1
+    var initialTurns = 0
     var showCheckerboard = false
     var fullScreen = false
 
@@ -27,6 +28,7 @@ struct PhotoView: NSViewRepresentable {
         scroll.fullScreen = fullScreen
         scroll.showCheckerboard = showCheckerboard
         scroll.show(image, originalSize: originalSize)
+        for _ in 0..<initialTurns { scroll.rotate() }
         if let version, let originalSize {
             paging?.attach(scroll, page: .init(version: version, size: originalSize, orientation: orientation))
         }
@@ -71,7 +73,7 @@ final class PhotoScrollView: NSScrollView {
             if fullScreen != oldValue && sizing == .automatic { resizePhoto() }
         }
     }
-    private var turns = 0
+    private(set) var turns = 0
     private var fittedSize = CGSize.zero
     private var dragOrigin: CGPoint?
     var pendingPosition: PhotoPaging.Position?

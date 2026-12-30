@@ -188,10 +188,11 @@ struct MediaPreview: View {
             if !immersive { PhotoBackdrop(colors: backdrop) }
         }
         .overlay(alignment: .bottom) {
-            if image != nil {
+            if let image {
                 PhotoTools(
                     controls: controls, hasAlpha: details?.hasAlpha == true, showCheckerboard: $showCheckerboard,
-                    paging: paging, hasGIF: details?.gif != nil && item.cloud == .local
+                    paging: paging, hasGIF: details?.gif != nil && item.cloud == .local,
+                    comparisonButton: comparisonButton(for: image)
                 )
                 .onHover { hovering in
                     if immersive { viewingControls?.hovering = hovering }
@@ -273,6 +274,13 @@ struct MediaPreview: View {
 }
 
 extension MediaPreview {
+    private func comparisonButton(for image: CGImage) -> ComparisonButton? {
+        guard let browser, browser.visible.count > 1, browser.comparison.reference == nil,
+            item.cloud == .local, details?.gif == nil, details?.imageType != .gif
+        else { return nil }
+        return ComparisonButton(browser: browser, item: item, image: image, controls: controls)
+    }
+
     private func upgrade(to limit: Int) async {
         guard let file, let originalSize, let version = details?.photoVersion, limit > loadedLimit,
             max(originalSize.width, originalSize.height) > CGFloat(loadedLimit)

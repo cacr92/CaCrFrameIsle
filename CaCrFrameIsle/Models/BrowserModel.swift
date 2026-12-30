@@ -23,9 +23,12 @@ final class BrowserModel {
         didSet {
             movies.invalidate()
             thumbnails.prefetch.reset()
+            comparison.validate(visible)
         }
     }
-    private(set) var index: Int?
+    private(set) var index: Int? {
+        didSet { if selected?.kind != .photo { comparison.close() } }
+    }
     private struct Filter: Equatable, Sendable {
         var query = ""
         var kind: MediaKind?
@@ -243,6 +246,7 @@ final class BrowserModel {
     func display(_ result: MediaLibrary, branchPath: String? = nil, selecting url: URL? = nil) {
         if library?.id != result.id {
             branchMemory = BranchMemory()
+            comparison.close()
             paging.reset()
         }
         if let previous = library, previous.id == result.id {
@@ -321,16 +325,6 @@ extension BrowserModel {
             current.previewID == item.previewID, current.companion == companion
         else { return false }
         return filter.normalized == Filter() || visible.contains { $0.id == companion.url }
-    }
-
-    func selectCompanion(of item: MediaItem) {
-        guard canOpenCompanion(of: item) else { return }
-        select(item.companion?.url)
-    }
-
-    func canMove(by offset: Int) -> Bool {
-        guard let index else { return false }
-        return visible.indices.contains(index + offset)
     }
 
     func move(by offset: Int) {

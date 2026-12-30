@@ -9,6 +9,7 @@ final class ThumbnailCache {
     let quickLook = ThumbnailQueue(limit: 4)
     let photos = ThumbnailQueue(limit: 1)
     let prefetch = PhotoPrefetch()
+    let comparison = PhotoComparison()
 
     func permitsPrefetch() -> Bool {
         if observer == nil { observer = PressureObserver(cache: self) }
@@ -68,7 +69,10 @@ final class ThumbnailCache {
     }
 
     func handlePressure(_ event: DispatchSource.MemoryPressureEvent) {
-        if event.contains(.warning) || event.contains(.critical) { prefetch.reset() }
+        if event.contains(.warning) || event.contains(.critical) {
+            prefetch.reset()
+            comparison.close()
+        }
         if event.contains(.critical) {
             generation &+= 1
             canStore = false

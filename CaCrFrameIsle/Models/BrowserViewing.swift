@@ -138,3 +138,15 @@ extension BrowserModel {
         }
     }
 }
+
+extension BrowserModel {
+    func selectCompanion(of item: MediaItem) {
+        guard canOpenCompanion(of: item) else { return }
+        select(item.companion?.url)
+    }
+
+    func canMove(by offset: Int) -> Bool {
+        guard let index else { return false }
+        return visible.indices.contains(index + offset)
+    }
+}

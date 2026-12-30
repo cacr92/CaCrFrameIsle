@@ -6,6 +6,7 @@ struct PhotoTools: View {
     @Binding var showCheckerboard: Bool
     var paging: PhotoPaging?
     var hasGIF = false
+    var comparisonButton: ComparisonButton?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -30,6 +31,7 @@ struct PhotoTools: View {
                 .keyboardShortcut("r")
                 .help("向右旋转 (R)，向左旋转 (⇧R)")
                 .accessibilityIdentifier("rotate")
+            if let comparisonButton { comparisonButton }
             if hasGIF {
                 let playing = controls.playbackID != nil
                 Button(playing ? "停止播放" : "播放一次", systemImage: playing ? "stop.fill" : "play.fill") {
