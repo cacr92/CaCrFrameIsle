@@ -73,7 +73,7 @@ final class BrowserModel {
     var picker: Picker = .files
     var isPicking = false
     var request: OpenRequest?
-    @ObservationIgnored private var refreshQueued = false
+    @ObservationIgnored private var queuedLibrary: UUID?
     private var arrivals = Set<URL>()
 
     func isArrival(_ item: MediaItem) -> Bool {
@@ -96,7 +96,7 @@ final class BrowserModel {
         didSet {
             if !automaticRefresh {
                 arrivals.removeAll()
-                refreshQueued = false
+                queuedLibrary = nil
                 if request?.automatic == true { request = nil }
             }
         }
@@ -130,7 +130,6 @@ final class BrowserModel {
 
     func open(_ urls: [URL], directories: Bool = false) {
         guard !urls.isEmpty else { return }
-        refreshQueued = false
         request = OpenRequest(urls: urls, directories: directories)
     }
 
@@ -140,7 +139,6 @@ final class BrowserModel {
         if let request, request.external, request.urls.first?.hasDirectoryPath == url.hasDirectoryPath {
             urls = request.urls + urls
         }
-        refreshQueued = false
         request = OpenRequest(urls: urls, external: true)
     }
 
@@ -153,7 +151,6 @@ final class BrowserModel {
     func browse(_ entry: SavedFolder? = nil, restoring: Bool = false, branchPath: String? = nil) {
         guard !folders.entries.isEmpty else { return }
         if let entry, selectBranch(branchPath, in: entry) { return }
-        refreshQueued = false
         request = OpenRequest(
             urls: [], saved: entry.map { [$0] } ?? folders.entries,
             restoring: restoring, branchPath: branchPath)
@@ -164,7 +161,7 @@ final class BrowserModel {
         if request?.saved != nil || request?.refreshing != nil {
             request = nil
             isLoading = false
-            refreshQueued = false
+            queuedLibrary = nil
         }
         guard let library, library.combined || library.folder?.standardizedFileURL.path == entry.path else {
             return
@@ -198,8 +195,9 @@ final class BrowserModel {
             return
         }
         guard let folder = library.folder else { return }
-        if let request {
-            if automatic && request.refreshing?.id == library.id { refreshQueued = true }
+        if request != nil {
+            // 打开其他目录时旧目录仍在监听。若打开失败，合并补读一次原目录。
+            if automatic { queuedLibrary = library.id }
             return
         }
         request = OpenRequest(urls: [folder], refreshing: library, automatic: automatic)
@@ -209,10 +207,9 @@ final class BrowserModel {
         guard request?.id == pending.id else { return }
         isLoading = false
         request = nil
-        if refreshQueued {
-            refreshQueued = false
-            if !Task.isCancelled { refresh(automatic: true) }
-        }
+        let queued = queuedLibrary
+        queuedLibrary = nil
+        if let queued, queued == library?.id, !Task.isCancelled { refresh(automatic: true) }
     }
 
     private func trackArrivals(_ scan: FolderScan?) {
@@ -283,10 +280,7 @@ extension BrowserModel {
         else { return false }
         let node = source.contents.tree.branch(at: path)
         guard path == nil || node != nil else { return false }
-        if request?.refreshing == nil {
-            request = nil
-            isLoading = false
-        }
+        if let request, request.refreshing == nil { finish(request) }
         branch = node
         refilter()
         return true

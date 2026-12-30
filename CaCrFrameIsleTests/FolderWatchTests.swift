@@ -49,6 +49,32 @@ struct FolderWatchTests {
         #expect(grant == nil)
     }
 
+    @Test(arguments: [false, true])
+    func changesDuringOpenOnlyRefreshTheRetainedFolder(succeeds: Bool) async throws {
+        try await withFolder { folder, browser in
+            let other = folder.appending(path: "目标", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+            if succeeds { try Data().write(to: other.appending(path: "3.jpg")) }
+            browser.automaticRefresh = true
+            browser.open([other], directories: true)
+            let pending = try #require(browser.request)
+            try Data().write(to: folder.appending(path: "2.jpg"))
+            for _ in 0..<3 { browser.refresh(automatic: true) }
+            #expect(browser.request?.id == pending.id)
+            await browser.load(pending)
+            if succeeds {
+                #expect(browser.selected?.name == "3.jpg" && !browser.automaticRefresh)
+            } else {
+                let queued = try #require(browser.request)
+                #expect(queued.automatic && queued.refreshing?.id == browser.library?.id)
+                await browser.load(queued)
+                #expect(browser.visible.map(\.name) == ["1.jpg", "2.jpg"])
+                #expect(browser.openError != nil && browser.automaticRefresh)
+            }
+            #expect(browser.request == nil && !browser.isLoading)
+        }
+    }
+
     @Test func burstOnlyQueuesOneRefreshAndRespectsManualRequests() async throws {
         try await withFolder { folder, browser in
             browser.refresh(automatic: true)
