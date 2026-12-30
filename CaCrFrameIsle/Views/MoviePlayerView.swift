@@ -149,8 +149,7 @@ struct MoviePlayerView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> AVPlayerView {
         let view = AVPlayerView()
-        view.controlsStyle = .floating
-        view.showsFullScreenToggleButton = true
+        view.controlsStyle = .none
         return view
     }
 

@@ -17,7 +17,7 @@ private struct TestFolder {
 }
 
 struct BrowserTests {
-    @Test func folderIsShallowNaturallySortedAndSkipsLinks() async throws {
+    @Test func folderIsNaturallySortedAndSkipsLinks() async throws {
         let folder = try TestFolder(names: ["item10.MP4", "item2.jpg", ".secret.png", "notes.txt", "item1.PNG"])
         defer { try? folder.remove() }
         try FileManager.default.createDirectory(

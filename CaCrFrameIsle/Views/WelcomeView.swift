@@ -9,7 +9,7 @@ struct WelcomeView: View {
         let folders = browser.folders.entries
         if folders.isEmpty { return "一起浏览多个文件夹中的图片和视频。" }
         if folders.allSatisfy({ $0.status == .empty }) {
-            return "请直接添加存放图片或视频的子文件夹。"
+            return "已检查所有子文件夹。请添加包含图片或视频的文件夹。"
         }
         if folders.contains(where: { $0.status == .unavailable }) {
             return "请连接磁盘后重试，或重新添加文件夹。"

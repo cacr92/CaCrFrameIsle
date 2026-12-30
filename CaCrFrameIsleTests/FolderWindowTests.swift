@@ -137,7 +137,7 @@ extension FolderCatalogTests {
             for urls in [[empty[0]], empty] {
                 browser.open(urls, directories: true)
                 try await finish(browser)
-                #expect(browser.openError == "当前层级没有图片或视频")
+                #expect(browser.openError == "没有找到图片或视频")
                 #expect(browser.library?.id == original && browser.selected?.url == selected)
                 #expect(browser.kind == .photo && browser.query == "同名" && browser.automaticRefresh)
                 #expect(browser.folders.lastFolder == active)
@@ -172,7 +172,7 @@ extension FolderCatalogTests {
             }
             try await finish(browser)
             #expect(browser.library?.id == original && browser.selected?.url == selected)
-            #expect(browser.openError == "当前层级没有图片或视频")
+            #expect(browser.openError == "没有找到图片或视频")
             #expect(browser.folders.entries.count == 3)
             #expect(FolderCatalog(defaults: defaults).lastFolder == browser.folders.entries.first?.id)
         }

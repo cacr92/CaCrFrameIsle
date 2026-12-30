@@ -70,6 +70,7 @@ struct MediaItem: Identifiable, Sendable {
     let folderAccess: MediaFile?
 
     var id: URL { url }
+    var directory: URL? { folderAccess == nil ? nil : url.deletingLastPathComponent() }
     let name: String
 
     enum PhotoFormat: String, Sendable {
@@ -191,9 +192,25 @@ struct MediaLibrary: Sendable, Identifiable {
     struct Source: Sendable {
         let entry: SavedFolder
         let access: MediaFile?
+        let contents: FolderTree.Contents
     }
     let sources: [Source]
     private let origins: [URL: String]
+    let showsOrigins: Bool
+
+    init(id: UUID, sources: [Source]) {
+        if sources.count == 1, let source = sources.first {
+            self.init(id: id, items: source.contents.items, folder: source.access?.url, sources: sources)
+            return
+        }
+        // 父目录和子目录可能同时被明确添加。每个授权独立保留，合并时同一路径只显示一次。
+        var seen = Set<URL>()
+        var items = [MediaItem]()
+        for source in sources {
+            for item in source.contents.items where seen.insert(item.url).inserted { items.append(item) }
+        }
+        self.init(id: id, items: items, folder: nil, combined: sources.count > 1, sources: sources)
+    }
 
     init(id: UUID, items: [MediaItem], folder: URL?, combined: Bool = false, sources: [Source] = []) {
         self.id = id
@@ -201,11 +218,12 @@ struct MediaLibrary: Sendable, Identifiable {
         self.folder = folder
         self.combined = combined
         self.sources = sources
-        origins = combined ? Self.sourceNames(for: Set(items.lazy.compactMap { $0.folderAccess?.url })) : [:]
+        showsOrigins = combined || (sources.first?.contents.tree.nodes.count ?? 0) > 1
+        origins = showsOrigins ? Self.sourceNames(for: Set(items.lazy.compactMap(\.directory))) : [:]
     }
 
     func sourceName(for item: MediaItem) -> String? {
-        guard let url = item.folderAccess?.url else { return nil }
+        guard let url = item.directory else { return nil }
         return origins[url] ?? url.lastPathComponent
     }
 
@@ -220,25 +238,25 @@ struct MediaLibrary: Sendable, Identifiable {
         let directory =
             urls.count == 1 && (try? first.url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
         if previous != nil && !directory { throw CocoaError(.fileReadNoSuchFile) }
-        var items: [MediaItem] = []
         if directory {
-            items = try contents(of: first)
-        } else {
-            var seen = Set<URL>()
-            for url in urls {
-                try Task.checkCancellation()
-                if seen.insert(url).inserted, let item = inspect(url, folder: nil) { items.append(item) }
-            }
+            let contents = try contents(of: first)
+            let entry = previous?.sources.first?.entry ?? SavedFolder(url: first.url)
+            let source = Source(entry: entry, access: first, contents: contents)
+            return Self(id: previous?.id ?? UUID(), sources: [source])
+        }
+        var items: [MediaItem] = []
+        var seen = Set<URL>()
+        for url in urls {
+            try Task.checkCancellation()
+            if seen.insert(url).inserted, let item = inspect(url, folder: nil) { items.append(item) }
         }
         try Task.checkCancellation()
-        return Self(
-            id: previous?.id ?? UUID(), items: items, folder: directory ? first.url : nil,
-            sources: previous?.sources ?? [])
+        return Self(id: UUID(), items: items, folder: nil)
     }
 
     // 只对完整的新旧列表判定唯一性，筛选隐藏的硬链接也会造成歧义。
     func renamedURL(for item: MediaItem, from previous: Self) -> URL? {
-        guard id == previous.id, let directory = item.folderAccess?.url,
+        guard id == previous.id, let directory = item.directory,
             let identifier = item.previewID.identifier, item.cloud == .local
         else { return nil }
         func unique(_ snapshot: Self) -> MediaItem? {
@@ -251,7 +269,7 @@ struct MediaLibrary: Sendable, Identifiable {
         }
         guard unique(previous)?.previewID == item.previewID,
             !items.contains(where: { $0.url == item.url }),
-            let renamed = unique(self), renamed.folderAccess?.url == directory,
+            let renamed = unique(self), renamed.directory == directory,
             renamed.previewID.created == item.previewID.created, renamed.cloud == .local
         else { return nil }
         return renamed.url
@@ -263,20 +281,15 @@ struct MediaLibrary: Sendable, Identifiable {
             try? $0.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
                 .volumeSupportsCaseSensitiveNames
         }
-    ) throws -> [MediaItem] {
-        let values = try folder.url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-        guard values.isDirectory == true, values.isSymbolicLink != true else {
-            throw CocoaError(.fileReadNoSuchFile)
+    ) throws -> FolderTree.Contents {
+        try FolderTree.scan(folder, caseSensitive: caseSensitive)
+    }
+
+    static func prepare(_ files: inout [MediaItem], in directory: URL, caseSensitive: (URL) -> Bool?) throws {
+        try sort(&files)
+        if files.contains(where: { $0.format == .raw }) {
+            try pairPhotos(in: &files, foldASCII: caseSensitive(directory) == false)
         }
-        var items = [MediaItem]()
-        try enumerate(folder.url) { url in
-            if let item = inspect(url, folder: folder) { items.append(item) }
-        }
-        try sort(&items)
-        if items.contains(where: { $0.format == .raw }) {
-            try pairPhotos(in: &items, foldASCII: caseSensitive(folder.url) == false)
-        }
-        return items
     }
 
     // 每个目录独立处理，只为 RAW 文件名分配临时索引。以完整目录判定歧义，筛选不能制造新配对。
@@ -321,24 +334,36 @@ struct MediaLibrary: Sendable, Identifiable {
     }
 
     private static let keys = MediaItem.PreviewID.keys.union([
-        .isRegularFileKey, .isSymbolicLinkKey, .isReadableKey, .contentTypeKey,
+        .isDirectoryKey, .isPackageKey, .isRegularFileKey, .isSymbolicLinkKey, .isReadableKey, .contentTypeKey,
         .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey,
     ])
 
-    private static func inspect(_ url: URL, folder: MediaFile?) -> MediaItem? {
+    static func inspect(_ url: URL, folder: MediaFile?, subfolder: (URL) -> Void = { _ in }) -> MediaItem? {
         let access = folder ?? MediaFile(url)
         let values = try? withExtendedLifetime(access) { try url.resourceValues(forKeys: keys) }
-        guard values?.isRegularFile == true, values?.isSymbolicLink != true,
-            let type = values?.contentType ?? UTType(filenameExtension: url.pathExtension),
+        guard let values, values.isSymbolicLink == false else { return nil }
+        if values.isDirectory == true {
+            if values.isPackage != true { subfolder(url) }
+            return nil
+        }
+        guard values.isRegularFile == true,
+            let type = values.contentType ?? UTType(filenameExtension: url.pathExtension),
             let kind = MediaKind(type)
         else { return nil }
         let cloud = CloudState(
-            ubiquitous: values?.isUbiquitousItem, status: values?.ubiquitousItemDownloadingStatus)
+            ubiquitous: values.isUbiquitousItem, status: values.ubiquitousItemDownloadingStatus)
         return MediaItem(url: url, kind: kind, folderAccess: folder, values: values, cloud: cloud)
     }
 
     static func enumerate(_ folder: URL, visit: (URL) -> Void) throws {
         try Task.checkCancellation()
+        var fresh = folder
+        fresh.removeAllCachedResourceValues()
+        let values = try fresh.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isReadableKey])
+        guard values.isDirectory == true, values.isSymbolicLink == false else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        guard values.isReadable != false else { throw CocoaError(.fileReadNoPermission) }
         var failure: Error?
         guard
             let iterator = FileManager.default.enumerator(
@@ -365,27 +390,5 @@ struct MediaLibrary: Sendable, Identifiable {
             if order == .orderedSame { return left.url.absoluteString < right.url.absoluteString }
             return order == .orderedAscending
         }
-    }
-}
-
-extension MediaLibrary {
-    // 按完整目录快照计算一次，过滤和滚动时复用。只有重名的一组才继续向上取父目录。
-    static func sourceNames(for urls: Set<URL>) -> [URL: String] {
-        var remaining = Dictionary(uniqueKeysWithValues: urls.map { ($0, $0.pathComponents) })
-        var names = [URL: String]()
-        var depth = 1
-        while !remaining.isEmpty {
-            let groups = Dictionary(grouping: remaining) { pair in
-                pair.value.count <= depth ? pair.key.path : pair.value.suffix(depth).joined(separator: "/")
-            }
-            for (name, folders) in groups {
-                for (url, components) in folders where folders.count == 1 || components.count <= depth {
-                    names[url] = name
-                    remaining.removeValue(forKey: url)
-                }
-            }
-            depth += 1
-        }
-        return names
     }
 }

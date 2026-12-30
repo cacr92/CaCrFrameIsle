@@ -29,7 +29,7 @@ struct ContentView: View {
         .fileDialogConfirmationLabel(browser.picker == .folder ? "添加" : "打开")
         .fileDialogMessage(
             browser.picker == .folder
-                ? "可选择多个文件夹。只浏览其中的图片和视频，不包含子文件夹。"
+                ? "可多选。自动扫描所选文件夹及其子文件夹中的图片和视频。"
                 : "选择要查看的图片或视频，可多选。"
         )
         .task(id: request?.id) {
@@ -102,7 +102,7 @@ private struct MediaBrowser: View {
             .background(.background, ignoresSafeAreaEdges: [])
             .task(id: browser.automaticRefresh) { await browser.watchFolder() }
             .navigationTitle(
-                browser.selected?.name ?? browser.library?.folder?.lastPathComponent
+                browser.selected?.name ?? browser.branch?.name ?? browser.library?.folder?.lastPathComponent
                     ?? (browser.library?.combined == true ? "全部文件夹" : "图片与视频")
             )
             .toolbar { toolbar }
@@ -168,7 +168,7 @@ private struct MediaBrowser: View {
     private var emptyResults: some View {
         let query = browser.query.trimmingCharacters(in: .whitespacesAndNewlines)
         let type = browser.kind?.rawValue ?? "文件"
-        let count = browser.library?.items.count ?? 0
+        let count = browser.scopeCount
         return PreviewMessage(
             symbol: "magnifyingglass",
             title: query.isEmpty ? "这里没有\(type)" : "没有匹配的\(type)",

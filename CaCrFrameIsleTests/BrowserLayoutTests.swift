@@ -208,7 +208,7 @@ extension BrowserTests {
         let browser = BrowserModel()
         browser.open([root], directories: true)
         await browser.load(try #require(browser.request))
-        #expect(browser.openError == "当前层级没有图片或视频")
+        #expect(browser.openError == "没有找到图片或视频")
         #expect(browser.openErrorMessage?.contains("子文件夹") == true)
         browser.open([root.appending(path: "离线")], directories: true)
         await browser.load(try #require(browser.request))
@@ -220,7 +220,7 @@ extension BrowserTests {
         }
         browser.open(selection, directories: true)
         await browser.load(try #require(browser.request))
-        #expect(browser.openError == "当前层级没有图片或视频")
+        #expect(browser.openError == "没有找到图片或视频")
         #expect(browser.openErrorMessage?.contains("子文件夹") == true)
         browser.openError = nil
         #expect(browser.openErrorMessage == nil)
@@ -261,5 +261,42 @@ extension ViewerTests {
         try await Task.sleep(for: .milliseconds(350))
         try recordLayout(host, name: "CaptureInfo.png")
         #expect(host.bounds.width == 215)
+    }
+}
+
+extension ViewerTests {
+    @Test func folderTreeAndMediaStrip() async throws {
+        let files = FileManager.default
+        let temp = files.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? files.removeItem(at: temp) }
+        let root = temp.appending(path: "海岸旅行", directoryHint: .isDirectory)
+        let paths = ["封面.png", "第一天/灯塔.png", "第一天/日落/海边.mp4", "第二天/灯塔.png", "第二天/归航.mp4"]
+        for path in paths {
+            let url = root.appending(path: path)
+            try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let source = try ViewerFixtures.file(path.hasSuffix(".png") ? "01-photo.png" : "02-video.mp4")
+            try files.copyItem(at: source, to: url)
+        }
+        let browser = BrowserModel()
+        browser.open([root], directories: true)
+        await browser.load(try #require(browser.request))
+        try await withWindow(browser) { window, host in
+            window.appearance = NSAppearance(named: .aqua)
+            _ = try await rendered(PhotoScrollView.self, in: host) {
+                $0.window === window && !$0.bounds.isEmpty && $0.source != nil
+            }
+            try await Task.sleep(for: .milliseconds(550))
+            try recordLayout(host, name: "FolderTree.png")
+            #expect(browser.visible.count == paths.count)
+            let entry = try #require(browser.folders.entries.first)
+            let path = root.appending(path: "第一天", directoryHint: .isDirectory).path
+            browser.browse(entry, branchPath: path)
+            try await Task.sleep(for: .milliseconds(350))
+            #expect(browser.visible.map(\.name) == ["灯塔.png", "海边.mp4"])
+            try recordLayout(host, name: "SelectedFolder.png")
+            browser.kind = .movie
+            _ = try await rendered(AVPlayerView.self, in: host) { $0.player?.currentItem != nil }
+            #expect(browser.visible.count == 1 && browser.selected?.name == "海边.mp4")
+        }
     }
 }

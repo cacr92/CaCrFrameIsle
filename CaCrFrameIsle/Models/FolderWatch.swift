@@ -1,7 +1,47 @@
+import CoreServices
 import Darwin
 import Foundation
 
 enum FolderWatch {
+    // 一条事件流覆盖整个授权目录，空分支后续出现的媒体也能被发现。根目录仍用描述符跟踪卸载和改名。
+    private final class Changes: Sendable {
+        let continuation: AsyncStream<Bool>.Continuation
+
+        init(_ continuation: AsyncStream<Bool>.Continuation) {
+            self.continuation = continuation
+        }
+
+        func start(at root: URL) -> FSEventStreamRef? {
+            var context = FSEventStreamContext(
+                version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
+                retain: { pointer in
+                    guard let pointer else { return nil }
+                    _ = Unmanaged<Changes>.fromOpaque(pointer).retain()
+                    return pointer
+                },
+                release: { pointer in
+                    if let pointer { Unmanaged<Changes>.fromOpaque(pointer).release() }
+                }, copyDescription: nil)
+            guard
+                let stream = FSEventStreamCreate(
+                    nil,
+                    { _, pointer, _, _, _, _ in
+                        guard let pointer else { return }
+                        let changes = Unmanaged<Changes>.fromOpaque(pointer).takeUnretainedValue()
+                        changes.continuation.yield(true)
+                    }, &context, [root.path] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
+                    0.1, 0)
+            else { return nil }
+            FSEventStreamSetDispatchQueue(stream, DispatchQueue(label: "CaCrFrameIsle.FolderWatch", qos: .utility))
+            guard FSEventStreamStart(stream) else {
+                FSEventStreamInvalidate(stream)
+                FSEventStreamRelease(stream)
+                return nil
+            }
+            return stream
+        }
+    }
+
     static func observe(_ access: MediaFile, changed: @escaping @MainActor @Sendable () -> Void) async throws {
         try Task.checkCancellation()
         let descriptor = access.url.withUnsafeFileSystemRepresentation { path in
@@ -29,7 +69,13 @@ enum FolderWatch {
         }
         var debounce: Task<Void, Never>?
         source.activate()
+        let stream = Changes(events.continuation).start(at: access.url)
         defer {
+            if let stream {
+                FSEventStreamStop(stream)
+                FSEventStreamInvalidate(stream)
+                FSEventStreamRelease(stream)
+            }
             debounce?.cancel()
             source.cancel()
         }

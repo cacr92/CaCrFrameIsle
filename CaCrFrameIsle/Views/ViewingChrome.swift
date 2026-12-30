@@ -89,7 +89,7 @@ struct ViewingHeader: View {
             if let item = browser.selected {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.name).font(.headline)
-                    if browser.library?.combined == true, let source = browser.library?.sourceName(for: item) {
+                    if browser.library?.showsOrigins == true, let source = browser.library?.sourceName(for: item) {
                         Text(source).font(.caption).foregroundStyle(.white.opacity(0.8))
                     }
                 }
