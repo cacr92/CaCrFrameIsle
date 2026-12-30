@@ -72,17 +72,39 @@ extension ViewerTests {
 
 extension PreviewTests {
     @Test func gifBudgetsAndTimingAreBounded() {
-        for value in [0, -1, .nan, .infinity] as [Double] {
+        for value in [0, -1, .nan, .infinity, 0.001, 0.010, 0.0109] as [Double] {
             #expect(GIFPreview.delay(value) == .milliseconds(100))
         }
         #expect(GIFPreview.delay(nil) == .milliseconds(100))
-        #expect(GIFPreview.delay(0.001) == .milliseconds(20))
+        #expect(GIFPreview.delay(0.011) == .milliseconds(20))
+        #expect(GIFPreview.delay(0.020) == .milliseconds(20))
+        #expect(GIFPreview.delay(0.060) == .milliseconds(60))
+        #expect(GIFPreview.delay(0.250) == .milliseconds(250))
         #expect(GIFPreview.delay(60) == .seconds(10))
         #expect(GIFPreview(width: 1024, height: 512, count: 120, bytes: 16 * 1024 * 1024) != nil)
         #expect(GIFPreview(width: 1024, height: 1024, count: 120, bytes: 10) == nil)
         #expect(GIFPreview(width: 1, height: 1, count: 121, bytes: 10) == nil)
         #expect(GIFPreview(width: .max, height: .max, count: 2, bytes: 10) == nil)
         #expect(GIFPreview(width: 128, height: 64, count: 2, bytes: 16 * 1024 * 1024 + 1) == nil)
+    }
+
+    @Test func gifUsesFrameTimingBeforeImageIOClamping() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".gif")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try writeGIF(url, delay: 0.01)
+        let source = try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
+        try #require(CGImageSourceGetCount(source) == 3)
+        for index in 0..<3 {
+            let info = try #require(CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any])
+            #expect(GIFPreview.frameDelay(info) == .milliseconds(100))
+        }
+        var timing = [kCGImagePropertyGIFDelayTime: 0.25]
+        #expect(GIFPreview.frameDelay([kCGImagePropertyGIFDictionary: timing]) == .milliseconds(250))
+        timing[kCGImagePropertyGIFUnclampedDelayTime] = 0.01
+        #expect(GIFPreview.frameDelay([kCGImagePropertyGIFDictionary: timing]) == .milliseconds(100))
+        timing[kCGImagePropertyGIFUnclampedDelayTime] = 0.02
+        #expect(GIFPreview.frameDelay([kCGImagePropertyGIFDictionary: timing]) == .milliseconds(20))
+        #expect(GIFPreview.frameDelay([:]) == .milliseconds(100))
     }
 
     @MainActor @Test func gifReadsOnceAndRejectsStaticOrChangedSources() async throws {

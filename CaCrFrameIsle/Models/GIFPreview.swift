@@ -29,8 +29,16 @@ struct GIFPreview: Sendable {
     }
 
     static func delay(_ seconds: Double?) -> Duration {
-        guard let seconds, seconds.isFinite, seconds > 0 else { return .milliseconds(100) }
+        // GIF 的帧间隔以百分之一秒计。将 0 和 1 个计时单位按常用播放器的默认帧率处理。
+        guard let seconds, seconds.isFinite, seconds >= 0.011 else { return .milliseconds(100) }
         return .seconds(min(10, max(0.02, seconds)))
+    }
+
+    static func frameDelay(_ info: [CFString: Any]) -> Duration {
+        let timing = info[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+        return delay(
+            timing?[kCGImagePropertyGIFUnclampedDelayTime] as? Double
+                ?? timing?[kCGImagePropertyGIFDelayTime] as? Double)
     }
 
     private func source(for item: MediaItem, expected: MediaItem.PreviewID) throws -> CGImageSource {
@@ -64,10 +72,7 @@ struct GIFPreview: Sendable {
             guard let info = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
                 let size = MediaFile.dimensions(info), size.width == width, size.height == height
             else { throw MediaFile.PreviewFailure.undecodable }
-            let timing = info[kCGImagePropertyGIFDictionary] as? [CFString: Any]
-            let duration = Self.delay(
-                timing?[kCGImagePropertyGIFUnclampedDelayTime] as? Double
-                    ?? timing?[kCGImagePropertyGIFDelayTime] as? Double)
+            let duration = Self.frameDelay(info)
             // 第一帧已经由静态预览显示，不建立整段帧数组或预读队列。
             if index > 0 {
                 let frame = try autoreleasepool { try decode(source, index: index) }
