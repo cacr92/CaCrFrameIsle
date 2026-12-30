@@ -232,7 +232,8 @@ final class BrowserModel {
             if let saved = pending.saved, !folders.containsAll(saved) { return }
             let scan = try await FolderScan.read(pending, known: known, bookmarks: folders.bookmarks)
             guard request?.id == pending.id, !Task.isCancelled else { return }
-            guard let result = folders.apply(scan, basedOn: known, restoring: pending.restoring) else { return }
+            let remember = !pending.restoring && pending.refreshing == nil
+            guard let result = folders.apply(scan, basedOn: known, rememberSelection: remember) else { return }
             guard !result.items.isEmpty else {
                 if pending.automatic || pending.restoring { return }
                 reportNoResults(scan)

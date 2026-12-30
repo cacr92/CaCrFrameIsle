@@ -56,9 +56,9 @@ extension FolderCatalogTests {
                 try #require(first.request), known: [], bookmarks: catalog.bookmarks)
             let later = try await FolderScan.read(
                 try #require(second.request), known: [], bookmarks: catalog.bookmarks)
-            try #require(catalog.apply(earlier, basedOn: [], restoring: false) != nil)
+            try #require(catalog.apply(earlier, basedOn: [], rememberSelection: true) != nil)
             let shared = try #require(catalog.entries.last)
-            let merged = try #require(catalog.apply(later, basedOn: [], restoring: false))
+            let merged = try #require(catalog.apply(later, basedOn: [], rememberSelection: true))
             #expect(merged.sources.first?.entry.id == shared.id)
             try #require(catalog.entries.map(\.path) == [left.path, right.path, third.path])
             #expect(catalog.entries[1] == shared)
@@ -251,6 +251,31 @@ extension FolderCatalogTests {
 }
 
 extension FolderCatalogTests {
+    @Test func refreshingCombinedWindowKeepsOtherWindowsLastSelection() async throws {
+        try await withFolders { left, right, defaults in
+            let catalog = FolderCatalog(defaults: defaults)
+            let all = BrowserModel(folders: catalog)
+            let single = BrowserModel(folders: catalog)
+            all.open([left, right], directories: true)
+            try await finish(all)
+            let entry = try #require(catalog.entries.last)
+            single.browse(entry)
+            try await finish(single)
+            try #require(single.library?.folder == right && catalog.lastFolder == entry.id)
+            try Data().write(to: left.appending(path: "新增.jpg"))
+            all.refresh()
+            try await finish(all)
+            #expect(all.visible.count == 3 && catalog.lastFolder == entry.id)
+            let restored = BrowserModel(folders: FolderCatalog(defaults: defaults))
+            restored.restoreFolders()
+            try await finish(restored)
+            #expect(restored.library?.folder == right && restored.visible.count == 1)
+            single.browse()
+            try await finish(single)
+            #expect(single.library?.combined == true && FolderCatalog(defaults: defaults).lastFolder == nil)
+        }
+    }
+
     @Test func refreshClearsRecoveredFolderStatusWithoutChangingTheActiveBookmark() async throws {
         for automatic in [false, true] {
             try await withFolders { left, right, defaults in
@@ -326,20 +351,20 @@ extension FolderCatalogTests {
             let request = BrowserModel.OpenRequest(urls: Array(urls.prefix(count)), directories: true)
             let scan = try await FolderScan.read(request, known: [], bookmarks: catalog.bookmarks)
             try #require(scan.library.items.count == 1 && scan.updates.count == count)
-            try #require(catalog.apply(scan, basedOn: [], restoring: false) != nil)
+            try #require(catalog.apply(scan, basedOn: [], rememberSelection: true) != nil)
             let known = catalog.entries
             try #require(known.map(\.path) == request.urls.map(\.path))
             // 只测主执行器提交，不含目录 I/O。不同机器、消毒器之间不设固定耗时门槛。
             var samples = [Duration]()
             for _ in 0..<5 {
                 let start = ContinuousClock.now
-                let applied = catalog.apply(scan, basedOn: known, restoring: false)
+                let applied = catalog.apply(scan, basedOn: known, rememberSelection: true)
                 samples.append(start.duration(to: .now))
                 #expect(applied != nil && catalog.entries == known)
             }
             print("FolderCatalog.apply count=\(count) median=\(samples.sorted()[2])")
             catalog.remove(known[count / 2])
-            #expect(catalog.apply(scan, basedOn: known, restoring: false) == nil)
+            #expect(catalog.apply(scan, basedOn: known, rememberSelection: true) == nil)
             #expect(catalog.entries.count == count - 1)
         }
     }

@@ -143,7 +143,7 @@ final class FolderCatalog {
         return saved.allSatisfy { current[$0.id] == $0 }
     }
 
-    func apply(_ scan: FolderScan, basedOn known: [SavedFolder], restoring: Bool) -> MediaLibrary? {
+    func apply(_ scan: FolderScan, basedOn known: [SavedFolder], rememberSelection: Bool) -> MediaLibrary? {
         guard !scan.updates.isEmpty else {
             refreshStatus(scan.library, basedOn: known)
             return scan.library
@@ -176,13 +176,13 @@ final class FolderCatalog {
             }
         }
         guard Set(next.map(\.path)).count == next.count else { return nil }
-        commit(next, aliases: aliases, scan: scan, restoring: restoring)
+        commit(next, aliases: aliases, scan: scan, rememberSelection: rememberSelection)
         var library = scan.library
         if !adopted.isEmpty { library.adoptEntries(adopted) }
         return library
     }
 
-    private func commit(_ next: [SavedFolder], aliases: [UUID: UUID], scan: FolderScan, restoring: Bool) {
+    private func commit(_ next: [SavedFolder], aliases: [UUID: UUID], scan: FolderScan, rememberSelection: Bool) {
         let changedEntries = next != entries
         let previousFolder = lastFolder
         if changedEntries {
@@ -195,7 +195,7 @@ final class FolderCatalog {
             trees[source.entry.path] = source.contents.tree
         }
         if let previous = lastFolder, let replacement = aliases[previous] { lastFolder = replacement }
-        if !restoring && !scan.library.items.isEmpty {
+        if rememberSelection && !scan.library.items.isEmpty {
             lastFolder = scan.library.folder == nil ? nil : scan.updates.first.map { aliases[$0.id] ?? $0.id }
         }
         if changedEntries || previousFolder != lastFolder { save() }

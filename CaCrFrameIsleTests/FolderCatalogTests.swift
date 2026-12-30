@@ -390,7 +390,7 @@ extension FolderCatalogTests {
             let pending = try #require(browser.request)
             let scan = try await FolderScan.read(pending, known: known, bookmarks: moved)
             catalog.remove(other)
-            #expect(catalog.apply(scan, basedOn: known, restoring: false) == nil)
+            #expect(catalog.apply(scan, basedOn: known, rememberSelection: true) == nil)
             #expect(catalog.entries == [old])
         }
     }

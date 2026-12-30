@@ -120,7 +120,7 @@ extension ViewerTests {
             let folder = root.appending(path: "冬季旅行", directoryHint: .isDirectory)
             let scan = try await FolderScan.read(
                 .init(urls: [folder], directories: true), known: [], bookmarks: browser.folders.bookmarks)
-            try #require(browser.folders.apply(scan, basedOn: [], restoring: true) != nil)
+            try #require(browser.folders.apply(scan, basedOn: [], rememberSelection: false) != nil)
             try await Task.sleep(for: .milliseconds(500))
             #expect(browser.folders.entries.first?.issue != nil && browser.library == nil)
             #expect(browser.openError == nil)
