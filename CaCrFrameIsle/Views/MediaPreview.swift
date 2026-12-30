@@ -121,6 +121,7 @@ struct MediaPreview: View {
                     )
                     .accessibilityLabel(item.name)
                     .accessibilityHint(fullScreen ? "双击或按 F 退出全屏" : "双击或按 F 全屏查看")
+                    .modifier(SlideTiming(browser: browser, item: item, ready: limit > 0))
                     .task(id: limit) { await upgrade(to: limit) }
                     .task(id: max(limit, loadedLimit), priority: .utility) {
                         guard let browser, browser.thumbnails.prefetch.target != nil, playback == nil else {
@@ -189,19 +190,15 @@ struct MediaPreview: View {
         }
         .overlay(alignment: .bottom) {
             if let image {
-                PhotoTools(
-                    controls: controls, hasAlpha: details?.hasAlpha == true, showCheckerboard: $showCheckerboard,
-                    paging: paging, hasGIF: details?.gif != nil && item.cloud == .local,
-                    comparisonButton: comparisonButton(for: image)
-                )
-                .onHover { hovering in
-                    if immersive { viewingControls?.hovering = hovering }
-                }
-                .padding(.horizontal, 8)
-                .padding(.bottom, immersive ? 16 : 10)
-                .opacity(showTools ? 1 : 0)
-                .allowsHitTesting(showTools)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showTools)
+                photoToolbar(image)
+                    .onHover { hovering in
+                        if immersive { viewingControls?.hovering = hovering }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, immersive ? 16 : 10)
+                    .opacity(showTools ? 1 : 0)
+                    .allowsHitTesting(showTools)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showTools)
             }
         }
         // 检查器会为内容建立独立的安全区，无边框时让媒体本身也延伸至窗口顶边。
@@ -229,7 +226,11 @@ struct MediaPreview: View {
             let stamp = await FolderWatch.settled(item)
             if !Task.isCancelled && waitingForWrite && onSettled(stamp) { retry() }
         }
+        .onChange(of: failure != nil || unavailable != nil) {
+            if failure != nil || unavailable != nil { browser?.slideshow.stop(ifShowing: item) }
+        }
         .onDisappear {
+            browser?.slideshow.stop(ifShowing: item)
             controls.playbackID = nil
             movie.stop()
             file = nil
@@ -274,6 +275,18 @@ struct MediaPreview: View {
 }
 
 extension MediaPreview {
+    @ViewBuilder private func photoToolbar(_ image: CGImage) -> some View {
+        if let browser, browser.slideshow.page == item.previewID {
+            SlideshowControls(slideshow: browser.slideshow)
+        } else {
+            PhotoTools(
+                controls: controls, hasAlpha: details?.hasAlpha == true, showCheckerboard: $showCheckerboard,
+                paging: paging, hasGIF: details?.gif != nil && item.cloud == .local,
+                comparisonButton: comparisonButton(for: image), browser: browser
+            )
+        }
+    }
+
     private func comparisonButton(for image: CGImage) -> ComparisonButton? {
         guard let browser, browser.visible.count > 1, browser.comparison.reference == nil,
             item.cloud == .local, details?.gif == nil, details?.imageType != .gif

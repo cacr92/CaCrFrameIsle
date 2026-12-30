@@ -28,7 +28,7 @@ final class PhotoComparison {
 
     func pin(_ item: MediaItem, image: CGImage, turns: Int, in browser: BrowserModel) async {
         guard reference == nil, browser.comparison === self, browser.selected?.previewID == item.previewID,
-            item.kind == .photo, item.cloud == .local, let index = browser.index,
+            item.kind == .photo, item.cloud == .local, let index = browser.index, browser.slideshow.page == nil,
             browser.filterTask == nil, browser.request == nil, !Task.isCancelled
         else { return }
         let ticket = generation
@@ -47,7 +47,8 @@ final class PhotoComparison {
             return
         }
         guard !Task.isCancelled, ticket == generation, reference == nil,
-            browser.selected?.previewID == item.previewID, browser.filterTask == nil, browser.request == nil
+            browser.selected?.previewID == item.previewID, browser.filterTask == nil, browser.request == nil,
+            browser.slideshow.page == nil
         else { return }
         reference = Reference(version: item.previewID, image: snapshot, turns: turns)
         browser.select(next.id)

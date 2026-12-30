@@ -6,8 +6,8 @@ final class BrowserModel {
     let folders: FolderCatalog
     var folderExpansion = FolderExpansion()
     let paging = PhotoPaging()
+    let slideshow = PhotoSlideshow()
     let thumbnails = ThumbnailCache()
-
     let movies = MovieQueue()
     let history: MovieHistory
 
@@ -25,10 +25,14 @@ final class BrowserModel {
             movies.invalidate()
             thumbnails.prefetch.reset()
             comparison.validate(visible)
+            slideshow.stop()
         }
     }
     private(set) var index: Int? {
-        didSet { if selected?.kind != .photo { comparison.close() } }
+        didSet {
+            if selected?.kind != .photo { comparison.close() }
+            if slideshow.page != selected?.previewID { slideshow.stop() }
+        }
     }
     private struct Filter: Equatable, Sendable {
         var query = ""
@@ -87,7 +91,9 @@ final class BrowserModel {
     var isLoading = false
     var picker: Picker = .files
     var isPicking = false
-    var request: OpenRequest?
+    var request: OpenRequest? {
+        didSet { if request != nil { slideshow.stop() } }
+    }
     @ObservationIgnored private var queuedLibrary: UUID?
     private var arrivals = Set<URL>()
 
@@ -333,6 +339,7 @@ extension BrowserModel {
     }
 
     private func refilter(refreshing previous: MediaLibrary? = nil, remembered: URL? = nil) {
+        slideshow.stop()
         // 刷新沿用目录 ID，每次重筛仍须取消旧任务，不能只按目录与搜索词判断。
         filterTask?.cancel()
         filterTask = nil

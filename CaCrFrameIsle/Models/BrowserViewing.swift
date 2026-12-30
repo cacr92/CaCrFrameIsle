@@ -57,6 +57,7 @@ extension BrowserModel {
 
 extension BrowserModel {
     func choose(_ picker: Picker) {
+        slideshow.stop()
         self.picker = picker
         isPicking = true
     }

@@ -7,6 +7,7 @@ struct PhotoTools: View {
     var paging: PhotoPaging?
     var hasGIF = false
     var comparisonButton: ComparisonButton?
+    var browser: BrowserModel?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -32,6 +33,14 @@ struct PhotoTools: View {
                 .help("向右旋转 (R)，向左旋转 (⇧R)")
                 .accessibilityIdentifier("rotate")
             if let comparisonButton { comparisonButton }
+            if let browser, browser.slideshow.canStart(in: browser) {
+                Button("播放幻灯片", systemImage: "play.rectangle") {
+                    controls.playbackID = nil
+                    browser.slideshow.start(in: browser)
+                }
+                .accessibilityIdentifier("startSlideshow")
+                .help("从当前图片播放幻灯片")
+            }
             if hasGIF {
                 let playing = controls.playbackID != nil
                 Button(playing ? "停止播放" : "播放一次", systemImage: playing ? "stop.fill" : "play.fill") {
