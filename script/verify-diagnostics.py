@@ -1,9 +1,12 @@
 """用合成样本覆盖诊断开关、错误日志、性能阈值和模式隔离，不启动测试宿主。"""
+import io
 import json
 import runpy
 import unittest
 
-inspect = runpy.run_path("script/diagnostics.py")["inspect"]
+diagnostics = runpy.run_path("script/diagnostics.py")
+profile = runpy.run_path("script/profile.py")
+inspect = diagnostics["inspect"]
 SUMMARY = {"devicesAndConfigurations": [{"device": {
     "architecture": "arm64", "modelName": "Virtual Machine", "osBuildNumber": "sample",
 }}]}
@@ -27,6 +30,7 @@ class Diagnostics(unittest.TestCase):
             "unit": "", "ui": "", "malloc": " MallocGuardEdges MallocScribble",
             "asan": " libclang_rt.asan_osx_dynamic.dylib", "tsan": " libclang_rt.tsan_osx_dynamic.dylib",
             "ubsan": " libclang_rt.ubsan_osx_dynamic.dylib",
+            "profile-guard": " libgmalloc.dylib", "profile-zombies": " NSZombieEnabled",
         }.items():
             self.assertFalse(inspect(mode, TOOLS + extra, SUMMARY)["errors"])
             self.assertTrue(inspect(mode, "FrameIsleDiagnostics libRPAC.dylib" + extra, SUMMARY)["errors"])
@@ -44,6 +48,98 @@ class Diagnostics(unittest.TestCase):
         result = inspect("unit", log, SUMMARY)
         self.assertEqual(result["threadPerformance"], {"VideoToolbox": 1})
         self.assertFalse(result["errors"])
+
+    def test_full_stack_and_phases(self):
+        alert = "Thread Performance Checker: User-initiated quality-of-service\nPID: 4, TID: 5\n"
+        wait = "0 VideoToolbox 0xa VTParavirtualizationReplyClerkWaitForReply + 1\n"
+        deep = "1 MediaToolbox 0xb " + "x" * 1800 + "\n2 AVKitCore 0xc -[AVChapter initWithStartTime:] + 2\n"
+        local = "3 CaCrFrameIsle.debug.dylib 0xd MoviePlayback.stop() + 1\n"
+        log = TOOLS + "\n" + alert + wait + deep + alert + wait + deep + local
+        log += diagnostics["MARKER"] + "\n" + TOOLS + "\n" + alert + "0 XCTestCore 0xa -[XCTBlockingQueue dequeueObject]\n"
+        events = diagnostics["audit"](log)
+        chapter, project = events["execution"]
+        self.assertEqual((chapter["pid"], chapter["tid"], chapter["line"], chapter["endLine"]), (4, 5, 2, 6))
+        self.assertEqual(chapter["trigger"], "chapterImage")
+        self.assertEqual(project["trigger"], "project")
+        self.assertTrue(project["vmWait"])
+        enum = events["enumeration"][0]
+        self.assertEqual(enum["trigger"], "xctest")
+        self.assertTrue(log.splitlines()[enum["line"] - 1].startswith("Thread Performance Checker:"))
+        legacy = "Command line invocation:\n" + alert + "Command line invocation:\n -enumerate-tests\n" + alert
+        self.assertEqual([len(rows) for rows in diagnostics["audit"](legacy).values()], [1, 1])
+        self.assertEqual(diagnostics["audit"](alert)["execution"][0]["trigger"], "unclassified")
+
+    def test_interleaved_checker(self):
+        interruption = "2026-12-30 17:08:16.315291+0000 CaCrFrameIsle[1253:13130] [player] Async\n"
+        log = ("Thread Performance Checker: User-initiated quality-of-service waiting on Default quality-of-servic"
+               + interruption + "e class\nPID: 1253, TID: 13120\nBacktrace\n===\n"
+               "0 VideoToolbox 0xa VTParavirtualizationReplyClerkWaitForReply + 1\n"
+               "1 MediaToolbox 0xb VMC2In" + interruption + "validate + 384\n")
+        event, = diagnostics["thread_events"](log)
+        self.assertEqual(event["qos"], ["User-initiated", "Default"])
+        self.assertTrue(event["vmWait"])
+        self.assertEqual((event["trigger"], event["line"], event["endLine"]), ("videoPipeline", 1, 8))
+
+    def test_profile_isolation(self):
+        def plan():
+            return {"CaCrFrameIsleTests": {
+                "TestHostPath": "__TESTROOT__/Debug/CaCrFrameIsle.app",
+                "EnvironmentVariables": {}, "TestingEnvironmentVariables": {"DYLD_INSERT_LIBRARIES": "checker"},
+            }}
+
+        for tool in sorted(profile["MODES"]):
+            data = plan()
+            profile["configure"](data, tool)
+            target = data["CaCrFrameIsleTests"]
+            env = target["EnvironmentVariables"]
+            libs = target["TestingEnvironmentVariables"]["DYLD_INSERT_LIBRARIES"]
+            self.assertEqual(env["FRAMEISLE_PROFILE"], tool)
+            self.assertEqual(env.get("NSZombieEnabled") == "YES", tool == "zombies")
+            self.assertEqual(libs, ("/usr/lib/libgmalloc.dylib:" if tool == "guard" else "") + "checker")
+        data = plan()
+        profile["configure"](data, "guard")
+        with self.assertRaises(ValueError):
+            profile["configure"](data, "zombies")
+        data = plan()
+        data["CaCrFrameIsleTests"]["TestHostPath"] = "/Applications/unrelated.app"
+        with self.assertRaises(ValueError):
+            profile["configure"](data, "time")
+
+    def test_profile_evidence(self):
+        pid = "FrameIsleProfile compare pid=12\n"
+        samples = "".join(
+            "FrameIsleMetrics " + ("reference" if i % 4 in (0, 3) else "current")
+            + f'-{i} {{"frame":{i + 1},"cpu":1,"peakMiB":1}}\n' for i in range(10))
+        log = pid + samples + "FrameIsleCompleted compare cycles=10\n"
+        data = profile["check_cycles"](log, "compare")
+        self.assertEqual(data["median"]["current"]["frame"], 6.5)
+        for invalid in [pid + log, samples, log.replace("pid=12", "pid=1"),
+                        log.replace("current", "reference"), log.replace("cycles=10", "cycles=8"),
+                        log.replace('"cpu":1', '"cpu":NaN')]:
+            with self.assertRaises(ValueError):
+                profile["check_cycles"](invalid, "compare")
+
+    def test_profile_samples(self):
+        xml = b"""<node>
+        <row><thread><process id="4"><pid>42</pid></process></thread><process ref="4"/></row>
+        <row><process ref="4"/></row><row><process id="5"><pid>44</pid></process></row></node>"""
+        self.assertEqual(profile["samples"](io.BytesIO(xml), "42"), 2)
+        with self.assertRaises(ValueError):
+            profile["samples"](io.BytesIO(xml), "41")
+        check = profile["check_snapshot"]
+        heap = ("Process: CaCrFrameIsle [42]\nAll zones: 4500 nodes malloced - Sizes: 128KB[1]\n"
+                "All zones: 4,500 nodes (219999 bytes)\n")
+        self.assertEqual(check("allocations", "42", 0, heap),
+                         {"scanner": "heap", "liveBlocks": 4500, "liveBytes": 219999})
+        clear = "Process 42: 0 leaks for 0 total leaked bytes."
+        self.assertEqual(check("leaks", "42", 0, clear)["scans"], 1)
+        leaked = "Process 42: 1 leak for 128 total leaked bytes."
+        self.assertEqual(check("leaks", "42", 1, leaked)["leakedBytes"], 128)
+        for name, pid, code, output in [("leaks", "42", 0, ""), ("leaks", "41", 0, clear),
+                                        ("leaks", "42", 2, clear), ("allocations", "41", 0, heap),
+                                        ("allocations", "42", 0, "Process 42:")]:
+            with self.assertRaises(ValueError):
+                check(name, pid, code, output)
 
     def test_measurements(self):
         good = TOOLS + metrics(SAMPLE)

@@ -7,7 +7,7 @@ cacr-build active
 exec 3>&1 1>&2
 case "${1:-}" in
     test-all) variants=(test asan tsan ubsan) ;;
-    unit|ui|test|malloc) variants=(test) ;;
+    unit|ui|test|malloc|profile|profile-*) variants=(test) ;;
     asan|tsan|ubsan) variants=("$1") ;;
     *) exit 2 ;;
 esac
@@ -30,7 +30,7 @@ if [[ ${CACR_SWIFT_DERIVED_DATA:-} == "${TMPDIR%/tmp/*}"/trees/* ]]; then
 fi
 "$work/Config/MPV/prepare.sh" "$work/dist/dependencies/MPV"
 cp dist/dependencies/Sparkle.zip "$work/Config/Sparkle/"
-cp script/check.sh script/verify-tests.jq script/diagnostics.py "$package/script/"
+cp script/check.sh script/verify-tests.jq script/diagnostics.py script/profile.py "$package/script/"
 cd "$work"
 for variant in "${variants[@]}"; do
     derived="$TMPDIR/derived-$variant"
@@ -66,5 +66,5 @@ for variant in "${variants[@]}"; do
 done
 cd "$package"
 COPYFILE_DISABLE=1 tar -czf tests.tgz -C "$TMPDIR" compiled
-shasum -a 256 script/check.sh script/verify-tests.jq script/diagnostics.py tests.tgz > tests.sha256
+shasum -a 256 script/check.sh script/verify-tests.jq script/diagnostics.py script/profile.py tests.tgz > tests.sha256
 printf '%s\n' "$package" >&3

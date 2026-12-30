@@ -24,6 +24,13 @@ expected = { model => %w[false nil true], view => ['"图片"', '"视频"'] }
 unit = sample(model, %w[true false nil])
 ui = sample(view, ['"视频"', '"图片"'])
 TestArguments.verify(expected, "unit", "testNodes" => [unit])
+playback = "ViewerTests/profileChapterPlayback"
+special = expected.merge(playback => [])
+TestArguments::PROFILES.each do |mode|
+  TestArguments.verify(special, mode, "testNodes" => [sample(playback, [])])
+  must_reject("参数不符") { TestArguments.verify(special, mode, "testNodes" => [ui]) }
+end
+must_reject("参数不符") { TestArguments.verify(special, "test", "testNodes" => [sample(playback, [])]) }
 TestArguments.verify(expected, "ui", "testNodes" => [ui])
 TestArguments.verify(expected, "test", "testNodes" => [{ "children" => [unit, ui] }])
 [[], %w[true nil], %w[true true nil], %w[true nil false false], %w[true nil 0]].each do |names|

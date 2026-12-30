@@ -19,7 +19,7 @@ final class MovieTracks {
     private(set) var selectedAudio: AVMediaSelectionOption?
     private(set) var selectedSubtitle: AVMediaSelectionOption?
 
-    func load(from player: AVPlayer) async {
+    func load(from player: AVPlayer, chapterLocales: [Locale]? = nil) async {
         guard let current = player.currentItem else { return }
         item = current
         let asset = current.asset
@@ -31,7 +31,7 @@ final class MovieTracks {
         subtitles = captions
         if let captions, external != nil, captions.allowsEmptySelection { current.select(nil, in: captions) }
         refresh()
-        let list = await Self.readChapters(current.asset)
+        let list = await Self.readChapters(current.asset, cached: chapterLocales)
         guard !Task.isCancelled, current === player.currentItem, current === item else { return }
         chapters = list.sorted { $0.time < $1.time }
     }
@@ -73,10 +73,14 @@ final class MovieTracks {
         subtitleDelay = 0
     }
 
-    private nonisolated static func readChapters(_ asset: AVAsset) async -> [Chapter] {
-        guard let locales = try? await asset.load(.availableChapterLocales), let first = locales.first,
-            !Task.isCancelled
-        else { return [] }
+    private nonisolated static func readChapters(_ asset: AVAsset, cached: [Locale]?) async -> [Chapter] {
+        let locales: [Locale]
+        if let cached {
+            locales = cached
+        } else {
+            locales = (try? await asset.load(.availableChapterLocales)) ?? []
+        }
+        guard let first = locales.first, !Task.isCancelled else { return [] }
         // 标题语言可能与系统的首选语言完全不同。只请求标题，跳过章节插图。
         let languages = Bundle.preferredLocalizations(
             from: locales.map(\.identifier), forPreferences: Locale.preferredLanguages)

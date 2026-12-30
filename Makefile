@@ -1,4 +1,5 @@
-.PHONY: setup setup-signing generate run format lint analyze debug unit ui test test-all asan tsan ubsan malloc release check quality package install verify-installed update verify-update
+PROFILES := profile profile-compare profile-time profile-allocations profile-leaks profile-guard profile-zombies
+.PHONY: $(PROFILES) setup setup-signing generate run format lint analyze debug unit ui test test-all asan tsan ubsan malloc release check quality package install verify-installed update verify-update
 
 SWIFT_DIRS := CaCrFrameIsle CaCrFrameIsleTests Config/Sparkle/Package.swift script/ReleaseSources.swift script/VerifyUpdate.swift
 
@@ -37,7 +38,7 @@ lint:
 debug release analyze:
 	./script/check.sh $@
 
-unit ui test test-all asan tsan ubsan malloc:
+unit ui test test-all asan tsan ubsan malloc $(PROFILES):
 	/usr/bin/ruby script/test-arguments.rb $@
 
 # 本机只为宿主机阶段持有构建锁。测试入口自行构建并在入队前释放锁。

@@ -160,18 +160,24 @@ struct MovieStage: View {
     }
 
     private func native(_ player: AVPlayer) -> some View {
-        MoviePlayerView(player: player)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onReceive(player.publisher(for: \.rate).receive(on: DispatchQueue.main)) { nativePlaying = $0 != 0 }
-            .task(id: movie.tracks.external != nil) { await movie.followTime(of: player) }
-            .task { await movie.tracks.load(from: player) }
-            .onReceive(
-                NotificationCenter.default.publisher(
-                    for: AVPlayerItem.mediaSelectionDidChangeNotification, object: player.currentItem
-                ).receive(on: DispatchQueue.main)
-            ) { _ in
-                if movie.player === player { movie.tracks.refresh() }
+        Group {
+            if movie.usesChapterLayer {
+                Color.clear
+            } else {
+                MoviePlayerView(player: player)
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onReceive(player.publisher(for: \.rate).receive(on: DispatchQueue.main)) { nativePlaying = $0 != 0 }
+        .task(id: movie.tracks.external != nil) { await movie.followTime(of: player) }
+        .task { await movie.tracks.load(from: player, chapterLocales: movie.input?.chapterLocales) }
+        .onReceive(
+            NotificationCenter.default.publisher(
+                for: AVPlayerItem.mediaSelectionDidChangeNotification, object: player.currentItem
+            ).receive(on: DispatchQueue.main)
+        ) { _ in
+            if movie.player === player { movie.tracks.refresh() }
+        }
     }
 }
 

@@ -38,8 +38,14 @@
             let libraries = images.filter {
                 $0.hasPrefix("libclang_rt.") || $0 == "libMainThreadChecker.dylib" || $0 == "libRPAC.dylib"
             }
-            let flags = ["MallocScribble", "MallocGuardEdges"].filter {
+            var flags = ["MallocScribble", "MallocGuardEdges"].filter {
                 ProcessInfo.processInfo.environment[$0] == "1"
+            }
+            if images.contains("libgmalloc.dylib") { flags.append("libgmalloc.dylib") }
+            // 检查 Foundation 的实际开关，不能单靠请求传入的环境变量确认生效。
+            let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "NSZombieEnabled")
+            if symbol?.load(as: ObjCBool.self).boolValue == true {
+                flags.append("NSZombieEnabled")
             }
             print("FrameIsleDiagnostics " + (libraries + flags).sorted().joined(separator: " "))
         }

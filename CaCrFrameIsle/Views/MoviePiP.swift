@@ -13,10 +13,7 @@ final class MoviePiP: NSObject {
     var supported: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
 
     func toggle(_ movie: MoviePlayback) {
-        if let controller {
-            if active { controller.stopPictureInPicture() } else { disconnect() }
-            return
-        }
+        if controller != nil { return stop() }
         guard supported else { return }
         self.movie = movie
         if let mpv = movie.mpv {
@@ -24,7 +21,7 @@ final class MoviePiP: NSObject {
                 sampleBufferDisplayLayer: mpv.client.surface, playbackDelegate: self)
             controller = AVPictureInPictureController(contentSource: content)
         } else if let native, let player = movie.player {
-            native.player = player
+            if !movie.usesChapterLayer { native.player = player }
             controller = AVPictureInPictureController(playerLayer: native)
         }
         guard let controller else { fail(); return }
@@ -42,13 +39,19 @@ final class MoviePiP: NSObject {
         }
     }
 
-    func disconnect() {
+    private func stop() {
+        if active { controller?.stopPictureInPicture() } else { disconnect() }
+    }
+
+    func disconnect(detaching: Bool = false) {
         starting?.cancel()
         starting = nil
         controller?.delegate = nil
         if controller?.isPictureInPictureActive == true { controller?.stopPictureInPicture() }
         controller = nil
-        native?.player = nil
+        // 章节视频的画中画和窗口共享图层，退出画中画后仍需显示。
+        if detaching || movie?.usesChapterLayer == false { native?.player = nil }
+        if detaching { native = nil }
         movie = nil
         active = false
     }
@@ -123,7 +126,8 @@ struct MovieSurface: NSViewRepresentable {
             view.client = mpv.client
             view.layer = mpv.client.surface
         } else {
-            let native = AVPlayerLayer()
+            let native = AVPlayerLayer(player: movie.usesChapterLayer ? movie.player : nil)
+            native.videoGravity = .resizeAspect
             movie.pip.native = native
             view.layer = native
         }

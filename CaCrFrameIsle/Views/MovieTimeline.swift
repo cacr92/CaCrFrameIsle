@@ -102,24 +102,29 @@ struct MovieTimeline: View {
     var body: some View {
         let position = drag ?? movie.position
         let length = movie.duration
+        // 显示、滑块和无障碍标签共用本次时钟更新的本地化文本。
+        let elapsed = MovieControls.timestamp(position)
+        let total = MovieControls.timestamp(length)
         GeometryReader { bounds in
             HStack(spacing: 10) {
                 if bounds.size.width >= 165 {
                     Button {
                         movie.showingNavigation = true
                     } label: {
-                        time(position).foregroundStyle(.mint)
+                        time(elapsed).foregroundStyle(.mint)
                     }
                     .buttonStyle(.plain)
                     .help("定位与书签（G）")
-                    .accessibilityLabel("打开定位与书签，已播放 \(MovieControls.timestamp(position))")
+                    .accessibilityLabel("打开定位与书签，已播放 \(elapsed)")
                     .disabled(!movie.ready)
                 }
                 GeometryReader { track in
-                    slider(position: position, length: length, width: track.size.width)
+                    slider(
+                        position: position, length: length, width: track.size.width,
+                        description: "\(elapsed)，共 \(total)")
                 }
                 if bounds.size.width >= (length >= 3600 ? 235 : 165) {
-                    let value = remaining ? max(0, length - position).rounded(.up) : length
+                    let value = remaining ? MovieControls.timestamp(max(0, length - position).rounded(.up)) : total
                     Button {
                         remaining.toggle()
                     } label: {
@@ -127,15 +132,15 @@ struct MovieTimeline: View {
                     }
                     .buttonStyle(.plain)
                     .help(remaining ? "显示总时长" : "显示剩余时间")
-                    .accessibilityLabel((remaining ? "剩余时间" : "总时长") + MovieControls.timestamp(value))
+                    .accessibilityLabel((remaining ? "剩余时间" : "总时长") + value)
                 }
             }
             .frame(height: bounds.size.height)
         }
     }
 
-    private func time(_ value: Double, prefix: String = "") -> some View {
-        Text(prefix + MovieControls.timestamp(value))
+    private func time(_ value: String, prefix: String = "") -> some View {
+        Text(prefix + value)
             .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
             .fixedSize()
     }
@@ -153,10 +158,10 @@ struct MovieTimeline: View {
         }
     }
 
-    private func slider(position: Double, length: Double, width: CGFloat) -> some View {
+    private func slider(position: Double, length: Double, width: CGFloat, description: String) -> some View {
         PlaybackSlider(
             title: "播放进度", value: position, maximum: length,
-            description: "\(MovieControls.timestamp(position))，共 \(MovieControls.timestamp(length))",
+            description: description,
             editing: edit,
             changed: { seconds in
                 if drag == nil { movie.seek(to: seconds) } else { drag = seconds }
@@ -205,7 +210,7 @@ struct MovieTimeline: View {
                 if large, let chapter {
                     Text(chapter).font(.caption).lineLimit(1).truncationMode(.tail)
                 }
-                time(seconds).foregroundStyle(.mint)
+                time(MovieControls.timestamp(seconds)).foregroundStyle(.mint)
             }
             .frame(width: span - 10)
         }

@@ -86,8 +86,12 @@ extension ViewerTests {
             }
             try recordFrame(try #require(mpv.client.renderedFrame()), name: "ASS-off.png")
             browser.skipMovie(forward: true)
-            let native = try await rendered(AVPlayerView.self, in: host) { $0.player != nil }
-            #expect(native.player != nil && canvas.client == nil && mpv.client.receive == nil)
+            let surface = try await rendered(MovieSurface.CanvasView.self, in: host) {
+                ($0.layer as? AVPlayerLayer)?.player != nil
+            }
+            let native = try #require(surface.layer as? AVPlayerLayer)
+            #expect(native.player != nil && native.player === browser.currentMovie?.player)
+            #expect(canvas.client == nil && mpv.client.receive == nil && canvas.layer == nil)
         }
     }
 

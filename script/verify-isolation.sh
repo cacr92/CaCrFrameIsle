@@ -24,11 +24,11 @@ echo "$6" > "$LOG.build"
 if [[ ${REJECT_BUILD:-} == YES ]]; then exit 39; fi
 cd "$(dirname "$LOG")"
 mkdir -p inputs/script
-touch inputs/script/{check.sh,verify-tests.jq,diagnostics.py} inputs/tests.tgz
+touch inputs/script/{check.sh,verify-tests.jq,diagnostics.py,profile.py} inputs/tests.tgz
 if [[ ${LARGE_PACKAGE:-} == YES ]]; then
     /usr/bin/python3 -I -c 'open("inputs/tests.tgz", "wb").truncate(33554433)'
 fi
-(cd inputs && shasum -a 256 script/{check.sh,verify-tests.jq,diagnostics.py} tests.tgz > tests.sha256)
+(cd inputs && shasum -a 256 script/{check.sh,verify-tests.jq,diagnostics.py,profile.py} tests.tgz > tests.sha256)
 if [[ ${DAMAGE_PACKAGE:-} == YES ]]; then echo invalid >> inputs/tests.tgz; fi
 echo "$PWD/inputs"
 STUB
@@ -46,7 +46,7 @@ cacr-build run -- check-step release
 STEPS
 make -n quality MAKE=check-step > "$stub/quality"
 sed 's/^check-step test$/check-step test-all/' "$stub/steps" | diff -u - "$stub/quality"
-for mode in unit ui test asan tsan ubsan malloc test-all; do
+for mode in unit ui test asan tsan ubsan malloc test-all profile profile-{compare,time,allocations,leaks,guard,zombies}; do
     status=0
     ./script/check.sh "$mode" || status=$?
     [[ $status == 41 ]] || { echo "$mode 没有传回调度错误，退出码为 $status" >&2; exit 1; }
@@ -58,6 +58,7 @@ for mode in unit ui test asan tsan ubsan malloc test-all; do
     grep -Fxq 'tests.sha256' "$LOG"
     grep -Fxq 'script/verify-tests.jq' "$LOG"
     grep -Fxq 'script/diagnostics.py' "$LOG"
+    grep -Fxq 'script/profile.py' "$LOG"
     if grep -Eq '\.(swift|xcodeproj|zip)$|^Fixtures/' "$LOG"; then exit 1; fi
     [[ $(tail -1 "$LOG") == "$mode" ]]
 done
@@ -82,6 +83,13 @@ if [[ $status != 2 ]] || ! grep -q '拒绝' "$stub/error"; then
     echo '伪造客户机环境未被拦截' >&2
     exit 1
 fi
+# 直接调用专项脚本也不能只凭环境变量操作宿主进程。
+if MACOS_TEST_PROJECT=cacrframeisle MACOS_TEST_RUNNER=macos-test-runner MACOS_TEST_RESULTS="$PWD/results" \
+    /usr/bin/python3 -I script/profile.py prepare profile-time 2>"$stub/profile-error" ||
+    ! grep -q '拒绝' "$stub/profile-error"; then
+    echo '伪造共享机变量通过了专项检查入口' >&2
+    exit 1
+fi
 # 即使跳过 Makefile，Xcode 的测试目标也必须先拒绝普通工作区。
 /usr/bin/ruby -ryaml -e '
   step = YAML.load_file("project.yml").fetch("targets").fetch("CaCrFrameIsleTests").fetch("preBuildScripts").first
@@ -102,7 +110,7 @@ def main(*, transfer):
     assert callable(transfer)
     assert sys.argv[1:6] == ["run", "--project", "cacrframeisle", "--script", "script/check.sh"]
     assert sys.argv[8:] == ["--input", "script/verify-tests.jq", "--input", "script/diagnostics.py",
-                            "--input", "tests.tgz", "--input", "tests.sha256", "--", "test-all"]
+                            "--input", "script/profile.py", "--input", "tests.tgz", "--input", "tests.sha256", "--", "test-all"]
     return 43
 
 def cli(callback):

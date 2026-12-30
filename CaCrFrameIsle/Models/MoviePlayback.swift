@@ -25,6 +25,8 @@ final class MoviePlayback: NSObject {
     var playing: Bool { player.map { $0.rate != 0 } ?? wantsPlayback }
     var instance: ObjectIdentifier? { player.map(ObjectIdentifier.init) ?? mpv.map(ObjectIdentifier.init) }
     var input: MovieSource?
+    // 自绘章节只需要标题和时间。AVPlayerView 即使隐藏控件也会额外解码章节图片。
+    var usesChapterLayer: Bool { input?.chapterLocales?.isEmpty == false }
     var transitionTime: Double?
     var recovered = false
     var engine: MovieEngine { mpv == nil ? .native : .mpv }
@@ -166,7 +168,7 @@ final class MoviePlayback: NSObject {
     }
 
     private func unbind() {
-        pip.disconnect()
+        pip.disconnect(detaching: true)
         previews = MoviePreviewCache()
         ready = false
         posterTime = nil

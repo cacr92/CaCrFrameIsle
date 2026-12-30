@@ -15,7 +15,7 @@ fi
 
 case "$mode" in
     project|debug|analyze|release) ;;
-    unit|ui|test|tsan|asan|ubsan|malloc|test-all)
+    unit|ui|test|tsan|asan|ubsan|malloc|test-all|profile|profile-compare|profile-time|profile-allocations|profile-leaks|profile-guard|profile-zombies)
         # Swift Testing 的 TEST_HOST 会启动应用，所有测试模式共用同一个隔离入口。
         if [[ -n ${MACOS_TEST_PROJECT:-} || -n ${MACOS_TEST_RESULTS:-} || -n ${MACOS_TEST_RUNNER:-} ]]; then
             if [[ ${MACOS_TEST_PROJECT:-} != cacrframeisle || ${MACOS_TEST_RUNNER:-} != macos-test-runner ||
@@ -32,6 +32,7 @@ case "$mode" in
         elif [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted &&
             $(/usr/sbin/sysctl -n hw.model) =~ ^VirtualMac[0-9]+,[0-9]+$ ]]; then
             # 版本工作流已有独立的 macOS 桌面，无需嵌套虚拟机。
+            [[ $mode != profile* ]] || { echo '专项检查仅在共享测试机执行。' >&2; exit 2; }
             hosted=YES
         else
             if cacr-build active; then
@@ -49,11 +50,13 @@ case "$mode" in
             shasum -a 256 -c tests.sha256
             exec "${runner[@]}" run --project cacrframeisle --script script/check.sh \
                 --output "$(dirname "$package")/reports" --input script/verify-tests.jq \
-                --input script/diagnostics.py --input tests.tgz --input tests.sha256 -- "$mode"
+                --input script/diagnostics.py --input script/profile.py --input tests.tgz --input tests.sha256 -- "$mode"
         fi
-        if [[ $mode == test-all ]]; then
+        if [[ $mode == test-all || $mode == profile ]]; then
             status=0
-            for suite in unit ui test asan tsan ubsan malloc; do
+            suites=(unit ui test asan tsan ubsan malloc)
+            if [[ $mode == profile ]]; then suites=(profile-{compare,time,allocations,leaks,guard,zombies}); fi
+            for suite in "${suites[@]}"; do
                 ./script/check.sh "$suite" || status=1
             done
             exit "$status"
@@ -179,7 +182,12 @@ else
     action=test-without-building
     variant="test"
     if [[ $mode == asan || $mode == tsan || $mode == ubsan ]]; then variant=$mode; fi
-    options=(-xctestrun "$PWD/compiled/$variant/tests.xctestrun")
+    manifest="$PWD/compiled/$variant/tests.xctestrun"
+    if [[ $mode == profile-* ]]; then
+        /usr/bin/python3 -I script/profile.py prepare "$mode"
+        manifest="$PWD/compiled/test/$mode.xctestrun"
+    fi
+    options=(-xctestrun "$manifest")
 fi
 # 只给本次测试宿主传递分配器开关，编译器、普通测试和消毒器不继承。
 if [[ $mode == malloc ]]; then
@@ -191,9 +199,14 @@ options+=(-test-timeouts-enabled YES -default-test-execution-time-allowance 180 
 case "$mode" in
     unit) options+=(-only-testing:"${name}Tests" -skip-testing:"${name}Tests/ViewerTests") ;;
     ui) options+=(-only-testing:"${name}Tests/ViewerTests") ;;
+    profile-*) options+=(-only-testing:"${name}Tests/ViewerTests/profileChapterPlayback()") ;;
     *) options+=(-only-testing:"${name}Tests") ;;
 esac
-run_build -resultBundlePath "$result" "$action" || status=$?
+if [[ $mode == profile-* ]]; then
+    /usr/bin/python3 -I script/profile.py run "$mode" "${options[@]}" -resultBundlePath "$result" "$action" || status=$?
+else
+    run_build -resultBundlePath "$result" "$action" || status=$?
+fi
 if grep -E '✘ (Suite|Test)|Restarting after unexpected exit' "$reports/$mode.log"; then
     echo 'Swift Testing 报告了失败或意外重启，请检查本轮日志。' >&2
     record_failure
@@ -211,12 +224,13 @@ fi
 if ! xcrun xcresulttool get test-results summary --path "$result" > "$reports/$mode.json"; then
     record_failure
 fi
-if ! /usr/bin/python3 -I script/diagnostics.py "$reports" "$mode"; then
-    record_failure
-fi
+printf '\n===== FrameIsle enumeration =====\n' >>"$reports/$mode.log"
 if ! xcodebuild "${options[@]}" test-without-building -enumerate-tests -test-enumeration-style flat \
     -test-enumeration-format json -test-enumeration-output-path "$plan" >>"$reports/$mode.log" 2>&1; then
     tail -n 30 "$reports/$mode.log" >&2
+    record_failure
+fi
+if ! /usr/bin/python3 -I script/diagnostics.py "$reports" "$mode"; then
     record_failure
 fi
 if ! jq -ne --arg mode "$mode" --arg bundle "${name}Tests" --slurpfile plan "$plan" --slurpfile summary "$reports/$mode.json" \

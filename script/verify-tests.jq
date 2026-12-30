@@ -1,6 +1,7 @@
 # Xcode 把命令行主动排除的测试也列为 disabled。全量和消毒器检查不允许排除任何用例。
 def in_scope:
-    if $mode == "unit" then startswith($bundle + "/ViewerTests/") | not
+    if ($mode | startswith("profile-")) then . == ($bundle + "/ViewerTests/profileChapterPlayback()")
+    elif $mode == "unit" then startswith($bundle + "/ViewerTests/") | not
     elif $mode == "ui" then startswith($bundle + "/ViewerTests/")
     else true end;
 

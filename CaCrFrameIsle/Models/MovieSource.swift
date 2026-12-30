@@ -27,6 +27,7 @@ struct MovieSource: Sendable {
     var native: Bool
     var length: Double
     var fileVersion: MediaItem.PreviewID?
+    var chapterLocales: [Locale]?
 
     var stillCurrent: Bool {
         guard let fileVersion else { return true }
@@ -49,25 +50,26 @@ struct MovieSource: Sendable {
         let asset = AVURLAsset(url: item.url)
         var details = MediaFile.Details(bytes: size, modified: version.modified)
         var native = false
+        var locales: [Locale]?
         if !MovieEngine.prefersMPV(item.url), let result = try? await MediaFile.movieProperties(asset) {
-            details.duration = result.0
-            details.width = result.1.flatMap { Int(exactly: $0.width.rounded()) }
-            details.height = result.1.flatMap { Int(exactly: $0.height.rounded()) }
-            native = await canDecode(asset)
+            details.duration = result.duration
+            details.width = result.size.flatMap { Int(exactly: $0.width.rounded()) }
+            details.height = result.size.flatMap { Int(exactly: $0.height.rounded()) }
+            native = await canDecode(asset, video: result.video)
+            try Task.checkCancellation()
+            if native { locales = try? await asset.load(.availableChapterLocales) }
         }
         try Task.checkCancellation()
         // 加载轨道和选择内核时，原路径可能已被同名文件替换。
         guard try version.checking(checking)(item.url) == size else { throw MediaFile.PreviewFailure.unreadable }
         let input = MovieSource(
             asset: asset, file: source, folder: item.folderAccess, native: native, length: details.duration ?? 0,
-            fileVersion: version)
+            fileVersion: version, chapterLocales: locales)
         return (input, details)
     }
 
-    private static func canDecode(_ asset: AVURLAsset) async -> Bool {
-        guard let video = try? await asset.loadTracks(withMediaType: .video).first,
-            (try? await video.load(.isDecodable)) == true, !Task.isCancelled
-        else { return false }
+    private static func canDecode(_ asset: AVURLAsset, video: AVAssetTrack) async -> Bool {
+        guard (try? await video.load(.isDecodable)) == true, !Task.isCancelled else { return false }
         // 有画面但系统解不了首条音轨时也优先选择 libmpv，避免无声播放。
         if let audio = try? await asset.loadTracks(withMediaType: .audio).first {
             return (try? await audio.load(.isDecodable)) == true
@@ -77,7 +79,13 @@ struct MovieSource: Sendable {
 }
 
 extension MediaFile {
-    static func movieProperties(_ asset: AVURLAsset) async throws -> (Double, CGSize?) {
+    struct MovieProperties {
+        let duration: Double
+        let size: CGSize?
+        let video: AVAssetTrack
+    }
+
+    static func movieProperties(_ asset: AVURLAsset) async throws -> MovieProperties {
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
             let (playable, duration) = try await asset.load(.isPlayable, .duration)
@@ -88,7 +96,7 @@ extension MediaFile {
             try Task.checkCancellation()
             let dimensions = try? await track.load(.naturalSize, .preferredTransform)
             let display = dimensions.map { CGRect(origin: .zero, size: $0.0).applying($0.1).size }
-            return (duration.seconds, display)
+            return MovieProperties(duration: duration.seconds, size: display, video: track)
         } onCancel: {
             asset.cancelLoading()
         }

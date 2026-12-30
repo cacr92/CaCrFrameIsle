@@ -223,15 +223,31 @@ make debug
 | `make ubsan` | 检查已插桩的原生代码中的未定义行为，例如无效移位、未对齐访问 |
 | `make malloc` | 复用普通测试包，仅给该组宿主开启 MallocScribble 和 MallocGuardEdges |
 | `make test-all` | 一次排队，顺序执行 unit、ui、test、asan、tsan、ubsan、malloc |
+| `make profile` | 在共享测试机独立运行[章节播放对照和五项专项检查](#播放专项检查) |
 | `make release` | 构建并校验 ARM64 应用 |
 | `make check` | 顺序执行 lint、debug、analyze、test 和 release，不安装应用 |
 | `make quality` | 版本 CI 与本机完整验证，顺序执行 lint、debug、analyze、test-all 和 release |
 
 本机聚合命令分别调度各阶段，进入测试机队列前会释放构建锁。检查器按组独立运行。Debug 增加 Swift 执行器和独占访问检查。静态分析检查本项目的 Objective-C 源码，UBSan 不覆盖 Swift 和未经插桩的预编译播放库。资源生命周期仍需用释放和解绑断言验证。
 
+### 播放专项检查
+
+`make profile` 在宿主机构建一个普通 Debug 测试包，在共享机中为每项复制独立的运行配置，使用 `test-without-building` 执行。每项只选 `ViewerTests/profileChapterPlayback()`，核查实际运行、枚举清单和参数结果。样本为包内的 Tracks.mp4，窗口不可见。每轮探测视频、读取两个章节、等到有可用帧、播放、暂停、定位到第六秒、解绑并检查模型释放。普通测试仍然执行一次当前呈现路径。
+
+| 单项入口 | 核验内容 |
+| --- | --- |
+| `make profile-compare` | 在同一进程交替使用隐藏控件的 AVPlayerView 和直接显示视频的 AVPlayerLayer。首对预热后各测四轮，比较从探测到首个可读取帧的耗时及整轮 CPU 时间中位数。两侧共用本版探测逻辑。 |
+| `make profile-time` | Time Profiler 采样播放用例的 CPU 调用栈。 |
+| `make profile-allocations` | 用 Allocations 记录分配事件，解绑后用 `heap -noContent` 核对同一进程的存活块数和大小。分配总量不能作为泄漏量。 |
+| `make profile-leaks` | 使用 Leaks 模板录制，解绑后对同一目标用 `leaks -noContent` 单独扫描。无扫描记录时结论为未验证。 |
+| `make profile-guard` | 只给该组测试宿主加载 Guard Malloc，核查 libgmalloc 和运行时错误。 |
+| `make profile-zombies` | 单独开启 Zombies，核查 Foundation 开关与向已释放对象发消息的诊断。 |
+
+Instruments 只附加到本轮测试报告 PID 且路径与冻结包一致的进程。禁止开启额外授权或采集整机。在 Xcode 27.3 的共享机上，`xctrace export` 没有提供两个内存模板的明细表。保留原始 `.trace`，核对进程对应的分配事件文件。存活块数和泄漏数来自独立的系统工具快照，事件文件字节数仅用于验证录制存在。查看本轮 `profile-*-profile.json`、对应诊断、日志、xcresult 和录制文件。工具拒绝附加、未输出有效样本、测试失败或枚举不符会使专项失败，其他项继续运行。只根据有效记录评估结果，保留未执行和受阻的原因。内存工具改变进程行为，不能用这些耗时和普通运行直接比较。
+
 ### 如何阅读诊断报告
 
-在本次测试报告目录查看 `<模式>-diagnostics.json`。`loaded` 记录测试进程实际加载的 Main Thread Checker、Thread Performance Checker、消毒器和分配器开关。`errors` 列出运行时错误和数据异常。`threadPerformance` 按第一个非消毒器栈帧汇总性能提示，请对照对应的 `.log` 找到等待来源。JSON 只统计执行阶段。按 `.log` 中的 `Command line invocation` 分段，另查枚举阶段的提示。完整分析结果保存在构建机的 `.build/reports/analyze.json`。执行与枚举向 Xcode 请求单例默认 180 秒、最长 300 秒的超时策略。
+在本次测试报告目录查看 `<模式>-diagnostics.json`。`loaded` 记录测试进程实际加载的 Main Thread Checker、Thread Performance Checker、消毒器和分配器开关。`errors` 列出运行时错误和数据异常。`threadPerformance` 按第一个非消毒器栈帧汇总性能提示，请对照对应的 `.log` 找到等待来源。顶层为执行阶段，`enumeration` 为枚举阶段。`threadEvents` 逐条记录原日志行号、进程与线程号、服务质量等级、等待和触发符号。`vmWait` 标识虚拟化等待，`trigger` 区分章节取图、视频管线、JPEG、XCTest、项目栈及未识别路径。两者可以同时成立。可用 `/usr/bin/python3 -I script/diagnostics.py --audit 文件路径` 回查原始日志。完整分析结果保存在构建机的 `.build/reports/analyze.json`。执行与枚举向 Xcode 请求单例默认 180 秒、最长 300 秒的超时策略。
 
 `test-diagnostics.json` 的 `metrics` 使用秒、帧和 MiB。普通测试按[诊断脚本](script/diagnostics.py)的门槛拦截明显退化。万部视频首次建索引最多 2 秒，复用最多 0.1 秒，搜索和随机一轮各最多 0.6 秒。混排列表索引和两万次相邻查找各最多 0.5 秒。两套内核的 4K 首帧和定位各最多 2 秒，播放到第 2 秒最多用 6 秒，期间至少记录 15 个原始时间戳或渲染帧。门槛用于发现严重退化，帧数不代表屏幕刷新率。
 

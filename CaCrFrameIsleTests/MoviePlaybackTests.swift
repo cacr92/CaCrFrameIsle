@@ -89,10 +89,17 @@ extension ViewerTests {
         browser.display(try await MediaLibrary.read([url]))
         try await withWindow(browser) { _, host in
             let anchor = try await rendered(ViewingWindow.Anchor.self, in: host)
-            let video = try await rendered(AVPlayerView.self, in: host) { _ in browser.currentMovie?.ready == true
+            let surface = try await rendered(MovieSurface.CanvasView.self, in: host) {
+                ($0.layer as? AVPlayerLayer)?.player != nil && browser.currentMovie?.ready == true
             }
             let movie = try #require(browser.currentMovie)
+            let video = try #require(surface.layer as? AVPlayerLayer)
             let player = try #require(video.player)
+            #expect(descendant(AVPlayerView.self, in: host) == nil)
+            #expect(movie.usesChapterLayer && movie.pip.native === video && movie.player === player)
+            movie.pip.movie = movie
+            movie.pip.disconnect()
+            #expect(video.player === player && movie.pip.movie == nil)
             #expect(player.rate == 0 && movie.posterTime == 0)
             #expect(anchor.handleShortcut(nil, characters: "m") && player.isMuted)
             #expect(anchor.handleShortcut(nil, characters: "m", repeating: true) && player.isMuted)

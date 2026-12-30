@@ -6,6 +6,8 @@ require "json"
 module TestArguments
   module_function
 
+  PROFILES = %w[compare time allocations leaks guard zombies].map { |tool| "profile-#{tool}" }.freeze
+
   def values(list)
     list.split(",", -1).map do |item|
       value = item.strip
@@ -63,6 +65,7 @@ module TestArguments
     errors = []
     collect(tree.fetch("testNodes"), actual, errors)
     selected = expected.select do |key, _|
+      next key == "ViewerTests/profileChapterPlayback" if PROFILES.include?(mode)
       !%w[unit ui].include?(mode) || (mode == "ui") == key.start_with?("ViewerTests/")
     end
     (selected.keys | actual.keys).each do |key|
@@ -76,6 +79,7 @@ module TestArguments
   def verify_runs(expected, mode, directory, started: nil)
     errors = []
     modes = mode == "test-all" ? %w[unit ui test asan tsan ubsan malloc] : [mode]
+    modes = PROFILES if mode == "profile"
     modes.each do |suite|
       path = File.join(directory, "#{suite}-cases.json")
       if (started && !started.include?(suite)) || !File.file?(path)

@@ -312,14 +312,14 @@ extension MediaFile {
         try Task.checkCancellation()
         if current.type?.conforms(to: .movie) == true {
             let asset = AVURLAsset(url: url)
-            let (duration, size) = try await Self.movieProperties(asset)
+            let properties = try await Self.movieProperties(asset)
             try Task.checkCancellation()
-            if let size {
+            if let size = properties.size {
                 details.width = Int(exactly: size.width.rounded())
                 details.height = Int(exactly: size.height.rounded())
             }
             _ = try version.checking(probe)(url)
-            details.duration = duration
+            details.duration = properties.duration
             return Loaded(preview: .movie(asset), details: details, pixelLimit: 0)
         }
 

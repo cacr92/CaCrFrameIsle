@@ -163,3 +163,88 @@ extension ViewerTests {
         return pixel[3] == 255 && pixel[0] > 130 && pixel[1] > 130 && pixel[2] < 145
     }
 }
+
+extension ViewerTests {
+    // 普通套件只验一次实际路径。专项运行时由独立 xctestrun 指定工具，不把插桩时间算入基准。
+    @Test func profileChapterPlayback() async throws {
+        let mode = ProcessInfo.processInfo.environment["FRAMEISLE_PROFILE"]
+        let tracing = ["time", "allocations", "leaks"].contains(mode ?? "")
+        if let mode {
+            let marker = "FrameIsleProfile \(mode) pid=\(getpid())\n"
+            FileHandle.standardError.write(Data(marker.utf8))
+        }
+        let url = try filmURL("Tracks", "mp4")
+        let library = try await MediaLibrary.read([url])
+        let item = try #require(library.items.first)
+        if tracing { try await Task.sleep(for: .seconds(5)) }
+        let start = ContinuousClock.now
+        var index = 0
+        repeat {
+            // 交替交换先后顺序，第一对仅预热。两种呈现方式走相同的探测、播放和解绑过程。
+            let comparison = mode == "compare"
+            let reference = comparison && [0, 3].contains(index % 4)
+            weak var released: MoviePlayback?
+            let usage = ProcessUsage()
+            let elapsed: Double
+            do {
+                let movie = MoviePlayback()
+                released = movie
+                elapsed = try await chapterCycle(movie, item, reference: reference)
+            }
+            try await waitForMovie { released == nil }
+            if mode != nil {
+                let end = ProcessUsage()
+                let label = reference ? "reference" : "current"
+                try recordMetrics(
+                    "\(label)-\(index)",
+                    ["frame": elapsed, "cpu": end.cpu - usage.cpu, "peakMiB": end.peakMiB])
+            }
+            index += 1
+        } while (mode == "compare" && index < 10) || (tracing && start.duration(to: .now) < .seconds(15))
+        if let mode, mode == "allocations" || mode == "leaks" {
+            // 在解绑和弱引用检查之后，留出系统工具读取同一测试进程的时间。
+            FileHandle.standardError.write(Data("FrameIsleSnapshot \(mode) pid=\(getpid())\n".utf8))
+            try await Task.sleep(for: .seconds(40))
+        }
+        if let mode { print("FrameIsleCompleted \(mode) cycles=\(index)") }
+    }
+
+    private func chapterCycle(_ movie: MoviePlayback, _ item: MediaItem, reference: Bool) async throws -> Double {
+        let start = ContinuousClock.now
+        var (input, _) = try await MovieSource.probe(
+            item, source: MediaFile(item.url), checking: MediaFile.localSize)
+        try #require(input.chapterLocales?.isEmpty == false)
+        if reference { input.chapterLocales = nil }
+        movie.prepare(input, version: nil, browser: nil)
+        defer { movie.stop() }
+        let player = try #require(movie.player)
+        let current = try #require(player.currentItem)
+        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
+        current.add(output)
+        defer { current.remove(output) }
+        var latency: Double?
+        try await withHostedWindow(
+            MovieStage(movie: movie, controls: nil, immersive: false), size: CGSize(width: 800, height: 500)
+        ) { _, host in
+            let surface = try await rendered(MovieSurface.CanvasView.self, in: host) { !$0.bounds.isEmpty }
+            let layer = try #require(surface.layer as? AVPlayerLayer)
+            if reference {
+                _ = try await rendered(AVPlayerView.self, in: host) { $0.player === player }
+                #expect(layer.player == nil)
+            } else {
+                #expect(layer.player === player && descendant(AVPlayerView.self, in: host) == nil)
+            }
+            try await waitForMovie { movie.ready && movie.tracks.chapters.count == 2 }
+            movie.play()
+            try await waitForMovie { output.hasNewPixelBuffer(forItemTime: player.currentTime()) }
+            latency = start.duration(to: .now) / .seconds(1)
+            try await waitForMovie { player.currentTime().seconds > 0.25 }
+            movie.pause()
+            movie.seek(to: 6)
+            try await waitForMovie { !movie.seeking && abs(player.currentTime().seconds - 6) < 0.02 }
+            movie.stop()
+            #expect(layer.player == nil && player.currentItem == nil)
+        }
+        return try #require(latency)
+    }
+}
