@@ -4,9 +4,7 @@ import Testing
 
 extension ViewerTests {
     @Test func photoInspectorShowsPreviewDistributionOnlyOnDemand() async throws {
-        let url = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let url = try ViewerFixtures.file("01-photo.png")
         let item = MediaItem(url: url, kind: .photo, folderAccess: nil)
         let result = try await MediaFile(url).loadPreview()
         var details = result.details

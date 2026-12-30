@@ -8,9 +8,7 @@ import UniformTypeIdentifiers
 
 extension ViewerTests {
     @Test func manualRefreshReplacesPendingLoadBeforeFailure() async throws {
-        let url = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let url = try ViewerFixtures.file("01-photo.png")
         let decoder = PhotoDecoder()
         // 暂时占用解码器，确保刷新发生在原请求通过首次文件检查、尚未进入解码的区间。
         let started = AsyncStream<Void>.makeStream()
@@ -57,9 +55,7 @@ extension ViewerTests {
     @Test func compactLibraryWithInspectorAndLongNames() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let source = try #require(
-            Bundle(for: ViewerFixtures.self).url(
-                forResource: "01-photo.png", withExtension: nil, subdirectory: "Fixtures"))
+        let source = try ViewerFixtures.file("01-photo.png")
         let folders = ["东岸", "西岸"].map { root.appending(path: "\($0)/旅行/精选", directoryHint: .isDirectory) }
         for folder in folders {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -120,8 +116,7 @@ extension ViewerTests {
     }
 
     @Test func cloudPreviewAndMovieAtSmallestSize() async throws {
-        let fixtures = try #require(
-            Bundle(for: ViewerFixtures.self).url(forResource: "Fixtures", withExtension: nil))
+        let fixtures = try ViewerFixtures.directory()
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? manager.removeItem(at: root) }
