@@ -40,29 +40,56 @@ module TestArguments
     expected
   end
 
-  def collect(nodes, actual)
+  def collect(nodes, actual, errors)
     nodes.each do |node|
       children = node.fetch("children", [])
       if node["nodeType"] == "Test Case"
         key = node.fetch("nodeIdentifier").split("(").first
-        raise "测试执行重复 #{key}" if actual.key?(key)
+        errors << "测试执行重复 #{key}" if actual.key?(key)
+        ([node] + children.select { |c| c["nodeType"] == "Arguments" }).each do |item|
+          result = item["result"]
+          next if result.nil? || result == "Passed"
+          errors << "#{key} #{item["name"]} 结果为 #{result}"
+        end
         actual[key] = children.select { |c| c["nodeType"] == "Arguments" }.map { |c| c.fetch("name") }.sort
       else
-        collect(children, actual)
+        collect(children, actual, errors)
       end
     end
   end
 
   def verify(expected, mode, tree)
     actual = {}
-    collect(tree.fetch("testNodes"), actual)
+    errors = []
+    collect(tree.fetch("testNodes"), actual, errors)
     selected = expected.select do |key, _|
       !%w[unit ui].include?(mode) || (mode == "ui") == key.start_with?("ViewerTests/")
     end
     (selected.keys | actual.keys).each do |key|
       next if selected[key] == actual[key]
-      raise "#{mode} #{key} 参数不符，预期 #{selected[key].inspect}，实际 #{actual[key].inspect}"
+      errors << "#{key} 参数不符，预期 #{selected[key].inspect}，实际 #{actual[key].inspect}"
     end
+    raise errors.map { |error| "#{mode} #{error}" }.join("\n") unless errors.empty?
+  end
+
+  # 单组报告缺失、损坏或参数不符都不应阻止检查后面的组。
+  def verify_runs(expected, mode, directory, started: nil)
+    errors = []
+    modes = mode == "test-all" ? %w[unit ui test asan tsan] : [mode]
+    modes.each do |suite|
+      path = File.join(directory, "#{suite}-cases.json")
+      if (started && !started.include?(suite)) || !File.file?(path)
+        errors << "#{suite} 未取得本轮测试结果，无法核对执行清单"
+        next
+      end
+      begin
+        verify(expected, suite, JSON.parse(File.read(path)))
+        puts "#{suite} 测试函数及各组实参核对通过"
+      rescue RuntimeError, JSON::ParserError, SystemCallError, KeyError, TypeError, NoMethodError => error
+        errors << "#{suite} 核对失败，#{error.message}"
+      end
+    end
+    errors
   end
 end
 
@@ -70,23 +97,26 @@ if $PROGRAM_NAME == __FILE__
   mode = ARGV.fetch(0)
   expected = TestArguments.declarations
   runs = []
+  started = []
   STDOUT.sync = true
   IO.popen(["./script/check.sh", mode]) do |io|
     io.each_line do |line|
       print line
       runs << File.join($1, "artifacts") if line.chomp =~ %r{\A测试结果 (.+/cacrframeisle/[\w-]+)\z}
+      started << $1 if line.chomp =~ /\A本轮托管测试 (unit|ui|test|asan|tsan)\z/
     end
   end
-  exit($?.exitstatus || 1) unless $?.success?
-  if runs.empty? && ENV["GITHUB_ACTIONS"] == "true" && ENV["RUNNER_ENVIRONMENT"] == "github-hosted"
-    runs << ".build/reports"
-  end
-  abort "未能唯一定位本轮测试结果" unless runs.size == 1
-  abort "测试排队期间参数清单已变更" unless expected == TestArguments.declarations
-  modes = mode == "test-all" ? %w[unit ui test asan tsan] : [mode]
-  modes.each do |suite|
-    path = File.join(runs.first, "#{suite}-cases.json")
-    TestArguments.verify(expected, suite, JSON.parse(File.read(path)))
-    puts "#{suite} 测试函数及各组实参核对通过"
-  end
+  status = $?.exitstatus || 1
+  hosted = ENV["GITHUB_ACTIONS"] == "true" && ENV["RUNNER_ENVIRONMENT"] == "github-hosted"
+  runs << ".build/reports" if hosted && runs.empty? && !started.empty?
+  errors = if runs.size != 1
+             ["未能唯一定位本轮测试结果"]
+           elsif expected != TestArguments.declarations
+             ["测试排队期间参数清单已变更"]
+           else
+             TestArguments.verify_runs(expected, mode, runs.first, started: hosted ? started : nil)
+           end
+  errors.each { |error| warn error }
+  exit status unless status.zero?
+  exit 1 unless errors.empty?
 end

@@ -78,9 +78,11 @@ check_project() {
 }
 
 run_build() {
-    if ! xcodebuild "${options[@]}" "$@" >"$reports/$mode.log" 2>&1; then
+    local code=0
+    xcodebuild "${options[@]}" "$@" >"$reports/$mode.log" 2>&1 || code=$?
+    if [[ $code != 0 ]]; then
         tail -n 100 "$reports/$mode.log" >&2
-        return 1
+        return "$code"
     fi
 }
 
@@ -136,8 +138,13 @@ rm -f -- "$reports/$mode.json" "$plan" "$cases"
 if [[ "$mode" == test ]]; then rm -f -- "$reports/coverage.json"; fi
 options+=(-configuration Debug -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO
     -enableCodeCoverage YES "SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$(inherited) FRAMEISLE_TEST_HOST")
+status=0
+record_failure() {
+    if [[ $status == 0 ]]; then status=1; fi
+}
 if [[ $hosted == YES ]]; then
-    run_build -resultBundlePath "$result" test
+    echo "本轮托管测试 $mode"
+    run_build -resultBundlePath "$result" test || status=$?
 else
     variant="test"
     if [[ $mode == asan || $mode == tsan ]]; then variant=$mode; fi
@@ -148,21 +155,35 @@ else
         ui) options+=(-only-testing:"${name}Tests/ViewerTests") ;;
         *) options+=(-only-testing:"${name}Tests") ;;
     esac
-    run_build -resultBundlePath "$result" test-without-building
+    run_build -resultBundlePath "$result" test-without-building || status=$?
 fi
 if grep -E '✘ (Suite|Test)|Restarting after unexpected exit' "$reports/$mode.log"; then
     echo 'Swift Testing 报告了失败或意外重启，请检查本轮日志。' >&2
-    exit 1
+    record_failure
 fi
-xcrun xcresulttool get test-results summary --path "$result" > "$reports/$mode.json"
-xcrun xcresulttool get test-results tests --path "$result" > "$cases"
+# 测试失败仍可能生成有效结果。独立导出用例树及摘要，保留原始失败状态。
+if [[ ! -d "$result" ]]; then
+    echo "$mode 没有生成本轮 xcresult。" >&2
+    record_failure
+    exit "$status"
+fi
+if ! xcrun xcresulttool get test-results tests --path "$result" > "$cases"; then
+    rm -f -- "$cases"
+    record_failure
+fi
+if ! xcrun xcresulttool get test-results summary --path "$result" > "$reports/$mode.json"; then
+    record_failure
+fi
 if ! xcodebuild "${options[@]}" test-without-building -enumerate-tests -test-enumeration-style flat \
     -test-enumeration-format json -test-enumeration-output-path "$plan" >>"$reports/$mode.log" 2>&1; then
     tail -n 30 "$reports/$mode.log" >&2
-    exit 1
+    record_failure
 fi
-jq -ne --arg mode "$mode" --arg bundle "${name}Tests" --slurpfile plan "$plan" --slurpfile summary "$reports/$mode.json" \
-    --slurpfile results "$cases" -f script/verify-tests.jq
+if ! jq -ne --arg mode "$mode" --arg bundle "${name}Tests" --slurpfile plan "$plan" --slurpfile summary "$reports/$mode.json" \
+    --slurpfile results "$cases" -f script/verify-tests.jq; then
+    record_failure
+fi
+if [[ $status != 0 ]]; then exit "$status"; fi
 
 if [[ "$mode" == test ]]; then
     xcrun xccov view --report --json "$result" > "$reports/coverage.json"
