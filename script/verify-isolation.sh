@@ -25,6 +25,9 @@ if [[ ${REJECT_BUILD:-} == YES ]]; then exit 39; fi
 cd "$(dirname "$LOG")"
 mkdir -p inputs/script
 touch inputs/script/{check.sh,verify-tests.jq} inputs/tests.tgz
+if [[ ${LARGE_PACKAGE:-} == YES ]]; then
+    /usr/bin/python3 -I -c 'open("inputs/tests.tgz", "wb").truncate(33554433)'
+fi
 (cd inputs && shasum -a 256 script/{check.sh,verify-tests.jq} tests.tgz > tests.sha256)
 if [[ ${DAMAGE_PACKAGE:-} == YES ]]; then echo invalid >> inputs/tests.tgz; fi
 echo "$PWD/inputs"
@@ -78,4 +81,64 @@ if [[ $status != 2 ]] || ! grep -q '共享测试机' "$stub/guard.log"; then
     echo '直接运行 Xcode 测试未被拦截' >&2
     exit 1
 fi
+# 超过单次传输上限时仍从同一项目入口排队，传回原调度器的退出码。
+cat > "$stub/macos-test-vm" <<'STUB'
+#!/usr/bin/python3
+import sys
+
+def main(*, transfer):
+    assert callable(transfer)
+    assert sys.argv[1:6] == ["run", "--project", "cacrframeisle", "--script", "script/check.sh"]
+    assert sys.argv[8:] == ["--input", "script/verify-tests.jq", "--input", "tests.tgz",
+                            "--input", "tests.sha256", "--", "test-all"]
+    return 43
+
+def cli(callback):
+    sys.exit(callback())
+
+if __name__ == "__main__":
+    sys.exit(44)
+STUB
+status=0
+LARGE_PACKAGE=YES ./script/check.sh test-all || status=$?
+[[ $status == 43 ]] || { echo "大包没有通过共享调度器分块传输，退出码为 $status" >&2; exit 1; }
+# 大包仍由共享调度器分配实例与任务目录，分块传输遇到错误不得解包。
+/usr/bin/python3 -I - <<'PY'
+import hashlib
+import io
+import runpy
+import types
+
+upload = runpy.run_path("script/transfer-tests.py")["upload"]
+vm = "macos-test-runner"
+work = "/tmp/macos-tests.cacrframeisle.example1"
+data = b"m" * (2 * 1024 * 1024) + b"end"
+blocks = []
+extracted = []
+
+def send(*args, **options):
+    assert args[0] == "exec" and options["check"]
+    if args[1] == "-i":
+        assert args[2] == vm and args[-1] == work + "/snapshot.tar"
+        blocks.append(options["input"])
+    elif args[2] == "/usr/bin/shasum":
+        assert args[1] == vm
+        digest = hashlib.sha256(b"".join(blocks)).hexdigest() if intact else "invalid"
+        return types.SimpleNamespace(stdout=digest + "  snapshot.tar")
+    else:
+        assert args[1:] == (vm, "/usr/bin/tar", "-xf", work + "/snapshot.tar", "-C", work)
+        extracted.append(work)
+
+for host, path, intact in [(vm, work + "/..", True), ("invalid", work, True), (vm, work, False)]:
+    try:
+        upload(send, host, path, io.BytesIO(data))
+        raise AssertionError("没有拒绝错误的任务路径、测试机或摘要")
+    except RuntimeError:
+        assert not extracted
+        assert not intact or not blocks
+    blocks.clear()
+intact = True
+upload(send, vm, work, io.BytesIO(data))
+assert len(blocks) == 2 and b"".join(blocks) == data and extracted == [work]
+PY
 echo "全部测试入口已验证，调度失败不会退回本机。"

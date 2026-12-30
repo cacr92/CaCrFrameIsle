@@ -96,7 +96,34 @@ shasum -a 256 -c *.dmg.sha256
 
 </details>
 
-按 <kbd>⇧⌘F</kbd> 进入无边框查看，标题栏、侧栏、缩略图和信息面板会收起。指针静止约 2.5 秒后控件淡出，移动指针即可唤回。拖动顶部空白处可移动窗口，按 <kbd>Esc</kbd> 返回。视频下方的单行控制条可播放、暂停、拖动进度或切换全屏。可前后跳转 10 秒、调整音量和倍速。空间不足时，点「…」可找到这些操作。
+按 <kbd>⇧⌘F</kbd> 进入无边框查看，标题栏、侧栏、缩略图和信息面板会收起。指针静止约 2.5 秒后控件淡出，移动指针即可唤回。拖动顶部空白处可移动窗口，按 <kbd>Esc</kbd> 返回。视频播放时，控制条隐藏后会把空间让给画面，暂停时仍可操作。
+
+### 播放和管理视频
+
+在访达中直接用 CaCrFrameIsle 打开视频会开始播放。打开整个文件夹、恢复上次浏览或翻到视频时，先显示暂停画面。单击画面可播放或暂停，双击切换全屏。把指针停在进度条上可预览相应时刻附近的画面。拖动时暂时停播，松开后定位并恢复拖动前的播放状态。
+
+- **自动选择内核**。系统可以解码视频和首条音轨时，MP4、MOV 等文件优先使用 AVFoundation。MKV、AVI、WebM、FLV、WMV、M2TS 等文件直接使用内置 libmpv。系统内核准备或播放失败时自动尝试兼容内核。只对可回退的文件重试一次。在「播放 → 播放内核」可查看当前内核并切换，切换时保留位置、暂停状态、倍速和音量。
+- **画中画**。点控制条上的画中画按钮或选「播放 → 进入画中画」。系统服务可用时，原生内核复用当前 AVPlayer，兼容内核复用已渲染的视频层。切换视频或内核会退出画中画。主窗口叠加的纯文本字幕不随系统小窗显示。
+- **画面与音效**。打开「播放 → 画面与音效」，调节亮度、对比度、饱和度、伽马和色相。均衡器提供 32 Hz 到 16 kHz 十个频段，可选人声、低音、影院和平直预设。首次调节自动切到 libmpv，当前窗口后续视频沿用调节值。面板「重置」只恢复当前页，显式切回 AVFoundation 会重置全部调节并卸载特效字幕。原始文件始终保持不变。
+- **选择播放范围**。先在侧栏选目录，也可以搜索文件名。点列表图标或使用「播放 → 视频播放列表」查看这个范围内可在本机读取的视频。点任一项开始播放，选「顺序播放」即可跳过图片和未下载的项目。默认播完停止，也可选择单片循环或列表循环。遇到损坏或不支持的视频会停在该项并提示重试。
+- **自定义片单**。进入「视频播放列表 → 片单」，点加号创建，默认加入当前视频。点片单旁的「…」可重命名、删除、加入当前视频或批量加入当前范围。右键点按缩略图也可加入或移出已有片单。拖动片名前的手柄可排序，右键菜单提供上移和下移。从片单内点播后，上一部、下一部和连播按这个顺序执行。直接切换浏览项目或更改浏览范围后恢复普通顺序。
+- **片单范围**。片单保存名称、顺序和文件版本摘要。未打开的文件夹、未下载的文件或不符合搜索条件的条目保留在片单中，播放时跳过。打开原文件夹并选择「全部文件夹」可重新匹配。移动、重命名或替换文件后需要重新添加。移出片单或删除片单不会删除原文件。
+- **收藏和续播**。点星标，或右键点按视频缩略图选择「收藏视频」。列表里的「收藏」和「继续观看」用于在当前结果中找片，连播仍按当前目录和搜索结果排序。想跨目录找片可先选「全部文件夹」。缩略图标有时长、观看进度或看完标记。再次打开未看完的视频会定位到离开处，在「播放」菜单可选「从头播放」。
+- **音轨和字幕**。在「播放」菜单或控制条的「…」中选择视频提供的音轨、字幕和章节。可另选一个已下载的 UTF-8 字幕文件（最多 4 MiB），每次提前或推迟 0.1 秒。SRT 和 WebVTT 按纯文本显示，ASS 和 SSA 使用 libmpv 内的 libass 处理定位、颜色和排版。切换视频时会卸载外挂字幕。
+- **复看一段**。按一次 <kbd>B</kbd> 标记起点，至少向后播放 0.1 秒再按一次标记终点，第三次按下取消循环。拖到区间之外或者逐帧查看也会取消区间循环。
+
+| 视频操作 | 快捷键 |
+| --- | --- |
+| 播放或暂停 | 空格 / K |
+| 后退或前进 10 秒 | J / L |
+| 上一部或下一部视频 | P / N |
+| 上一帧或下一帧（系统支持时） | 逗号 / 句号 |
+| 跳到开头或全片的 10% 至 90% | 0 至 9 |
+| 降低或提高倍速（0.25× 至 3×） | [ / ] |
+| 降低或提高音量、切换静音 | − / =、M |
+| 标记起点、终点和取消循环 | B |
+
+方向键仍可在图片和视频间翻页。搜索、文件面板、滑块等控件保留自己的按键行为。每个窗口独立管理播放模式、音量、静音和倍速。
 
 ### 刷新与恢复
 
@@ -111,6 +138,7 @@ shasum -a 256 -c *.dmg.sha256
 CaCrFrameIsle 在沙盒内只读访问你选择的文件和文件夹。扫描会进入所选目录下的子文件夹，跳过隐藏项目、符号链接和应用等包目录。子文件夹沿用上级文件夹的授权，不单独保存书签。浏览不需要照片图库、辅助功能、输入监控或录屏权限。
 
 - **保存在本机的记录**包括文件夹标识、路径、[只读安全书签](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox)和上次浏览的目录范围。路径用于显示和去重，重新访问时通过书签取得授权。
+- **观看记录与收藏**保存在本机。以路径、文件大小和时间戳的摘要识别视频，记录不会新增文件访问权限。最近 200 条进度供各窗口共用，播放期间约每前进 15 秒更新一次，暂停和离开时也会保存。开头和结尾各 5%（最多 5 秒）不续播。关闭「记住播放位置」会清空观看记录并停止保存，收藏独立保留。改名、移动或替换文件后可能无法匹配先前的记录。
 - **媒体留在原处**。应用不会复制、改写、移动或删除原文件，也不另建磁盘缩略图库。每个窗口在内存中最多缓存 96 张本地缩略图，像素数据合计不超过 8 MiB。
 - **联网检查更新**由 [Sparkle 的独立服务](https://sparkle-project.org/documentation/sandboxing/)处理。主应用的[权限清单](Config/CaCrFrameIsle.entitlements)没有通用出站网络权限，只为两个更新服务添加通信例外。更新不会上传媒体文件、目录路径或书签。
 
@@ -140,7 +168,7 @@ CaCrFrameIsle 在沙盒内只读访问你选择的文件和文件夹。扫描会
 <details>
 <summary>图片或视频无法预览怎么办？</summary>
 
-先确认文件已写入完成、仍可访问，再点「重新尝试」。图片由 ImageIO 解码，视频由 AVKit 播放，实际支持的格式和编码取决于 macOS。缩略图优先由 Quick Look 生成。视频封面不可用时，应用最多尝试提取三帧，取不到画面时显示视频图标。
+先确认文件已写入完成、仍可访问，再点「重新尝试」。图片由 ImageIO 解码。视频要有可解码的视频轨和有限时长。容器扩展名不能保证内部编码可用，受保护、损坏和缺少可用轨道的文件可能无法播放。缩略图优先用 Quick Look。系统视频可进一步取样最多三帧，兼容格式使用 libmpv 在后台限量提取小图。
 
 </details>
 
@@ -155,7 +183,11 @@ CaCrFrameIsle 在沙盒内只读访问你选择的文件和文件夹。扫描会
 
 ### 从源码构建
 
-在 Mac 上安装完整的 Xcode 和 Homebrew。Xcode 需包含 macOS 26 或更新的 SDK，并支持 Swift 6、Swift Testing、测试枚举和 `xcresulttool get test-results`。进入仓库根目录后执行下列命令，首次构建需要联网下载 [Sparkle](Config/Sparkle/Package.swift)。
+在 Mac 上安装完整的 Xcode 和 Homebrew。Xcode 需包含 macOS 26 或更新的 SDK，并支持 Swift 6、Swift Testing、测试枚举和 `xcresulttool get test-results`。进入仓库根目录后执行下列命令，首次构建需要联网下载 [Sparkle](Config/Sparkle/Package.swift) 和[视频依赖](Config/MPV/prepare.sh)。
+
+视频依赖固定为 [IINA 1.5.2 通用发行包](https://github.com/iina/iina/releases/tag/v1.5.2) 中的 44 个动态库。构建脚本校验磁盘映像和 7-Zip 解包工具的 SHA-256，只提取动态库并逐一核对[原始摘要](Config/MPV/libraries.sha256)，再由应用构建阶段嵌入和签名。已有相同版本的库目录可通过环境变量 `FRAMEISLE_MPV_LIBS` 指定。运行应用无需另装 IINA、mpv、FFmpeg 或解包工具。
+
+[播放桥接](CaCrFrameIsle/Playback)只从应用包加载 libmpv，禁用用户配置、脚本、文件引用、相邻文件自动加载和内核自己的历史记录。画面优先通过 VideoToolbox、OpenGL 和 IOSurface 输出，无法创建加速上下文时使用软件渲染。输出按窗口像素尺寸调整，GPU 长边上限 4096，软件渲染上限 1920，每个尺寸的像素缓冲池最多 5 个缓冲区。封面与时长共用串行读取，最多缓存 24 张 256 像素以内的封面。
 
 ```sh
 make setup
@@ -193,6 +225,9 @@ make debug
 | --- | --- |
 | [BrowserTests](CaCrFrameIsleTests/BrowserTests.swift) | 目录扫描、同名文件、多窗口筛选与导航、取消、过期请求和授权释放 |
 | [FolderTreeTests](CaCrFrameIsleTests/FolderTreeTests.swift) | 递归扫描、树形导航、重叠目录、子目录变化、只读访问和跨目录同名文件 |
+| [DualEngineTests](CaCrFrameIsleTests/DualEngineTests.swift) · [MoviePerformance](CaCrFrameIsleTests/MoviePerformance.swift) | 容器与音轨、字幕像素、内核切换、调节面板、画中画代理、授权释放、4K 取帧和定位 |
+| [MovieQueueTests](CaCrFrameIsleTests/MovieQueueTests.swift) | 混排和大目录、筛选边界、跨窗口状态、观看记录上限、收藏和外挂字幕解析 |
+| [MoviePlaybackTests](CaCrFrameIsleTests/MoviePlaybackTests.swift) | 实际视频帧、轨道与章节、连播、逐帧、区间循环、拖动定位和旧事件隔离 |
 | [MovieControlsTests](CaCrFrameIsleTests/MovieControlsTests.swift) | 视频控制条位置、窄窗口、进度与音量滑块、播放速度和切换文件后的解绑 |
 | [FolderCatalogTests](CaCrFrameIsleTests/FolderCatalogTests.swift) | 多选目录、只读书签、重启恢复、离线回退、移除和 RAW 配对 |
 | [FolderWatchTests](CaCrFrameIsleTests/FolderWatchTests.swift) | 自动刷新、连续事件合并、取消监听和资源释放 |
@@ -205,7 +240,9 @@ make debug
 | [BrowserLayoutTests](CaCrFrameIsleTests/BrowserLayoutTests.swift) | 最小窗口、长文件名和拍摄参数、同名目录、云端提示、加载中刷新、文件夹错误与选择器取消 |
 | [SoftwareUpdatesTests](CaCrFrameIsleTests/SoftwareUpdatesTests.swift) | 更新偏好、版本比较、沙盒服务和更新清单配置 |
 
-组件测试直接调用进程内视图和控件，只读取 [Fixtures](Fixtures) 和本次测试创建的临时文件，不请求系统权限，也不模拟键鼠或操作剪贴板。系统文件面板、真实快捷键、触控板手势、访达联动和全屏播放需单独验证。
+组件测试直接调用进程内视图和控件，只读取测试包里的 [浏览样本](Fixtures)、[多轨视频样本](CaCrFrameIsleTests/Samples/Tracks.mp4)和本次测试创建的临时文件，不请求系统权限，也不模拟键鼠或操作剪贴板。系统文件面板、真实快捷键、触控板手势、访达联动和全屏播放需单独验证。
+
+多轨样本由 FFmpeg 合成，包含 12 秒纯色 H.264 视频、两条标记为不同语言的静音 AAC 音轨、一条中文字幕和两个章节。测试会读取实际解码帧的时间戳，核对音轨选择、字幕切换及章节起点。其余合成样本包含 MKV 内的 ASS / AC-3 和 DTS、AVI、WebM，以及 5 秒、30 fps 的 4K H.264 移动色块。性能测试记录系统解码输出和兼容内核渲染输出，二者统计位置不同。系统画中画浮窗、实体设备硬解能力及实际音响输出需另行验证。
 
 [检查脚本](script/check.sh) 调用宿主机的 `cacr-build`，把当前源码和样本编译为测试应用并生成校验清单。构建锁释放后才在工作机排队，工作机校验摘要并执行 `test-without-building`。项目标识为 `cacrframeisle`，与快捷回复共用 `macos-test-runner` 和 `run.lock`。配方与鸿蒙配方使用独立的 `macos-test-runner-2` 和 `run-2.lock`。两机均在用户数据目录 `~/Library/Application Support/macOS-TestVM` 下，基础镜像 `macos-xcode-27.3-base` 仅用于克隆。测试任务不挂载宿主目录。GitHub Actions 使用独立的托管 macOS 运行器。
 
@@ -297,14 +334,17 @@ GitHub 发布包和本机包使用不同的自签名证书，均没有 Apple Tea
 <details>
 <summary>GitHub 项目调研与技术取舍</summary>
 
-以下项目仅供交互和实现思路参考，未复制其源码、素材或引入其二进制文件。
+交互按本项目的只读沙盒和窗口生命周期实现。视频兼容层直接复用 IINA 分发的动态库、mpv 客户端头文件和十段均衡器的滤波参数。
 
 | 参考项目 | CaCrFrameIsle 中的实现 |
 | --- | --- |
 | [FlowVision](https://github.com/netdcy/FlowVision/blob/f3daa97b63847defa23d4319936b9a356fbc801d/FlowVision/Sources/Views/LargeImageView.swift) · GPL-3.0 | 在同一预览区切换图片和系统播放器 |
 | [SimplePhotoViewer](https://github.com/sonpython/SimplePhotoViewer/blob/4d8edc9feea22153ed876a07882ccc191a82db2c/SimplePhotoViewer/ThumbnailIconView.swift) · MIT | 用 Quick Look 请求缩略图，每个窗口独立管理选中项 |
 | [qView](https://github.com/jurplel/qView/blob/b8b993a5e0433ba7fa066e68d2346cc7dd1a7a8c/src/actionmanager.cpp) · GPL-3.0 | 将切换、缩放和旋转绑定到快捷键，用 NSScrollView 管理缩放与滚动 |
-| [IINA](https://github.com/iina/iina/blob/8f92756a1ed274c526946eb67c11ecfe75ed970a/iina/ThumbnailCache.swift) · GPL-3.0 | 分开处理视频缩略图与播放，用 AVKit 播放，无需额外解码器 |
+| [IINA](https://github.com/iina/iina/blob/8f92756a1ed274c526946eb67c11ecfe75ed970a/iina/ThumbnailCache.swift) · GPL-3.0 | 分开处理缩略图与播放，限制并行取帧数量 |
+| [IINA 渲染与事件处理](https://github.com/iina/iina/blob/v1.5.2/iina/MPVController.swift) · [均衡器](https://github.com/iina/iina/blob/v1.5.2/iina/PlayerCore.swift#L1690-L1699) | 合并唤醒通知，串行处理各内核事件，复用中心频率与带宽算法，通过 libavfilter 应用增益 |
+| [IINA 播放核心](https://github.com/iina/iina/blob/f0a417a2b10448435d08a5b390acef9868963b89/iina/PlayerCore.swift#L1208-L1342) | 分离单片循环、列表循环和区间循环。用 AVPlayerItem 的播放终点和媒体选项处理区间、音轨和字幕 |
+| [mpv 快捷键](https://github.com/mpv-player/mpv/blob/58b912f0c0eeb94e29d81883a1859aa8f42feeaf/etc/input.conf#L79-L100) · [续播记录](https://github.com/mpv-player/mpv/blob/58b912f0c0eeb94e29d81883a1859aa8f42feeaf/player/configfiles.c#L213-L254) | 逐帧时暂停，分别处理定位和切换视频。按文件版本摘要保存有限数量的观看记录 |
 
 项目也评估过 [Nuke](https://github.com/kean/Nuke)。现有的本地缩略图和图片预览需求由 Quick Look 与 ImageIO 覆盖。
 
@@ -312,6 +352,6 @@ GitHub 发布包和本机包使用不同的自签名证书，均没有 Apple Tea
 
 ## 许可
 
-CaCrFrameIsle 采用 [GNU GPL v3.0](LICENSE)。软件更新使用 [Sparkle](https://github.com/sparkle-project/Sparkle)，[Swift 包清单](Config/Sparkle/Package.swift) 固定二进制版本和 SHA-256，应用内附 [Sparkle 许可](CaCrFrameIsle/Resources/Sparkle-LICENSE.txt)。
+CaCrFrameIsle 采用 [GNU GPL v3.0](LICENSE)。软件更新使用 [Sparkle](https://github.com/sparkle-project/Sparkle)，[Swift 包清单](Config/Sparkle/Package.swift) 固定二进制版本和 SHA-256，应用内附 [Sparkle 许可](CaCrFrameIsle/Resources/Sparkle-LICENSE.txt)和[视频组件说明](CaCrFrameIsle/Resources/Media-LICENSE.txt)。视频运行库的上游构建脚本见 [iina/deps-buildscripts](https://github.com/iina/deps-buildscripts)，mpv 客户端头文件保留上游 ISC 许可。对外分发前需按各组件的确切构建版本核对许可、版权告知与对应源码。
 
 [项目协作规则](AGENTS.md) · [变更记录](CHANGELOG.md) · [反馈问题](https://github.com/cacr92/CaCrFrameIsle/issues)

@@ -40,9 +40,14 @@ case "$mode" in
             fi
             package=$(cacr-build run --wait 10800 -- ./script/prepare-tests.sh "$mode")
             [[ -n "$package" && -d "$package" ]] || exit 2
+            # 双架构播放运行库使验收包超出单次传输上限。仍在共享排队锁内上传和校验。
+            runner=(macos-test-vm)
+            if [[ $(stat -f %z "$package/tests.tgz") -gt 33554432 ]]; then
+                runner=(/usr/bin/python3 -I "$PWD/script/transfer-tests.py")
+            fi
             cd "$package"
             shasum -a 256 -c tests.sha256
-            exec macos-test-vm run --project cacrframeisle --script script/check.sh \
+            exec "${runner[@]}" run --project cacrframeisle --script script/check.sh \
                 --output "$(dirname "$package")/reports" --input script/verify-tests.jq \
                 --input tests.tgz --input tests.sha256 -- "$mode"
         fi

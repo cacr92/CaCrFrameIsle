@@ -214,7 +214,7 @@ final class MediaFile: Sendable {
         case unknownFormat = "无法识别图片格式。请检查文件是否完整。"
         case incomplete = "图片尚不完整。请等文件保存完毕后重试。"
         case undecodable = "请检查图片是否完整，格式是否受系统支持。"
-        case unplayable = "请检查视频是否完整，格式是否受系统支持。"
+        case unplayable = "请检查视频是否完整、包含可播放的画面且已下载到本机。"
 
         init(status: CGImageSourceStatus) {
             switch status {
@@ -274,6 +274,25 @@ final class MediaFile: Sendable {
 }
 
 extension MediaFile {
+    struct Snapshot {
+        let version: MediaItem.PreviewID
+        let bytes: Int64
+        let type: UTType?
+    }
+
+    func snapshot(cloud: CloudState, probe: Probe) throws -> Snapshot {
+        let bytes = try probe(url)
+        // 扫描时缓存的属性可能已经失效，首次预览用当前可读版本，随后复核同一版本。
+        var fresh = url
+        fresh.removeAllCachedResourceValues()
+        let values = try fresh.resourceValues(forKeys: MediaItem.PreviewID.keys.union([.contentTypeKey]))
+        let version = MediaItem.PreviewID(url: url, values: values, cloud: cloud)
+        guard version.size == nil || version.size == Int(exactly: bytes) else { throw PreviewFailure.unreadable }
+        return Snapshot(
+            version: version, bytes: bytes,
+            type: values.contentType ?? UTType(filenameExtension: url.pathExtension))
+    }
+
     func loadPreview(
         decoder: PhotoDecoder = PhotoDecoder(), maxPixel: Int = MediaFile.previewLimit,
         viewportPixels: CGSize? = nil, cloud: CloudState = .local,
@@ -286,29 +305,20 @@ extension MediaFile {
             throw state == .notDownloaded ? CloudError.notDownloaded : CloudError.unknown
         }
         try Task.checkCancellation()
-        let bytes = try probe(url)
-        // 枚举目录时 URL 可能已缓存旧属性，文件写完或被替换后需要重新读取。
-        var fresh = url
-        fresh.removeAllCachedResourceValues()
-        let values = try fresh.resourceValues(forKeys: MediaItem.PreviewID.keys.union([.contentTypeKey]))
-        let version = MediaItem.PreviewID(url: url, values: values, cloud: cloud)
-        guard version.size == nil || version.size == Int(exactly: bytes) else { throw PreviewFailure.unreadable }
-        var details = Details(bytes: bytes, modified: values.contentModificationDate)
+        let current = try snapshot(cloud: cloud, probe: probe)
+        let version = current.version
+        var details = Details(bytes: current.bytes, modified: version.modified)
         try Task.checkCancellation()
-        let type = values.contentType ?? UTType(filenameExtension: url.pathExtension)
-        if type?.conforms(to: .movie) == true {
+        if current.type?.conforms(to: .movie) == true {
             let asset = AVURLAsset(url: url)
-            let (playable, duration) = try await asset.load(.isPlayable, .duration)
-            guard playable, let track = try await asset.loadTracks(withMediaType: .video).first else {
-                throw PreviewFailure.unplayable
-            }
-            if let (size, transform) = try? await track.load(.naturalSize, .preferredTransform) {
-                let display = CGRect(origin: .zero, size: size).applying(transform)
-                details.width = Int(exactly: display.width.rounded())
-                details.height = Int(exactly: display.height.rounded())
+            let (duration, size) = try await Self.movieProperties(asset)
+            try Task.checkCancellation()
+            if let size {
+                details.width = Int(exactly: size.width.rounded())
+                details.height = Int(exactly: size.height.rounded())
             }
             _ = try version.checking(probe)(url)
-            details.duration = duration.seconds
+            details.duration = duration
             return Loaded(preview: .movie(asset), details: details, pixelLimit: 0)
         }
 

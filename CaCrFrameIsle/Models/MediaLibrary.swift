@@ -331,7 +331,7 @@ struct MediaLibrary: Sendable, Identifiable {
         }
         guard values.isRegularFile == true,
             let type = values.contentType ?? UTType(filenameExtension: url.pathExtension),
-            let kind = MediaKind(type)
+            let kind = MovieEngine.mediaKind(url, type: type)
         else { return nil }
         let cloud = CloudState(
             ubiquitous: values.isUbiquitousItem, status: values.ubiquitousItemDownloadingStatus)

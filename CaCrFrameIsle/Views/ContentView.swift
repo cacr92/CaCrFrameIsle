@@ -7,6 +7,7 @@ struct ContentView: View {
     var body: some View {
         // 任务可能延后启动，必须使用与任务标识对应的请求。
         let request = browser.request
+        @Bindable var movies = browser.movies
         Group {
             if browser.library == nil && browser.folders.entries.isEmpty {
                 WelcomeView(browser: browser)
@@ -16,9 +17,12 @@ struct ContentView: View {
         }
         .frame(minWidth: 720, maxWidth: .infinity, minHeight: 440, maxHeight: .infinity)
         .focusedSceneValue(\.browser, browser)
+        .sheet(isPresented: $movies.showingList) {
+            MovieList(browser: browser, showsCloseButton: true) { movies.showingList = false }
+        }
         .fileImporter(
             isPresented: $browser.isPicking,
-            allowedContentTypes: browser.picker == .files ? [.image, .movie] : [.folder],
+            allowedContentTypes: browser.picker == .files ? [.image] + MovieEngine.fileTypes : [.folder],
             allowsMultipleSelection: true
         ) { result in
             switch result {
@@ -128,7 +132,7 @@ private struct MediaBrowser: View {
             if let item = browser.selected {
                 MediaPreview(
                     item: item, decoder: decoder, showInfo: $browser.inspectorVisible, thumbnails: thumbnails,
-                    origin: browser.library?.sourceName(for: item), paging: browser.paging,
+                    browser: browser, origin: browser.library?.sourceName(for: item), paging: browser.paging,
                     immersive: browser.immersive, fullScreen: browser.isFullScreen,
                     viewingControls: controls, manualRefreshID: browser.manualRefreshID,
                     onSettled: browser.isArrival(item)

@@ -69,10 +69,16 @@ extension ViewingWindow.Anchor {
         repeating: Bool = false
     ) -> Bool {
         guard let window, let browser, !browser.isPicking, browser.openError == nil,
-            window.attachedSheet == nil,
-            let shortcut = ViewerShortcut.match(key, characters: characters, modifiers: modifiers)
+            window.attachedSheet == nil
         else { return false }
         let responder = window.firstResponder
+        let mayPlay = Self.canBrowse(with: responder) && !(responder is NSButton && characters == " ")
+        if mayPlay && browser.selected?.kind == .movie {
+            if movieShortcut(characters, flags: modifiers, repeating: repeating, browser: browser) { return true }
+        }
+        guard let shortcut = ViewerShortcut.match(key, characters: characters, modifiers: modifiers) else {
+            return false
+        }
         if shortcut == .exit {
             guard !(responder is NSText || responder is NSTextField),
                 browser.isFullScreen || browser.immersive

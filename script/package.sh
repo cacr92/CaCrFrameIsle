@@ -20,16 +20,15 @@ fi
 dmg="$name-$(./script/version.sh).dmg"
 mkdir -p dist
 work=$(mktemp -d "$PWD/dist/.package.XXXXXXXX")
-mount=
+device=
 stage="$work/source"
 mounted=false
 
 cleanup() {
-    if [[ "$mounted" == true ]] && ! diskutil eject "$mount" >/dev/null; then
-        echo "未能卸载 $mount，已保留临时目录。" >&2
+    if [[ "$mounted" == true ]] && ! diskutil eject "$device" >/dev/null; then
+        echo "未能卸载 $device，已保留临时目录。" >&2
         return 1
     fi
-    if [[ -n "$mount" && -d "$mount" ]]; then rmdir "$mount"; fi
     rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -52,12 +51,13 @@ if [[ $mode == distribution ]]; then sign+=(--keychain "$keychain"); fi
 "${sign[@]}" "$sparkle/Autoupdate"
 "${sign[@]}" "$sparkle/Updater.app"
 "${sign[@]}" "$framework"
+while read -r _ library; do
+    "${sign[@]}" "$app/Contents/Frameworks/$library"
+done < Config/MPV/libraries.sha256
 "${sign[@]}" --preserve-metadata=identifier --entitlements "$entitlements" "$app"
 ./script/verify-app.sh "$app" "$identity"
 ln -s /Applications "$stage/Applications"
 
-# 在系统临时目录预建空挂载点，避免依赖外置工作卷上自动创建的目录。
-mount=$(mktemp -d "${TMPDIR:-/tmp}/CaCrFrameIsle.mount.XXXXXXXX")
 if diskutil image create from --help >/dev/null 2>&1; then
     diskutil image create from --format UDZO --volumeName "$name" "$stage" "$work/$dmg"
 else
@@ -69,11 +69,22 @@ if [[ $mode == distribution ]]; then
 fi
 if diskutil image create from --help >/dev/null 2>&1; then
     hdiutil verify "$work/$dmg" >/dev/null
-    diskutil image attach --readOnly --nobrowse --mountPoint "$mount" "$work/$dmg"
+    diskutil image attach --plist --readOnly --nobrowse "$work/$dmg" >"$work/attached.plist"
 else
-    hdiutil attach -readonly -nobrowse -noautoopen -verify -mountpoint "$mount" "$work/$dmg"
+    hdiutil attach -plist -readonly -nobrowse -noautoopen -verify "$work/$dmg" >"$work/attached.plist"
 fi
+# 数据卷上的临时目录可能不允许挂载。使用系统实际分配的挂载点，只卸载本次返回的设备。
+node=$(plutil -extract system-entities.0.dev-entry raw -o - "$work/attached.plist")
+[[ "${node#/dev/}" =~ ^disk[0-9]+$ ]] || { echo '无法确认映像设备。' >&2; exit 1; }
+device="/dev/${node#/dev/}"
 mounted=true
+mount=$(plutil -convert json -o - "$work/attached.plist" |
+    jq -er '[."system-entities"[] | ."mount-point" // empty] | select(length == 1) | first')
+[[ "$mount" == /Volumes/* ]] || { echo '无法确认映像的挂载点。' >&2; exit 1; }
+diskutil info -plist "$mount" | plutil -convert json -o - - |
+    jq -e --arg name "$name" --arg path "$mount" \
+        '.MountPoint == $path and .VolumeName == $name and .WritableVolume == false' >/dev/null ||
+    { echo '映像名称、路径或只读属性校验失败。' >&2; exit 1; }
 [[ "$(readlink "$mount/Applications")" == /Applications ]] || { echo '缺少应用程序快捷方式。' >&2; exit 1; }
 ./script/verify-app.sh "$mount/$name.app" "$identity"
 ./script/verify-release.sh "$mount/$name.app"

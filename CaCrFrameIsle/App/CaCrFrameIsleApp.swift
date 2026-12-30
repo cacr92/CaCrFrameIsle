@@ -7,12 +7,13 @@ import SwiftUI
 struct CaCrFrameIsleApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var folders = FolderCatalog(defaults: .standard)
+    @State private var history = MovieHistory(defaults: .standard)
     @FocusedValue(\.browser) private var browser
     private let updates = SoftwareUpdates()
 
     var body: some Scene {
         WindowGroup("CaCrFrameIsle") {
-            ViewerWindow(folders: folders)
+            ViewerWindow(folders: folders, history: history)
         }
         .defaultSize(width: 1060, height: 700)
         .commands {
@@ -26,6 +27,18 @@ struct CaCrFrameIsleApp: App {
                 Button("添加文件夹…") { browser?.choose(.folder) }
                     .keyboardShortcut("o", modifiers: [.command, .shift])
                     .disabled(browser == nil)
+            }
+            CommandMenu("播放") {
+                Button("视频播放列表…") { browser?.movies.showingList = true }
+                    .disabled(browser?.movieIndices.isEmpty != false)
+                Divider()
+                if let movie = browser?.currentMovie, movie.instance != nil {
+                    Button("播放或暂停（空格）", action: movie.togglePlayback)
+                    Divider()
+                    MovieOptions(movie: movie, speed: movie.speed)
+                } else {
+                    MovieHistoryOptions(history: history)
+                }
             }
             SidebarCommands()
             CommandGroup(after: .sidebar) {
@@ -77,8 +90,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 private struct ViewerWindow: View {
     @State private var browser: BrowserModel
 
-    init(folders: FolderCatalog) {
-        _browser = State(initialValue: BrowserModel(folders: folders))
+    init(folders: FolderCatalog, history: MovieHistory) {
+        _browser = State(initialValue: BrowserModel(folders: folders, history: history))
     }
 
     var body: some View {

@@ -156,7 +156,7 @@ enum VideoThumbnails {
     }
 
     // 同一生成器的异步提交和取消必须串行，不能将它跨执行器传递。
-    private actor FrameReader {
+    actor FrameReader {
         let generator: AVAssetImageGenerator
 
         init(asset: AVURLAsset, limit: CGSize) {
@@ -241,6 +241,10 @@ struct ThumbnailRequest: Equatable, Sendable {
         guard kind == .movie, let videos else { return nil }
         return await videos.run {
             guard await cloud.canRead(url, probe: verify) else { return nil }
+            if MovieEngine.prefersMPV(url) {
+                let result = await MovieStills.shared.sample(url, version: version)
+                return await validated(result?.image, probe: verify)
+            }
             let image = await VideoThumbnails.frame(url: url, size: size, scale: scale)
             return await validated(image, probe: verify)
         }

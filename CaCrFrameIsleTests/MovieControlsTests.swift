@@ -71,16 +71,18 @@ extension ViewerTests {
         #expect(movie.controlsStyle == .none)
         #expect(frame.height > 0 && host.bounds.contains(frame))
         #expect(!controls.isEmpty && host.bounds.contains(controls))
-        #expect(controls.minY >= frame.maxY && controls.maxY <= frame.maxY + 36)
-        #expect(abs(controls.midY - frame.maxY - 18) < 1)
+        #expect(controls.minY >= frame.maxY && controls.maxY <= frame.maxY + MovieControls.height)
+        #expect(controls.midY >= frame.maxY + 36)
         let progress = try #require(
             descendant(NSSlider.self, in: host) {
                 $0.accessibilityLabel() == "播放进度"
             })
         let track = progress.convert(progress.bounds, to: host)
         #expect(progress.isEnabled && progress.maxValue > 0)
-        #expect(track.minY >= frame.maxY && track.maxY <= frame.maxY + 36)
-        #expect(track.width > 60 && track.minX >= frame.minX && track.maxX <= controls.minX)
+        #expect(track.minY >= frame.maxY && track.maxY <= frame.maxY + MovieControls.height)
+        #expect(
+            track.width > 60 && track.minX >= frame.minX && track.maxX <= frame.maxX && track.maxY <= controls.minY
+        )
         return progress
     }
 
@@ -91,13 +93,14 @@ extension ViewerTests {
         defer { movie.stop() }
         let player = try #require(movie.player)
         let end = ContinuousClock.now + .seconds(5)
-        while player.currentItem?.status != .readyToPlay && ContinuousClock.now < end {
+        while !movie.ready && ContinuousClock.now < end {
             try await Task.sleep(for: .milliseconds(20))
         }
         let item = try #require(player.currentItem)
         let length = item.duration.seconds
         try #require(length.isFinite && length > 0)
-        let controls = MovieControls(player: player, duration: length)
+        let controls = movie
+        try #require(movie.ready && item.status == .readyToPlay)
         controls.setVolume(0.4)
         #expect(player.volume == 0.4 && !player.isMuted)
         controls.toggleSound()

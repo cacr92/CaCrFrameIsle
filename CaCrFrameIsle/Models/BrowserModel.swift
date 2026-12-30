@@ -6,14 +6,20 @@ final class BrowserModel {
     let folders: FolderCatalog
     let paging = PhotoPaging()
 
-    init(folders: FolderCatalog = FolderCatalog()) {
+    let movies = MovieQueue()
+    let history: MovieHistory
+
+    init(folders: FolderCatalog = FolderCatalog(), history: MovieHistory = MovieHistory()) {
+        self.history = history
         self.folders = folders
     }
 
     private(set) var library: MediaLibrary?
     private(set) var branch: FolderTree.Node?
     var scopeCount: Int { branch?.range.count ?? library?.items.count ?? 0 }
-    private(set) var visible: [MediaItem] = []
+    private(set) var visible: [MediaItem] = [] {
+        didSet { movies.invalidate() }
+    }
     private(set) var index: Int?
     private struct Filter: Equatable, Sendable {
         var query = ""
@@ -102,23 +108,6 @@ final class BrowserModel {
         }
     }
 
-    enum Picker {
-        case files, folder
-    }
-
-    struct OpenRequest: Identifiable, Sendable {
-        let id = UUID()
-        let urls: [URL]
-        var refreshing: MediaLibrary?
-        var automatic = false
-        var directories = false
-        var external = false
-        var saved: [SavedFolder]?
-        var restoring = false
-        var branchPath: String?
-        var photo: MediaItem.PreviewID?
-    }
-
     var selected: MediaItem? {
         guard let index, visible.indices.contains(index) else { return nil }
         return visible[index]
@@ -168,6 +157,7 @@ final class BrowserModel {
             filterTask = nil
             branch = nil
             self.library = nil
+            movies.cancelAutoplay()
             visible = []
             index = nil
             clearFilters()
@@ -240,6 +230,7 @@ final class BrowserModel {
             trackArrivals(pending.automatic ? scan : nil)
             let selection = pending.saved != nil && !pending.restoring ? selected?.url : nil
             display(result, branchPath: pending.branchPath, selecting: selection)
+            playExternalMovieIfNeeded(pending)
             if !pending.automatic {
                 manualRefreshID = pending.refreshing.map { _ in pending.id }
                 openError = nil
@@ -266,6 +257,7 @@ final class BrowserModel {
             clearFilters()
             branch = result.combined ? nil : result.sources.first?.contents.tree.branch(at: branchPath)
             library = result
+            movies.cancelAutoplay()
             visible = branch.map { Array(result.items[$0.range]) } ?? result.items
             index = url.flatMap { url in visible.firstIndex { $0.url == url } } ?? visible.indices.first
         }
@@ -317,6 +309,7 @@ extension BrowserModel {
         } else {
             paging.reset()
         }
+        if index != next { movies.cancelAutoplay() }
         index = next
     }
 
@@ -367,7 +360,12 @@ extension BrowserModel {
     private func apply(_ matches: [MediaItem], refreshing previous: MediaLibrary?) {
         let old = visible
         let selection = selected
-        defer { if selection?.previewID != selected?.previewID { paging.reset() } }
+        // 同一目录插入文件可以改变下标，只有切换范围或实际选中版本才取消片单、点播。
+        defer {
+            let changed = selection?.previewID != selected?.previewID
+            if changed { paging.reset() }
+            if previous == nil || changed { movies.cancelAutoplay() }
+        }
         visible = matches
         if let match = visible.firstIndex(where: { $0.id == selection?.id }) {
             index = match

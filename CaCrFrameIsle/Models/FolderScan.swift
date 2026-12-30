@@ -1,5 +1,24 @@
 import Foundation
 
+extension BrowserModel {
+    enum Picker {
+        case files, folder
+    }
+
+    struct OpenRequest: Identifiable, Sendable {
+        let id = UUID()
+        let urls: [URL]
+        var refreshing: MediaLibrary?
+        var automatic = false
+        var directories = false
+        var external = false
+        var saved: [SavedFolder]?
+        var restoring = false
+        var branchPath: String?
+        var photo: MediaItem.PreviewID?
+    }
+}
+
 /// 在后台逐个解析书签、读取目录树。只有仍有效的窗口请求可以提交结果。
 struct FolderScan: Sendable {
     let library: MediaLibrary

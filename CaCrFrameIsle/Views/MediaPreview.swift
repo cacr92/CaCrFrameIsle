@@ -65,6 +65,7 @@ struct MediaPreview: View {
     @Binding var showInfo: Bool
     var thumbnails: ThumbnailCache?
     var probe: MediaFile.Probe = MediaFile.localSize
+    var browser: BrowserModel?
     var origin: String?
     var paging: PhotoPaging?
     var immersive = false
@@ -93,7 +94,7 @@ struct MediaPreview: View {
     }
 
     private var summary: String {
-        guard let details else { return "" }
+        guard let details = mediaDetails else { return "" }
         return [details.dimensions, details.time, details.size].compactMap { $0 }.joined(separator: "  ·  ")
     }
 
@@ -126,14 +127,9 @@ struct MediaPreview: View {
                         let sample = await PhotoBackdrop.sample(image)
                         if !Task.isCancelled { backdrop = sample }
                     }
-                } else if let player = movie.player {
-                    VStack(spacing: 0) {
-                        MoviePlayerView(player: player)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .clipped()
-                        MovieControls(player: player, duration: details?.duration ?? 0)
-                            .id(ObjectIdentifier(player))
-                    }
+                } else if let instance = movie.instance {
+                    MovieStage(movie: movie, controls: viewingControls, immersive: immersive)
+                        .id(instance)
                 } else if failure != nil || movie.failed {
                     let offline = failure == .dataless
                     PreviewMessage(
@@ -166,7 +162,7 @@ struct MediaPreview: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if item.cloud == .stale && (image != nil || movie.player != nil) {
+            if item.cloud == .stale && (image != nil || movie.instance != nil) {
                 Label("本机副本可能尚未同步到最新版本", systemImage: "icloud")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -174,6 +170,7 @@ struct MediaPreview: View {
                     .padding(.bottom, 6)
             }
         }
+        .modifier(MovieStudioHost(movie: movie))
         .padding([.top, .horizontal], reservesTools ? 10 : 0)
         .padding(.bottom, reservesTools ? 64 : 0)
         .background {
@@ -201,11 +198,11 @@ struct MediaPreview: View {
         .navigationSubtitle(immersive ? "" : summary)
         .inspector(isPresented: $showInfo) {
             MediaInfoView(
-                item: item, details: details, origin: origin, trackInfo: movie.trackInfo,
+                item: item, details: mediaDetails, origin: origin, trackInfo: movie.trackInfo,
                 preview: showInfo ? image : nil,
                 openCompanion: openCompanion
             )
-            .task(id: showInfo ? movie.player.map(ObjectIdentifier.init) : nil) {
+            .task(id: showInfo ? movie.instance : nil) {
                 if showInfo { await movie.loadTrackInfo() }
             }
             .inspectorColumnWidth(min: 215, ideal: 268, max: 340)
@@ -244,6 +241,16 @@ struct MediaPreview: View {
         }
     }
 
+    private var mediaDetails: MediaFile.Details? {
+        guard let mpv = movie.mpv, var value = details else { return details }
+        if movie.duration > 0 { value.duration = movie.duration }
+        if mpv.size.width > 0 {
+            value.width = Int(mpv.size.width)
+            value.height = Int(mpv.size.height)
+        }
+        return value
+    }
+
     // 失败时退回加载分支。已显示的图片和正在播放的视频保持原状。
     private func retry() {
         guard failure != nil || movie.failed else { return }
@@ -275,10 +282,17 @@ struct MediaPreview: View {
     }
 
     private func load(viewportPixels: CGSize? = nil) async {
-        guard image == nil, movie.player == nil, !Task.isCancelled else { return }
+        guard image == nil, movie.instance == nil, !Task.isCancelled else { return }
         let source = MediaFile(item.url)
         do {
-            let limit = item.kind == .photo ? await decoder.firstPassLimit(for: item.url) : MediaFile.previewLimit
+            if item.kind == .movie {
+                let (input, metadata) = try await MovieSource.probe(item, source: source, checking: probe)
+                try Task.checkCancellation()
+                details = metadata
+                movie.prepare(input, version: item.previewID, browser: browser)
+                return
+            }
+            let limit = await decoder.firstPassLimit(for: item.url)
             let result = try await source.loadPreview(
                 decoder: decoder, maxPixel: limit, viewportPixels: viewportPixels, cloud: item.cloud, probe: probe)
             try Task.checkCancellation()
@@ -288,7 +302,10 @@ struct MediaPreview: View {
                 loadedLimit = result.pixelLimit
                 file = source
                 image = photo
-            case .movie(let asset): movie.prepare(asset, source: source, folder: item.folderAccess)
+            case .movie(let asset):
+                movie.prepare(
+                    asset, source: source, folder: item.folderAccess, duration: result.details.duration ?? 0,
+                    version: item.previewID, browser: browser)
             }
         } catch let error as MediaFile.CloudError {
             if !Task.isCancelled { unavailable = error }

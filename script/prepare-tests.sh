@@ -16,10 +16,19 @@ work="$TMPDIR/$name"
 package="$TMPDIR/inputs"
 mkdir -p "$work" "$package/script" "$TMPDIR/compiled"
 ./script/prepare-sparkle.sh
+
 git ls-files -z --cached --others --exclude-standard -- "$name" "${name}Tests" Config Fixtures \
     "$name.xcodeproj/project.pbxproj" "$name.xcodeproj/xcshareddata" \
     "$name.xcodeproj/project.xcworkspace/contents.xcworkspacedata" |
     COPYFILE_DISABLE=1 tar --null -cf - -T - | tar -xf - -C "$work"
+mkdir -p "$work/dist/dependencies"
+# 对同一工作树复用校验过的原始库，构建和重签名只操作本次冻结的副本。
+if [[ ${CACR_SWIFT_DERIVED_DATA:-} == "${TMPDIR%/tmp/*}"/trees/* ]]; then
+    cache="$CACR_SWIFT_DERIVED_DATA/Build/FrameIsle-MPV"
+    "$work/Config/MPV/prepare.sh" "$cache"
+    export FRAMEISLE_MPV_LIBS="$cache"
+fi
+"$work/Config/MPV/prepare.sh" "$work/dist/dependencies/MPV"
 cp dist/dependencies/Sparkle.zip "$work/Config/Sparkle/"
 cp script/check.sh script/verify-tests.jq "$package/script/"
 cd "$work"

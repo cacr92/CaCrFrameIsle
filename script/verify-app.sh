@@ -35,6 +35,7 @@ plutil -convert json -o - "$plist" | jq -e --arg name "$name" --arg version "$ve
 framework="$app/Contents/Frameworks/Sparkle.framework"
 sparkle="$framework/Versions/B"
 [[ -s "$app/Contents/Resources/Sparkle-LICENSE.txt" ]] || { echo '缺少 Sparkle 许可。' >&2; exit 1; }
+[[ -s "$app/Contents/Resources/Media-LICENSE.txt" ]] || { echo "缺少视频组件许可。" >&2; exit 1; }
 for item in "$framework" "$sparkle/Autoupdate" "$sparkle/Updater.app" "$sparkle/XPCServices/"{Installer,Downloader}.xpc; do
     "${verify_nested[@]}" "$item"
     for arch in arm64 x86_64; do
@@ -42,6 +43,17 @@ for item in "$framework" "$sparkle/Autoupdate" "$sparkle/Updater.app" "$sparkle/
             { echo "$item 缺少 $arch 架构或强化运行时。" >&2; exit 1; }
     done
 done
+
+while read -r _ library; do
+    file="$app/Contents/Frameworks/$library"
+    archs=$(lipo -archs "$file")
+    [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]] || exit 1
+    "${verify_nested[@]}" "$file"
+    for arch in arm64 x86_64; do
+        codesign -dvv --arch "$arch" "$file" 2>&1 | grep -E '^CodeDirectory .*flags=.*runtime' >/dev/null ||
+            { echo "$library 缺少 $arch 强化运行时。" >&2; exit 1; }
+    done
+done < "$(dirname "$0")/../Config/MPV/libraries.sha256"
 
 architectures=$(lipo -archs "$binary")
 for arch in arm64 x86_64; do

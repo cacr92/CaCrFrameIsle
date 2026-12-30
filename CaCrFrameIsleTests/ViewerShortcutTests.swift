@@ -139,9 +139,14 @@ extension ViewerTests {
         #expect(window.requests == 3)
         center.post(name: NSWindow.didEnterFullScreenNotification, object: window)
         #expect(anchor.handleShortcut(.downArrow))
-        #expect(!anchor.handleShortcut(nil, characters: "+"))
+        #expect(!anchor.handleShortcut(nil, characters: "r"))
         let movie = try await rendered(AVPlayerView.self, in: host) { $0.player != nil }
-        #expect(!anchor.handleShortcut(nil, characters: " "))
+        let player = try #require(movie.player)
+        player.isMuted = true
+        #expect(anchor.handleShortcut(nil, characters: " "))
+        #expect(player.rate != 0)
+        #expect(anchor.handleShortcut(nil, characters: " "))
+        #expect(player.rate == 0)
         #expect(anchor.handleShortcut(.upArrow))
         _ = try await rendered(PhotoScrollView.self, in: host) { $0 !== photo && $0.fullScreen }
         #expect(movie.player == nil && browser.index == 0 && browser.isFullScreen)

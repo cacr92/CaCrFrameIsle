@@ -33,6 +33,12 @@ struct MediaStrip: View {
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("position")
             }
+            if browser.currentMovie == nil && !browser.movieIndices.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    MovieListButton(browser: browser).fixedSize()
+                    Color.clear.frame(width: 0, height: 0)
+                }
+            }
             Spacer(minLength: 0)
             ViewThatFits(in: .horizontal) {
                 typeFilter.pickerStyle(.segmented).fixedSize()
@@ -170,6 +176,13 @@ struct MediaStrip: View {
         )
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
+            if item.kind == .movie && item.cloud.readable {
+                Button("播放视频", systemImage: "play.fill") {
+                    browser.playMovie(at: index, version: item.previewID)
+                }
+                FavoriteMovieButton(history: browser.history, version: item.previewID)
+                MovieMembership(lists: browser.history.playlists, key: MovieHistory.key(for: item.previewID))
+            }
             RevealFileButton(item: item)
         }
     }
@@ -187,12 +200,8 @@ struct MediaStrip: View {
                 .frame(maxWidth: .infinity)
                 .padding(.bottom, 3)
         } else if item.kind == .movie {
-            Image(systemName: "play.fill")
-                .font(.system(size: 10))
-                .foregroundStyle(.white)
-                .frame(width: 18, height: 18)
-                .background(.black.opacity(0.65), in: Circle())
-                .padding(3)
+            MovieBadge(item: item, history: browser.history, durations: browser.movies.durations)
+                .id(item.previewID)
         }
     }
 

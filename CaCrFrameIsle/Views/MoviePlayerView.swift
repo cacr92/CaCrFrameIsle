@@ -1,19 +1,6 @@
 import AVKit
 import SwiftUI
 
-// AVPlayerView 解绑可能晚于视图消失，最后一个播放器引用释放前保留文件和目录授权。
-private final class ScopedPlayer: AVPlayer {
-    private let source: MediaFile
-    private let folder: MediaFile?
-
-    init(item: AVPlayerItem, source: MediaFile, folder: MediaFile?) {
-        self.source = source
-        self.folder = folder
-        super.init()
-        replaceCurrentItem(with: item)
-    }
-}
-
 struct VideoTrackInfo: Sendable {
     let codecs: [String]
     let nominalRate: Float?
@@ -26,6 +13,13 @@ struct VideoTrackInfo: Sendable {
         let codec: String?
         let channels: UInt32?
         let sampleRate: Double?
+
+        init(streams: [MovieMPV.Stream]) {
+            count = streams.count
+            codec = streams.first?.codec.uppercased()
+            channels = streams.first?.channels
+            sampleRate = streams.first?.sampleRate
+        }
 
         init?(count: Int, format: AudioStreamBasicDescription?) {
             guard count > 0 else { return nil }
@@ -43,6 +37,13 @@ struct VideoTrackInfo: Sendable {
         nominalRate = rate.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         self.estimatedDataRate = estimatedDataRate.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         self.audio = audio
+    }
+
+    init(format: String, rate: Double?, audioTracks: [MovieMPV.Stream]) {
+        codecs = format.isEmpty ? [] : [format.uppercased()]
+        nominalRate = rate.map { Float($0) }
+        estimatedDataRate = nil
+        audio = audioTracks.isEmpty ? nil : Audio(streams: audioTracks)
     }
 
     private static func codecName(_ code: FourCharCode) -> String? {
@@ -88,60 +89,6 @@ struct VideoTrackInfo: Sendable {
     }
 }
 
-@MainActor @Observable
-final class MoviePlayback: NSObject {
-    private(set) var player: AVPlayer?
-    private(set) var failed = false
-    private(set) var trackInfo: VideoTrackInfo?
-    @ObservationIgnored private var observation: NSKeyValueObservation?
-
-    func prepare(_ asset: AVURLAsset, source: MediaFile, folder: MediaFile?) {
-        stop()
-        failed = false
-        let item = AVPlayerItem(asset: asset)
-        player = ScopedPlayer(item: item, source: source, folder: folder)
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(playbackFailed), name: AVPlayerItem.failedToPlayToEndTimeNotification,
-            object: item)
-        observation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
-            Task { @MainActor [weak item] in
-                guard item?.status == .failed else { return }
-                self?.failIfCurrent(item)
-            }
-        }
-    }
-
-    @objc nonisolated private func playbackFailed(_ note: Notification) {
-        guard let item = note.object as? AVPlayerItem else { return }
-        Task { @MainActor [weak self, weak item] in self?.failIfCurrent(item) }
-    }
-
-    private func failIfCurrent(_ item: AVPlayerItem?) {
-        guard let item, player?.currentItem === item else { return }
-        stop()
-        failed = true
-    }
-
-    func loadTrackInfo() async {
-        guard trackInfo == nil, let player, let item = player.currentItem else { return }
-        // 请求结束前持有原播放器及其访问对象，切换项目后丢弃迟到的结果。
-        let info = await VideoTrackInfo.read(from: item.asset)
-        guard !Task.isCancelled, self.player === player, player.currentItem === item else { return }
-        trackInfo = info
-    }
-
-    func stop() {
-        trackInfo = nil
-        NotificationCenter.default.removeObserver(
-            self, name: AVPlayerItem.failedToPlayToEndTimeNotification, object: nil)
-        observation?.invalidate()
-        observation = nil
-        player?.pause()
-        player?.replaceCurrentItem(with: nil)
-        player = nil
-    }
-}
-
 /// Use the native player directly so that AVKit is linked even when the SwiftUI
 /// video overlay cannot resolve its player superclass at runtime.
 struct MoviePlayerView: NSViewRepresentable {
@@ -159,5 +106,110 @@ struct MoviePlayerView: NSViewRepresentable {
 
     static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) {
         view.player = nil
+    }
+}
+
+struct MovieStage: View {
+    let movie: MoviePlayback
+    let controls: ViewingControls?
+    let immersive: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var nativePlaying = false
+
+    private var playing: Bool { movie.mpv == nil ? nativePlaying : movie.playing }
+    private var showControls: Bool { !immersive || controls?.visible != false || !playing || movie.tuning.showing }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                MovieSurface(movie: movie)
+                if let player = movie.player {
+                    native(player)
+                    if let time = movie.posterTime {
+                        MovieFrame(player: player, time: time, poster: true).accessibilityHidden(true)
+                    }
+                } else if !movie.ready {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .bottom) { MovieCaptionLayer(movie: movie, tracks: movie.tracks) }
+            .clipped()
+            .overlay {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) { controls?.window?.toggleFullScreen(nil) }
+                    .onTapGesture { movie.togglePlayback() }
+                    .accessibilityHidden(true)
+            }
+            MovieControls(movie: movie, playing: playing)
+                .onHover { inside in
+                    if immersive { controls?.hovering = inside }
+                }
+                .frame(height: showControls ? MovieControls.height : 0, alignment: .top)
+                .opacity(showControls ? 1 : 0)
+                .accessibilityHidden(!showControls)
+                .allowsHitTesting(showControls)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showControls)
+        }
+        .background(.black)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            movie.savePosition()
+        }
+    }
+
+    private func native(_ player: AVPlayer) -> some View {
+        MoviePlayerView(player: player)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onReceive(player.publisher(for: \.rate).receive(on: DispatchQueue.main)) { nativePlaying = $0 != 0 }
+            .task(id: movie.tracks.external != nil) { await movie.followTime(of: player) }
+            .task { await movie.tracks.load(from: player) }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: AVPlayerItem.mediaSelectionDidChangeNotification, object: player.currentItem
+                ).receive(on: DispatchQueue.main)
+            ) { _ in
+                if movie.player === player { movie.tracks.refresh() }
+            }
+    }
+}
+
+/// 初次暂停及时间轴悬停共用有尺寸上限的异步取帧。拖动时只给停留的目标解码。
+struct MovieFrame: View {
+    let player: AVPlayer
+    let time: Double
+    var poster = false
+    @State private var reader: VideoThumbnails.FrameReader?
+    @State private var frame: (time: Double, image: CGImage)?
+
+    var body: some View {
+        Color.clear
+            .overlay {
+                if let frame, frame.time == time {
+                    Image(decorative: frame.image, scale: 1).resizable().scaledToFit()
+                }
+            }
+            .task(id: time) {
+                guard time.isFinite, time >= 0, let item = player.currentItem,
+                    let asset = item.asset as? AVURLAsset
+                else { return }
+                try? await Task.sleep(for: .milliseconds(poster ? 60 : 80))
+                guard !Task.isCancelled else { return }
+                let limit: CGFloat = poster ? 1600 : 320
+                let source =
+                    reader
+                    ?? VideoThumbnails.FrameReader(
+                        asset: AVURLAsset(url: asset.url), limit: CGSize(width: limit, height: limit))
+                reader = source
+                let result = await withTaskCancellationHandler {
+                    await source.image(
+                        at: CMTime(seconds: time, preferredTimescale: 600),
+                        tolerance: poster ? .zero : CMTime(value: 1, timescale: 4))
+                } onCancel: {
+                    Task { await source.cancel() }
+                }
+                guard !Task.isCancelled, player.currentItem === item else { return }
+                frame = result.map { (time, $0.image) }
+            }
     }
 }
