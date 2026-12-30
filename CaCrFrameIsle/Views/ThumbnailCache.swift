@@ -160,7 +160,8 @@ extension ThumbnailRequest {
             // 本地文件在沙盒中可能没有云端资源键，同时检查文件管理器和下方的占位标记。
             values.isUbiquitousItem != true, values.ubiquitousItemDownloadingStatus == nil,
             !FileManager.default.isUbiquitousItem(at: fresh), values.isReadable == true,
-            let type = values.contentType, [UTType.jpeg, .png, .heic].contains(type)
+            let type = values.contentType,
+            [UTType.jpeg, .png, .heic].contains(type) || type.conforms(to: .rawImage)
         else { return nil }
         guard let bytes = try? probe(fresh), bytes > 0, bytes <= 64 * 1024 * 1024 else { return nil }
         return type
@@ -173,13 +174,34 @@ extension ThumbnailRequest {
             let type = eligiblePhotoType(probe: probe), !Task.isCancelled,
             let source = CGImageSourceCreateWithURL(
                 url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
-            CGImageSourceGetType(source) as String? == type.identifier,
-            CGImageSourceGetCount(source) == 1, CGImageSourceGetPrimaryImageIndex(source) == 0,
+            let identifier = CGImageSourceGetType(source) as String?, let actual = UTType(identifier)
+        else { return nil }
+        let limit = Int(min(256, max(width, height)).rounded(.up))
+        if type.conforms(to: .rawImage) {
+            guard actual.conforms(to: .rawImage) else { return nil }
+            return Self.embeddedThumbnail(source, limit: limit)
+        }
+        guard type == actual, CGImageSourceGetCount(source) == 1, CGImageSourceGetPrimaryImageIndex(source) == 0,
             let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
             let (columns, rows) = MediaFile.dimensions(info),
             columns <= 64_000_000 / rows, !Task.isCancelled
         else { return nil }
-        let limit = Int(min(256, max(width, height)).rounded(.up))
         return MediaFile.decodeThumbnail(source, at: 0, width: columns, height: rows, limit: limit)
+    }
+
+    // RAW 只取容器已有的小图。没有内嵌图就保留占位，不请求从原始图像生成。
+    static func embeddedThumbnail(_ source: CGImageSource, limit: Int) -> CGImage? {
+        guard (1...256).contains(limit), !Task.isCancelled, CGImageSourceGetCount(source) > 0 else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: false,
+            kCGImageSourceCreateThumbnailFromImageIfAbsent: false,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: limit,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+            !Task.isCancelled, max(image.width, image.height) <= limit
+        else { return nil }
+        return image
     }
 }

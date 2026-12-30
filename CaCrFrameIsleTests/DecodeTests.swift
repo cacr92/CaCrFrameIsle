@@ -1,4 +1,6 @@
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 import Testing
 @testable import CaCrFrameIsle
 
@@ -76,5 +78,47 @@ extension PreviewTests {
         let deadline = ContinuousClock.now + .seconds(4)
         while await !decoder.hasWaiter && ContinuousClock.now < deadline { await Task.yield() }
         try #require(await decoder.hasWaiter)
+    }
+}
+
+extension PreviewTests {
+    @Test func embeddedThumbnailRequiresAnExistingPreview() throws {
+        let context = try #require(
+            CGContext(
+                data: nil, width: 640, height: 320, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let photo = try #require(context.makeImage())
+        // 用 ImageIO 支持写入内嵌小图的容器验证提取边界，RAW 类型检查另测。
+        for embed in [false, true] {
+            let data = NSMutableData()
+            let output = try #require(
+                CGImageDestinationCreateWithData(
+                    data, UTType.jpeg.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(output, photo, [kCGImageDestinationEmbedThumbnail: embed] as CFDictionary)
+            try #require(CGImageDestinationFinalize(output))
+            let source = try #require(CGImageSourceCreateWithData(data, nil))
+            #expect(ThumbnailRequest.embeddedThumbnail(source, limit: 257) == nil)
+            let result = ThumbnailRequest.embeddedThumbnail(source, limit: 80)
+            if embed {
+                let thumbnail = try #require(result)
+                #expect(thumbnail.width <= 80 && thumbnail.height <= 40)
+            } else {
+                #expect(result == nil)
+            }
+        }
+    }
+
+    @Test func rawFallbackRejectsDisguisedFilesAndOverBudgetInputs() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".dng")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let original = try Data(contentsOf: ViewerFixtures.file("01-photo.png"))
+        try original.write(to: url)
+        let type = try #require(try url.resourceValues(forKeys: [.contentTypeKey]).contentType)
+        #expect(type.conforms(to: .rawImage))
+        let request = ThumbnailRequest(url: url, scale: 2)
+        #expect(await request.localPhotoThumbnail() == nil)
+        let oversized = await request.localPhotoThumbnail { _ in 64 * 1024 * 1024 + 1 }
+        #expect(oversized == nil)
+        #expect(try Data(contentsOf: url) == original)
     }
 }
