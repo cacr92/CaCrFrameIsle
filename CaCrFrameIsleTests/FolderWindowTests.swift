@@ -20,6 +20,19 @@ extension FolderCatalogTests {
                 let entry = try #require(catalog.entries.first)
                 #expect(catalog.entries.count == 1 && catalog.lastFolder == entry.id)
                 #expect(first.visible.count == 1 && second.visible.count == 1)
+                for browser in [first, second] {
+                    #expect(browser.library?.sources.first?.entry.id == entry.id)
+                    let child = left.appending(path: "新子目录", directoryHint: .isDirectory)
+                    try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
+                    try Data().write(to: child.appending(path: "新增.jpg"))
+                    browser.refresh()
+                    try await finish(browser)
+                    #expect(catalog.trees[left.path]?.nodes.count == 2)
+                    try FileManager.default.removeItem(at: child)
+                    browser.refresh()
+                    try await finish(browser)
+                    #expect(catalog.trees[left.path]?.nodes.count == 1)
+                }
                 #expect(first.selected?.url == second.selected?.url)
                 #expect(first.selected?.folderAccess !== second.selected?.folderAccess)
                 #expect(first.openError == nil && second.openError == nil)
@@ -43,9 +56,10 @@ extension FolderCatalogTests {
                 try #require(first.request), known: [], bookmarks: catalog.bookmarks)
             let later = try await FolderScan.read(
                 try #require(second.request), known: [], bookmarks: catalog.bookmarks)
-            try #require(catalog.apply(earlier, basedOn: [], restoring: false))
+            try #require(catalog.apply(earlier, basedOn: [], restoring: false) != nil)
             let shared = try #require(catalog.entries.last)
-            try #require(catalog.apply(later, basedOn: [], restoring: false))
+            let merged = try #require(catalog.apply(later, basedOn: [], restoring: false))
+            #expect(merged.sources.first?.entry.id == shared.id)
             try #require(catalog.entries.map(\.path) == [left.path, right.path, third.path])
             #expect(catalog.entries[1] == shared)
             #expect(catalog.lastFolder == nil)
@@ -312,7 +326,7 @@ extension FolderCatalogTests {
             let request = BrowserModel.OpenRequest(urls: Array(urls.prefix(count)), directories: true)
             let scan = try await FolderScan.read(request, known: [], bookmarks: catalog.bookmarks)
             try #require(scan.library.items.count == 1 && scan.updates.count == count)
-            try #require(catalog.apply(scan, basedOn: [], restoring: false))
+            try #require(catalog.apply(scan, basedOn: [], restoring: false) != nil)
             let known = catalog.entries
             try #require(known.map(\.path) == request.urls.map(\.path))
             // 只测主执行器提交，不含目录 I/O。不同机器、消毒器之间不设固定耗时门槛。
@@ -321,11 +335,11 @@ extension FolderCatalogTests {
                 let start = ContinuousClock.now
                 let applied = catalog.apply(scan, basedOn: known, restoring: false)
                 samples.append(start.duration(to: .now))
-                #expect(applied && catalog.entries == known)
+                #expect(applied != nil && catalog.entries == known)
             }
             print("FolderCatalog.apply count=\(count) median=\(samples.sorted()[2])")
             catalog.remove(known[count / 2])
-            #expect(!catalog.apply(scan, basedOn: known, restoring: false))
+            #expect(catalog.apply(scan, basedOn: known, restoring: false) == nil)
             #expect(catalog.entries.count == count - 1)
         }
     }

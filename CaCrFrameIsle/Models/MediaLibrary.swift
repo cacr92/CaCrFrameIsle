@@ -190,13 +190,19 @@ struct MediaLibrary: Sendable, Identifiable {
     let combined: Bool
     // 目录来源随窗口快照保存，空目录也保留已取得的访问权限。
     struct Source: Sendable {
-        let entry: SavedFolder
+        var entry: SavedFolder
         let access: MediaFile?
         let contents: FolderTree.Contents
     }
-    let sources: [Source]
+    private(set) var sources: [Source]
     private let origins: [URL: String]
     let showsOrigins: Bool
+
+    mutating func adoptEntries(_ entries: [UUID: SavedFolder]) {
+        for index in sources.indices {
+            if let entry = entries[sources[index].entry.id] { sources[index].entry = entry }
+        }
+    }
 
     init(id: UUID, sources: [Source]) {
         if sources.count == 1, let source = sources.first {

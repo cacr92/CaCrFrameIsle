@@ -142,14 +142,14 @@ final class FolderCatalog {
         return saved.allSatisfy { current[$0.id] == $0 }
     }
 
-    func apply(_ scan: FolderScan, basedOn known: [SavedFolder], restoring: Bool) -> Bool {
+    func apply(_ scan: FolderScan, basedOn known: [SavedFolder], restoring: Bool) -> MediaLibrary? {
         guard !scan.updates.isEmpty else {
             refreshStatus(scan.library, basedOn: known)
-            return true
+            return scan.library
         }
         // 另一窗口可能已移除或重新授权了正在解析的目录。
         let changed = Set(scan.updates.map(\.id)).union(scan.aliases.keys)
-        guard containsAll(known.filter { changed.contains($0.id) }) else { return false }
+        guard containsAll(known.filter { changed.contains($0.id) }) else { return nil }
         var next = entries.filter { scan.aliases[$0.id] == nil }
         var positions = Dictionary(uniqueKeysWithValues: next.indices.map { (next[$0].id, $0) })
         let originalIDs = Set(known.map(\.id))
@@ -158,10 +158,12 @@ final class FolderCatalog {
         let added = Dictionary(
             uniqueKeysWithValues: next.filter { !knownPaths.contains($0.path) }.map { ($0.path, $0) })
         var aliases = scan.aliases
+        var adopted = [UUID: SavedFolder]()
         for entry in scan.updates {
             if let current = added[entry.path], current.id != entry.id {
                 guard !originalIDs.contains(entry.id), current.directoryID == entry.directoryID
-                else { return false }
+                else { return nil }
+                adopted[entry.id] = current
                 aliases[entry.id] = current.id
                 continue
             }
@@ -172,9 +174,11 @@ final class FolderCatalog {
                 next.append(entry)
             }
         }
-        guard Set(next.map(\.path)).count == next.count else { return false }
+        guard Set(next.map(\.path)).count == next.count else { return nil }
         commit(next, aliases: aliases, scan: scan, restoring: restoring)
-        return true
+        var library = scan.library
+        if !adopted.isEmpty { library.adoptEntries(adopted) }
+        return library
     }
 
     private func commit(_ next: [SavedFolder], aliases: [UUID: UUID], scan: FolderScan, restoring: Bool) {
