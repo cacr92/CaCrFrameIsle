@@ -70,7 +70,7 @@ verify_assets() {
 }
 
 {
-    echo '适用于 macOS 14 及以上版本，支持 Apple 芯片和 Intel Mac。'
+    echo '仅适用于搭载 Apple 芯片（ARM64）且运行 macOS 14 或更高版本的 Mac。'
     echo
     echo '本版本使用项目自签名证书，未经过 Apple 公证。DMG 和更新清单另有 Sparkle 签名。'
     echo

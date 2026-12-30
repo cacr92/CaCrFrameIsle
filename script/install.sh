@@ -34,7 +34,7 @@ if [[ -L "$target" ]]; then
     exit 1
 fi
 if [[ -e "$target" ]]; then
-    if ! codesign --verify --strict --all-architectures \
+    if ! codesign --verify --strict --arch arm64 \
         -R="identifier \"com.cacr.frameisle\" and certificate leaf = H\"$identity\"" "$target"; then
         echo "原应用的标识或签名不匹配，未替换 $target。" >&2
         exit 1

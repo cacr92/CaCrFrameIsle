@@ -13,6 +13,7 @@ packages:
     path: Config/Sparkle
 settings:
   base:
+    ARCHS: arm64
     SWIFT_VERSION: "6.0"
     SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
     SWIFT_STRICT_CONCURRENCY: complete
@@ -61,7 +62,7 @@ targets:
             exec "$SRCROOT/script/prepare-release.sh"
           fi
     postBuildScripts:
-      - name: 校验并嵌入 libmpv 双架构运行库
+      - name: 校验并嵌入 libmpv ARM64 运行库
         shell: /bin/bash
         basedOnDependencyAnalysis: false
         showEnvVars: false

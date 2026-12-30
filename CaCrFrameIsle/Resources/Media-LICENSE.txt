@@ -14,7 +14,7 @@ IINA PlayerCore.setAudioEq(fromGains:) (GPL-3.0).
 Copyright © 2016 lhc and IINA contributors
 https://github.com/iina/iina/blob/v1.5.2/iina/PlayerCore.swift#L1690-L1699
 
-下列文件名和 SHA-256 对应本项目重签名前的原始通用动态库。
+下列文件名和 SHA-256 对应提取 ARM64 架构并重新签名前的原始通用动态库。
 8db1f0003bade63af9dbbdf58eeb309acbdfce71d5edf4ae5cfa3bdb1c9f7bb8  libarchive.13.dylib
 921275bfb74dde8768377c40577f5e8063b8aa32036dd318b066bcfcbcf36fe3  libass.9.dylib
 b6ee57c077e7cab420e79acc4889cd4389c4fb8d1cddc4400936dfd35cdf2a9c  libavcodec.63.dylib

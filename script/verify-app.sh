@@ -7,7 +7,7 @@ plist="$app/Contents/Info.plist"
 binary="$app/Contents/MacOS/$name"
 version=$("$(dirname "$0")/version.sh")
 requirement='identifier "com.cacr.frameisle"'
-verify_nested=(codesign --verify --strict --all-architectures)
+verify_nested=(codesign --verify --strict --arch arm64)
 local_signing=false
 if [[ $# == 2 ]]; then
     [[ "$2" =~ ^[[:xdigit:]]{40}$ ]] || { echo '签名身份指纹无效。' >&2; exit 1; }
@@ -15,7 +15,7 @@ if [[ $# == 2 ]]; then
     verify_nested+=(-R="certificate leaf = H\"$2\"")
     local_signing=true
 fi
-codesign --verify --strict --all-architectures --deep -R="$requirement" "$app"
+codesign --verify --strict --arch arm64 --deep -R="$requirement" "$app"
 
 [[ -x "$binary" && -s "$app/Contents/Resources/AppIcon.icns" ]] || {
     echo "缺少可执行文件或白底图标 · $app" >&2
@@ -36,41 +36,39 @@ framework="$app/Contents/Frameworks/Sparkle.framework"
 sparkle="$framework/Versions/B"
 [[ -s "$app/Contents/Resources/Sparkle-LICENSE.txt" ]] || { echo '缺少 Sparkle 许可。' >&2; exit 1; }
 [[ -s "$app/Contents/Resources/Media-LICENSE.txt" ]] || { echo "缺少视频组件许可。" >&2; exit 1; }
+verify_runtime() {
+    codesign -dvv --arch arm64 "$1" 2>&1 | grep -E '^CodeDirectory .*flags=.*runtime' >/dev/null ||
+        { echo "$1 缺少 arm64 架构或强化运行时。" >&2; exit 1; }
+}
+
+verify_arm64_binary() {
+    [[ $(lipo -archs "$1") == arm64 ]] || { echo "$1 必须是单一 arm64 架构。" >&2; exit 1; }
+}
+
 for item in "$framework" "$sparkle/Autoupdate" "$sparkle/Updater.app" "$sparkle/XPCServices/"{Installer,Downloader}.xpc; do
     "${verify_nested[@]}" "$item"
-    for arch in arm64 x86_64; do
-        codesign -dvv --arch "$arch" "$item" 2>&1 | grep -E '^CodeDirectory .*flags=.*runtime' >/dev/null ||
-            { echo "$item 缺少 $arch 架构或强化运行时。" >&2; exit 1; }
-    done
+    verify_runtime "$item"
 done
 
 while read -r _ library; do
     file="$app/Contents/Frameworks/$library"
-    archs=$(lipo -archs "$file")
-    [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]] || exit 1
+    verify_arm64_binary "$file"
     "${verify_nested[@]}" "$file"
-    for arch in arm64 x86_64; do
-        codesign -dvv --arch "$arch" "$file" 2>&1 | grep -E '^CodeDirectory .*flags=.*runtime' >/dev/null ||
-            { echo "$library 缺少 $arch 强化运行时。" >&2; exit 1; }
-    done
+    verify_runtime "$file"
 done < "$(dirname "$0")/../Config/MPV/libraries.sha256"
 
-architectures=$(lipo -archs "$binary")
-for arch in arm64 x86_64; do
-    grep -qw "$arch" <<<"$architectures" || { echo "缺少 $arch 架构。" >&2; exit 1; }
-    codesign -dvv --arch "$arch" "$app" 2>&1 | grep -E '^CodeDirectory .*flags=.*runtime' >/dev/null ||
-        { echo "$arch 未启用强化运行时。" >&2; exit 1; }
-    # 逐个读取实际签名。关掉 Xcode 的默认注入后，沙盒和只读权限仍须存在。
-    codesign -d --arch "$arch" --entitlements - --xml "$app" 2>/dev/null |
-        plutil -convert json -o - - |
-        jq -e --argjson localSigning "$local_signing" '. == ({
-            "com.apple.security.app-sandbox": true,
-            "com.apple.security.files.bookmarks.app-scope": true,
-            "com.apple.security.files.user-selected.read-only": true,
-            "com.apple.security.temporary-exception.mach-lookup.global-name": [
-                "com.cacr.frameisle-spks", "com.cacr.frameisle-spki"
-            ]
-        } + if $localSigning then {"com.apple.security.cs.disable-library-validation": true} else {} end)' \
-        >/dev/null || { echo "$arch 的沙盒权限缺失或带有额外权限。" >&2; exit 1; }
-done
-echo "已验证 $name $version · arm64 + x86_64 · 强化运行时与只读沙盒 · $app"
+verify_arm64_binary "$binary"
+verify_runtime "$app"
+# 读取 arm64 实际签名，确保关闭默认权限注入后仍保留沙盒和只读访问。
+codesign -d --arch arm64 --entitlements - --xml "$app" 2>/dev/null |
+    plutil -convert json -o - - |
+    jq -e --argjson localSigning "$local_signing" '. == ({
+        "com.apple.security.app-sandbox": true,
+        "com.apple.security.files.bookmarks.app-scope": true,
+        "com.apple.security.files.user-selected.read-only": true,
+        "com.apple.security.temporary-exception.mach-lookup.global-name": [
+            "com.cacr.frameisle-spks", "com.cacr.frameisle-spki"
+        ]
+    } + if $localSigning then {"com.apple.security.cs.disable-library-validation": true} else {} end)' \
+    >/dev/null || { echo "arm64 的沙盒权限缺失或带有额外权限。" >&2; exit 1; }
+echo "已验证 $name $version · arm64 · 强化运行时与只读沙盒 · $app"

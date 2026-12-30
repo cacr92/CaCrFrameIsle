@@ -2,6 +2,12 @@
 
 本文件是唯一维护的项目规则。其他助手入口只写一行 `@AGENTS.md`。协作、文档、提交说明和面向用户的提示使用简体中文，产品名固定为 CaCrFrameIsle。保留已确认的白底图标和 GPL-3.0 许可。应用版本唯一来源是 [Config/Version.xcconfig](Config/Version.xcconfig) 中的 `MARKETING_VERSION`，按用户指示调整。
 
+## 支持平台
+
+- CaCrFrameIsle 仅支持搭载 Apple 芯片（ARM64）的 Mac，最低系统版本为 macOS 14。开发、静态分析、测试、性能验收、CI 和发布均以原生 `arm64` 为准。
+- 不支持 Intel Mac（x86-64）。无需构建、验证、维护或发布 `x86_64` Release，也无需制作通用安装包。缺少 Intel 架构不算测试遗漏或发布阻碍。
+- [工程配置](project.yml)将应用和测试目标的 `ARCHS` 固定为 `arm64`。Release 构建、归档和 DMG 内的主程序及视频动态库只包含 `arm64`。上游依赖可采用通用发行包，保留原始摘要与签名校验，按 ARM64 验收。
+
 ## 开始工作
 
 1. 先查 Git 状态、分支、远端和 worktree。并行任务使用隔离工作树。保留用户及其他任务的改动，提交前逐项核对差异，使用中文提交信息。
@@ -69,7 +75,7 @@
 ## 本机签名与安装
 
 - Debug、`make check` 和 CI 使用临时签名，不创建或导入证书。只有本机打包需要固定身份，首次用 `make setup-signing`。检查登录钥匙串中证书与私钥组成的身份，自签名身份可能不在 `security find-identity -v` 的列表中。缺失、重名或过期时停止打包，不降级签名、不调整系统信任。
-- Release 关闭 Xcode 默认权限注入，同时用 [权限文件](Config/CaCrFrameIsle.entitlements) 显式保留沙盒和用户所选文件只读访问。仅关闭注入会连同沙盒一起移除。用 [校验脚本](script/verify-app.sh) 读取架构清单，逐一核对 arm64 和 x86_64 的强化运行时、实际权限，并验证签名、图标与版本。
+- Release 关闭 Xcode 默认权限注入，同时用 [权限文件](Config/CaCrFrameIsle.entitlements) 显式保留沙盒和用户所选文件只读访问。仅关闭注入会连同沙盒一起移除。用 [校验脚本](script/verify-app.sh) 核对 ARM64 主程序及嵌入组件的签名和强化运行时，并验证主程序的实际沙盒权限、图标与版本。
 - `make package` 只签名 Release 副本，核对只读挂载的 DMG 后输出安装包和校验文件。仅在用户要求安装时运行 `make install`。安装前检查已有应用的路径、进程与签名，安装后用 `make verify-installed` 复核。不提交构建产物、私钥、证书或本机配置。
 - 更新说明记在 [变更记录](CHANGELOG.md) 的“未发布”下，不能据此改动版本。区分本机自签名、真实交互、跨机器验证、Developer ID 签名、公证与正式发布。
 

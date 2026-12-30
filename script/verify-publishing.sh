@@ -117,6 +117,8 @@ for CASE in stale tag draft higher equivalent late upload digest preview ok nume
     if [[ $CASE == ok || $CASE == preview || $CASE == numeric ]]; then
         if [[ $result != 0 ]] || ! grep -q -- '--method PATCH .*draft=false .*make_latest=true' requests ||
             grep -q -- '--method DELETE' requests; then cat "$CASE.log"; exit 1; fi
+        jq -e '.body | startswith("仅适用于搭载 Apple 芯片（ARM64）")' published.json >/dev/null ||
+            { echo '发布说明未标明仅支持 Apple 芯片。' >&2; exit 1; }
     else
         [[ $result != 0 ]] && ! grep -q -- '--method PATCH' requests || exit 1
         case $CASE in

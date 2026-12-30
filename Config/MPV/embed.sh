@@ -8,8 +8,7 @@ dest="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
 mkdir -p "$dest"
 while read -r _ name; do
     input="$cache/$name"
-    archs=$(lipo -archs "$input")
-    [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]] || exit 1
-    cp -X "$input" "$dest/$name"
+    # 原始通用库保留在校验缓存中，应用副本只嵌入 arm64。
+    lipo "$input" -thin arm64 -output "$dest/$name"
     codesign -f -s "${EXPANDED_CODE_SIGN_IDENTITY:--}" --options runtime --timestamp=none "$dest/$name"
 done < "$root/libraries.sha256"

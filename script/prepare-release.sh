@@ -3,7 +3,7 @@ set -euo pipefail
 [[ ${CONFIGURATION:-} == Release ]] || exit 0
 
 # 同时检查生效值，避免命令行或外部 xcconfig 悄悄覆盖发布设置。
-if [[ ${SWIFT_OPTIMIZATION_LEVEL:-} != -Osize || ${SWIFT_COMPILATION_MODE:-} != wholemodule ||
+if [[ ${ARCHS:-} != arm64 || ${SWIFT_OPTIMIZATION_LEVEL:-} != -Osize || ${SWIFT_COMPILATION_MODE:-} != wholemodule ||
       ${DEAD_CODE_STRIPPING:-} != YES || ${STRIP_INSTALLED_PRODUCT:-} != YES ||
       ${ASSETCATALOG_COMPILER_OPTIMIZATION:-} != space || ${COMPRESS_PNG_FILES:-} != YES ||
       ${STRIP_PNG_TEXT:-} != YES || ${OTHER_SWIFT_FLAGS:-} != *-vfsoverlay* ||

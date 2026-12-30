@@ -5,7 +5,7 @@
 
 <p align="center">
   在同一个窗口翻看多个文件夹里的图片和视频。<br>
-  <sub>macOS 14 及以上 · Apple 芯片与 Intel · 只读访问 · <a href="LICENSE">GPL-3.0</a></sub>
+  <sub>macOS 14 及以上 · 仅支持 Apple 芯片（ARM64） · 只读访问 · <a href="LICENSE">GPL-3.0</a></sub>
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@
 
 ## 本机安装
 
-1. 在 [GitHub Releases](https://github.com/cacr92/CaCrFrameIsle/releases/latest) 的 **Assets** 中下载 `CaCrFrameIsle-<版本>.dmg`。Apple 芯片和 Intel Mac 使用同一个安装包。
+1. 在 [GitHub Releases](https://github.com/cacr92/CaCrFrameIsle/releases/latest) 的 **Assets** 中下载 `CaCrFrameIsle-<版本>.dmg`。安装包仅适用于搭载 Apple 芯片（ARM64）的 Mac，不支持 Intel Mac（x86-64）。
 2. 退出正在运行的旧版，双击打开 DMG，把 **CaCrFrameIsle** 拖到「应用程序」。
 3. 弹出磁盘映像，从「应用程序」启动。点「添加文件夹…」就能开始浏览，无需导入图库。
 
@@ -190,9 +190,9 @@ CaCrFrameIsle 在沙盒内只读访问你选择的文件和文件夹。扫描会
 
 ### 从源码构建
 
-在 Mac 上安装完整的 Xcode 和 Homebrew。Xcode 需包含 macOS 26 或更新的 SDK，并支持 Swift 6、Swift Testing、测试枚举和 `xcresulttool get test-results`。进入仓库根目录后执行下列命令，首次构建需要联网下载 [Sparkle](Config/Sparkle/Package.swift) 和[视频依赖](Config/MPV/prepare.sh)。
+在搭载 Apple 芯片的 Mac 上安装完整的 Xcode 和 Homebrew，并使用原生 ARM64 环境构建和测试。Xcode 需包含 macOS 26 或更新的 SDK，并支持 Swift 6、Swift Testing、测试枚举和 `xcresulttool get test-results`。进入仓库根目录后执行下列命令，首次构建需要联网下载 [Sparkle](Config/Sparkle/Package.swift) 和[视频依赖](Config/MPV/prepare.sh)。
 
-视频依赖固定为 [IINA 1.5.2 通用发行包](https://github.com/iina/iina/releases/tag/v1.5.2) 中的 44 个动态库。构建脚本校验磁盘映像和 7-Zip 解包工具的 SHA-256，只提取动态库并逐一核对[原始摘要](Config/MPV/libraries.sha256)，再由应用构建阶段嵌入和签名。已有相同版本的库目录可通过环境变量 `FRAMEISLE_MPV_LIBS` 指定。运行应用无需另装 IINA、mpv、FFmpeg 或解包工具。
+视频依赖固定为 [IINA 1.5.2 通用发行包](https://github.com/iina/iina/releases/tag/v1.5.2) 中的 44 个动态库。构建脚本校验磁盘映像和 7-Zip 解包工具的 SHA-256，只提取动态库并逐一核对[原始摘要](Config/MPV/libraries.sha256)，构建时仅提取 ARM64 部分，嵌入应用并重新签名。已有相同版本的库目录可通过环境变量 `FRAMEISLE_MPV_LIBS` 指定。运行应用无需另装 IINA、mpv、FFmpeg 或解包工具。
 
 [播放桥接](CaCrFrameIsle/Playback)只从应用包加载 libmpv，禁用用户配置、脚本、文件引用、相邻文件自动加载和内核自己的历史记录。画面优先通过 VideoToolbox、OpenGL 和 IOSurface 输出，无法创建加速上下文时使用软件渲染。输出按窗口像素尺寸调整，GPU 长边上限 4096，软件渲染上限 1920，每个尺寸的像素缓冲池最多 5 个缓冲区。封面与时长共用串行读取，最多缓存 24 张 256 像素以内的封面。
 
@@ -201,7 +201,7 @@ make setup
 make debug
 ```
 
-`make setup` 安装 [Brewfile](Brewfile) 中的工具。`make debug` 只构建当前架构的应用，不启动窗口，也不需要固定签名身份。生成的应用位于 `.build/Build/Products/Debug/CaCrFrameIsle.app`。手动运行开发版可用 `make run`，它会先退出当前工作树中正在运行的 Debug 实例。
+`make setup` 安装 [Brewfile](Brewfile) 中的工具。`make debug` 只构建 ARM64 应用，不启动窗口，也不需要固定签名身份。生成的应用位于 `.build/Build/Products/Debug/CaCrFrameIsle.app`。手动运行开发版可用 `make run`，它会先退出当前工作树中正在运行的 Debug 实例。
 
 [App](CaCrFrameIsle/App) 管理窗口、菜单和更新，[Models](CaCrFrameIsle/Models) 管理文件夹、选中项和媒体读取，[Views](CaCrFrameIsle/Views) 负责侧栏、预览和信息面板。修改目标、源码目录或构建配置后，用 `make generate` 从 [project.yml](project.yml) 重新生成工程和共享 Scheme，并一起提交。
 
@@ -223,7 +223,7 @@ make debug
 | `make ubsan` | 检查已插桩的原生代码中的未定义行为，例如无效移位、未对齐访问 |
 | `make malloc` | 复用普通测试包，仅给该组宿主开启 MallocScribble 和 MallocGuardEdges |
 | `make test-all` | 一次排队，顺序执行 unit、ui、test、asan、tsan、ubsan、malloc |
-| `make release` | 构建并校验 arm64 与 x86_64 通用应用 |
+| `make release` | 构建并校验 ARM64 应用 |
 | `make check` | 顺序执行 lint、debug、analyze、test 和 release，不安装应用 |
 | `make quality` | 版本 CI 与本机完整验证，顺序执行 lint、debug、analyze、test-all 和 release |
 
@@ -305,6 +305,8 @@ make package
 <details>
 <summary>优化、混淆与构建检查</summary>
 
+[工程配置](project.yml)将应用和测试目标固定为 `arm64`。开发验证、CI、Release 归档和 DMG 验收均只覆盖 ARM64，不提供 Intel 版或通用安装包。
+
 [Release.xcconfig](Config/Release.xcconfig) 只应用于应用目标的 Release 构建与归档。Swift 使用全模块编译和 `-Osize`，链接时删除无用代码并剥离符号。资源目录优先节省空间，开启 PNG 压缩和文本清理。DMG 使用 UDZO 压缩。
 
 Release 排除 `#if DEBUG` 分支，关闭调试动态库、测试支持、预览、断言和覆盖率。编译前检查 `CLANG_COVERAGE_MAPPING` 和 `SWIFT_SERIALIZE_DEBUGGING_OPTIONS` 均为 `NO`。共享 Scheme 不全局启用覆盖率，由测试脚本显式传入 `-enableCodeCoverage YES`，以免覆盖 Release 设置。
@@ -315,7 +317,7 @@ Release 排除 `#if DEBUG` 分支，关闭调试动态库、测试支持、预�
 
 接入 App Intents 时，需移除 [project.yml](project.yml) 和 Release 配置中的 `LM_SKIP_METADATA_EXTRACTION`，复核测试宿主的注册逻辑和构建检查，再运行 `make generate` 与 `make check`。
 
-`make lint` 检查构建、归档和测试目标的生效设置。`make release` 核对生成阶段、编译参数、[应用内容](script/verify-release.sh)及[各架构签名与权限](script/verify-app.sh)。[打包脚本](script/package.sh) 会重新构建、签署副本并只读挂载 DMG 复查。遇到警告或错误时停止，构建日志见 `.build/reports/debug.log` 和 `.build/reports/release.log`。
+`make lint` 检查构建、归档和测试目标的生效设置。`make release` 核对生成阶段、编译参数、[应用内容](script/verify-release.sh)及[ARM64 签名与权限](script/verify-app.sh)。[打包脚本](script/package.sh) 会重新构建、签署副本并只读挂载 DMG 复查。遇到警告或错误时停止，构建日志见 `.build/reports/debug.log` 和 `.build/reports/release.log`。
 
 </details>
 
@@ -332,7 +334,7 @@ GitHub 发布包和本机包使用不同的自签名证书，均没有 Apple Tea
 
 1. 选择未发布过的更高版本号，更新版本文件和[变更记录](CHANGELOG.md)。[发布说明](script/release-notes.sh)优先取同版本小节，没有时取「未发布」。
 2. 工作流比较整次推送前后的版本值。只改注释、空白或在同一次推送中改回原值会跳过构建。版本回退仍会触发检查，已有标签和附件不会被覆盖。
-3. `make quality` 通过后，发布任务在独立的 macOS 运行器上构建通用应用，签署服务、框架、应用和 DMG，再用 Sparkle 签署 DMG 和更新清单，并用应用内公钥验签。
+3. `make quality` 通过后，发布任务在独立的 Apple 芯片 macOS 运行器上构建 ARM64 应用，签署服务、框架、应用和 DMG，再用 Sparkle 签署 DMG 和更新清单，并用应用内公钥验签。
 4. [发布脚本](script/publish-release.sh) 创建草稿，上传 `appcast.xml`、DMG 和 SHA-256 文件，核对文件名、状态、大小、摘要和主分支版本，再发布并复核标签和附件。上传失败时只清理本次创建的草稿。
 
 发布任务串行执行，只有它具备仓库内容写权限。将 GitHub 的 `release` 环境限制为 `main`，并配置以下密钥。

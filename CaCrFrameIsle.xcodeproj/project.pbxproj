@@ -459,7 +459,7 @@
 				76CA235014CDEB922648DA55 /* Sources */,
 				C3259107FDFCAC18227E9937 /* Resources */,
 				8DA98E1A2786EA7D99AE1CE5 /* Frameworks */,
-				F067A91E16FB23719DEC10CA /* 校验并嵌入 libmpv 双架构运行库 */,
+				CCB89DDFA5803C80C6C245A9 /* 校验并嵌入 libmpv ARM64 运行库 */,
 			);
 			buildRules = (
 			);
@@ -581,7 +581,7 @@
 			shellPath = /bin/bash;
 			shellScript = "# 宿主机只在调度器的独立构建副本执行 build-for-testing。测试进程另有硬件校验。\nif [[ ${FRAMEISLE_BUILD_ONLY:-} == YES && $(cd \"$SRCROOT\" && pwd -P) =~ ^/Volumes/data/CaCrBuild/tmp/[a-f0-9]{32}/CaCrFrameIsle$ ]]; then\n    exit 0\nfi\nif [[ ! $(/usr/sbin/sysctl -n hw.model) =~ ^VirtualMac[0-9]+,[0-9]+$ ]] ||\n   [[ ${FRAMEISLE_GITHUB_HOSTED:-} != YES && ! $(cd \"$SRCROOT\" && pwd -P) =~ ^/private/tmp/macos-tests\\.cacrframeisle\\.[a-zA-Z0-9]+$ ]]; then\n    echo 'error: 请通过 make test 在共享测试机中运行，禁止占用当前桌面。' >&2\n    exit 2\nfi\n";
 		};
-		F067A91E16FB23719DEC10CA /* 校验并嵌入 libmpv 双架构运行库 */ = {
+		CCB89DDFA5803C80C6C245A9 /* 校验并嵌入 libmpv ARM64 运行库 */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -591,7 +591,7 @@
 			);
 			inputPaths = (
 			);
-			name = "校验并嵌入 libmpv 双架构运行库";
+			name = "校验并嵌入 libmpv ARM64 运行库";
 			outputFileListPaths = (
 			);
 			outputPaths = (
@@ -744,6 +744,7 @@
 			baseConfigurationReference = B0DE98A198D9FF3A572BAE0C /* Version.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_COVERAGE_MAPPING = YES;
@@ -817,6 +818,7 @@
 			baseConfigurationReference = B0DE98A198D9FF3A572BAE0C /* Version.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
