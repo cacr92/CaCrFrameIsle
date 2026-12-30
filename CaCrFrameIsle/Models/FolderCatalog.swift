@@ -88,6 +88,7 @@ struct FolderBookmarks: Sendable {
 @MainActor @Observable
 final class FolderCatalog {
     private static let key = "savedFolders.v1"
+    let dragScope = UUID()
     private(set) var entries: [SavedFolder] = [] {
         didSet { updateNames() }
     }
@@ -199,6 +200,28 @@ final class FolderCatalog {
             lastFolder = scan.library.folder == nil ? nil : scan.updates.first.map { aliases[$0.id] ?? $0.id }
         }
         if changedEntries || previousFolder != lastFolder { save() }
+    }
+
+    // 使用放下时的标识重新查位置，避免其他窗口的添加、移除或排序使旧下标失效。
+    @discardableResult
+    func move(_ id: UUID, to target: UUID) -> Bool {
+        guard id != target, let from = entries.firstIndex(where: { $0.id == id }),
+            let destination = entries.firstIndex(where: { $0.id == target })
+        else { return false }
+        var next = entries
+        let moved = next.remove(at: from)
+        next.insert(moved, at: destination)
+        entries = next
+        save()
+        return true
+    }
+
+    @discardableResult
+    func move(_ id: UUID, by step: Int) -> Bool {
+        guard step == -1 || step == 1, let index = entries.firstIndex(where: { $0.id == id }),
+            entries.indices.contains(index + step)
+        else { return false }
+        return move(id, to: entries[index + step].id)
     }
 
     func remove(_ entry: SavedFolder) {

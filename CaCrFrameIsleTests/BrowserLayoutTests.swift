@@ -353,3 +353,40 @@ extension ViewerTests {
         }
     }
 }
+
+extension ViewerTests {
+    @Test func folderDragMovesTheRootAndKeepsItsSubtree() async throws {
+        try await withFolderSidebar { browser, host in
+            let catalog = browser.folders
+            let entries = catalog.entries
+            try #require(entries.count == 3)
+            let source = FolderDrag(scope: catalog.dragScope, id: entries[0].id)
+            let target = entries[2].id
+            let provider = NSItemProvider()
+            provider.register(source)
+            let token: FolderDrag = try await withCheckedThrowingContinuation { continuation in
+                _ = provider.loadTransferable(type: FolderDrag.self) { continuation.resume(with: $0) }
+            }
+            let foreign = FolderDrag(scope: UUID(), id: source.id)
+            #expect(!FolderDrag.drop([foreign], on: target, in: catalog))
+            #expect(!FolderDrag.drop([token, token], on: target, in: catalog))
+            #expect(!FolderDrag.drop([token], on: source.id, in: catalog))
+            #expect(!FolderDrag.drop([token], on: UUID(), in: catalog))
+            #expect(catalog.entries == entries)
+            try recordLayout(host, name: "SidebarSortable.png")
+            let selected = browser.selected?.url
+            try #require(FolderDrag.drop([token], on: target, in: catalog))
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(catalog.entries == [entries[1], entries[2], entries[0]])
+            #expect(browser.selected?.url == selected && browser.branch?.name == "日落")
+            try recordLayout(host, name: "SidebarOrdered.png")
+            let root = try #require(browser.sidebarTree(for: entries[0]).nodes.first)
+            browser.folderExpansion.toggle(root, in: entries[0])
+            try #require(FolderDrag.drop([token], on: entries[1].id, in: catalog))
+            #expect(catalog.entries == entries && browser.request == nil)
+            #expect(browser.folderExpansion.hiddenBranches(in: entries[0]).contains(root.path))
+            catalog.remove(entries[0])
+            #expect(!FolderDrag.drop([token], on: target, in: catalog))
+        }
+    }
+}

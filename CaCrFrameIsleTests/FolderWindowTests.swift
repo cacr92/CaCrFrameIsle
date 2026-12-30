@@ -369,4 +369,31 @@ extension FolderCatalogTests {
             #expect(catalog.entries.count == count - 1)
         }
     }
+
+    @Test func folderOrderPersistsWithoutReplacingBookmarksOrWindowSelection() async throws {
+        try await withFolders { left, right, defaults in
+            let catalog = FolderCatalog(defaults: defaults)
+            let browser = BrowserModel(folders: catalog)
+            let other = BrowserModel(folders: catalog)
+            other.open([left], directories: true)
+            try await finish(other)
+            browser.open([right], directories: true)
+            try await finish(browser)
+            let first = try #require(catalog.entries.first)
+            let last = try #require(catalog.entries.last)
+            #expect(!catalog.move(first.id, by: -1) && !catalog.move(last.id, by: 1))
+            try #require(catalog.move(last.id, by: -1))
+            #expect(other.folders.entries == [last, first] && browser.library?.folder == right)
+            #expect(other.selected?.url == left.appending(path: "同名.jpg"))
+            #expect(browser.selected?.url == right.appending(path: "同名.jpg"))
+            let restored = FolderCatalog(defaults: defaults)
+            #expect(restored.entries == [last, first] && restored.lastFolder == last.id)
+            let reopened = BrowserModel(folders: restored)
+            reopened.restoreFolders()
+            try await finish(reopened)
+            #expect(reopened.library?.folder == right)
+            try #require(catalog.move(last.id, by: 1))
+            #expect(FolderCatalog(defaults: defaults).entries == [first, last])
+        }
+    }
 }

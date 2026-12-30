@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct FolderSidebar: View {
     let browser: BrowserModel
@@ -112,6 +113,23 @@ struct FolderSidebar: View {
     }
 }
 
+// 拖动只在当前进程和同一份目录列表内有效，不传出磁盘路径、书签或文件内容。
+struct FolderDrag: Codable, Transferable, Sendable {
+    let scope: UUID
+    let id: UUID
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: UTType(exportedAs: "com.cacr.frameisle.folder-order"))
+            .visibility(.ownProcess)
+    }
+
+    @MainActor
+    static func drop(_ items: [Self], on target: UUID, in catalog: FolderCatalog) -> Bool {
+        guard items.count == 1, let source = items.first, source.scope == catalog.dragScope else { return false }
+        return catalog.move(source.id, to: target)
+    }
+}
+
 private struct FolderRow: View {
     let browser: BrowserModel
     let entry: SavedFolder?
@@ -122,6 +140,8 @@ private struct FolderRow: View {
     private var isRoot: Bool { (node?.depth ?? 0) == 0 }
     private var title: String { isRoot ? entry?.name ?? "全部文件夹" : node?.name ?? "" }
     @State private var hovered = false
+    @State private var targeted = false
+    private var canMove: Bool { isRoot && entry != nil && browser.folders.entries.count > 1 }
     @Environment(\.colorScheme) private var scheme
 
     private var symbol: String {
@@ -136,6 +156,29 @@ private struct FolderRow: View {
     }
 
     var body: some View {
+        if canMove, let entry {
+            row
+                .contentShape(Rectangle())
+                .draggable(FolderDrag(scope: browser.folders.dragScope, id: entry.id)) {
+                    Label(title, systemImage: "folder.fill").padding(8)
+                }
+                .overlay {
+                    if targeted {
+                        RoundedRectangle(cornerRadius: 9)
+                            .strokeBorder(Color.accentColor, lineWidth: 2)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .dropDestination(
+                    for: FolderDrag.self,
+                    action: { items, _ in FolderDrag.drop(items, on: entry.id, in: browser.folders) },
+                    isTargeted: { targeted = $0 })
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 2) {
             if let entry, let node, node.hasChildren {
                 let action = collapsed ? "展开" : "收起"
@@ -197,6 +240,15 @@ private struct FolderRow: View {
             .buttonStyle(.plain)
             .help(helpText)
             .accessibilityAddTraits(selected ? .isSelected : [])
+            if canMove {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18, height: 30)
+                    .contentShape(Rectangle())
+                    .accessibilityLabel("拖动调整文件夹顺序")
+                    .help("拖到另一个根文件夹的位置，或右键选择上移、下移")
+            }
             if isRoot, let entry {
                 Menu("文件夹选项", systemImage: "ellipsis") {
                     folderActions(entry)
@@ -246,6 +298,13 @@ private struct FolderRow: View {
         disclosureAction(entry)
         if entry.status == .unavailable || entry.status == .notSaved {
             Button("重新添加文件夹…", systemImage: "folder.badge.plus") { browser.choose(.folder) }
+        }
+        if canMove {
+            Divider()
+            Button("上移", systemImage: "arrow.up") { browser.folders.move(entry.id, by: -1) }
+                .disabled(browser.folders.entries.first?.id == entry.id)
+            Button("下移", systemImage: "arrow.down") { browser.folders.move(entry.id, by: 1) }
+                .disabled(browser.folders.entries.last?.id == entry.id)
         }
         Divider()
         Button("从列表移除", systemImage: "minus.circle") { browser.forget(entry) }
