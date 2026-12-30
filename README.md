@@ -214,7 +214,7 @@ make debug
 | `make asan` / `make tsan` | 分别检查内存访问错误和数据竞争 |
 | `make test-all` | 一次排队，顺序执行 unit、ui、test、asan、tsan |
 | `make release` | 构建并校验 arm64 与 x86_64 通用应用 |
-| `make check` | 顺序执行 lint、debug、test 和 release，不安装应用 |
+| `make check` | 顺序执行 lint、debug、test 和 release。本机的 lint、debug、release 分别排队，test 自行调度，不安装应用 |
 
 ### 测试分工
 

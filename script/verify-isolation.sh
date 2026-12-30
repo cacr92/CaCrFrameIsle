@@ -35,6 +35,14 @@ STUB
 chmod +x "$stub/macos-test-vm" "$stub/xcodebuild" "$stub/cacr-build"
 export PATH="$stub:$PATH"
 unset MACOS_TEST_PROJECT MACOS_TEST_RUNNER MACOS_TEST_RESULTS GITHUB_ACTIONS RUNNER_ENVIRONMENT
+# 只展开聚合入口，避免静态检查实际递归执行构建。测试阶段必须在锁外。
+make -n check MAKE=check-step > "$stub/steps"
+diff -u - "$stub/steps" <<'STEPS'
+cacr-build run -- check-step lint
+cacr-build run -- check-step debug
+check-step test
+cacr-build run -- check-step release
+STEPS
 for mode in unit ui test asan tsan test-all; do
     status=0
     ./script/check.sh "$mode" || status=$?

@@ -39,11 +39,20 @@ debug release:
 unit ui test test-all asan tsan:
 	/usr/bin/ruby script/test-arguments.rb $@
 
+# 本机只为宿主机阶段持有构建锁。测试入口自行构建并在入队前释放锁。
+CHECK_MAKE := $(MAKE)
+HOST_MAKE := cacr-build run -- $(MAKE)
+ifeq ($(GITHUB_ACTIONS):$(RUNNER_ENVIRONMENT),true:github-hosted)
+ifneq ($(filter VirtualMac%,$(shell /usr/sbin/sysctl -n hw.model)),)
+HOST_MAKE := $(MAKE)
+endif
+endif
+
 check:
-	$(MAKE) lint
-	$(MAKE) debug
-	$(MAKE) test
-	$(MAKE) release
+	$(HOST_MAKE) lint
+	$(HOST_MAKE) debug
+	$(CHECK_MAKE) test
+	$(HOST_MAKE) release
 
 package install:
 	./script/package.sh $@
