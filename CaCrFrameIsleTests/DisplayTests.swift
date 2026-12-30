@@ -75,6 +75,45 @@ extension ViewerTests {
 }
 
 extension PreviewTests {
+    @MainActor @Test func movingBetweenScalesPreservesPixelsAndCenter() async throws {
+        let result = try await MediaFile(ViewerFixtures.file("01-photo.png")).loadPreview()
+        guard case .photo(let image) = result.preview else {
+            Issue.record("缺少图片")
+            return
+        }
+        let view = PhotoScrollView(frame: CGRect(x: 0, y: 0, width: 240, height: 160))
+        let controls = PhotoControls()
+        view.controls = controls
+        view.show(image, originalSize: CGSize(width: 3072, height: 2048))
+        view.layoutSubtreeIfNeeded()
+        for pixels in [CGFloat(0.25), 0.5, 1, 2, 4] {
+            view.zoom(toPixelScale: pixels)
+            view.contentView.scroll(to: CGPoint(x: 650, y: 360))
+            let rect = view.contentView.bounds
+            view.updateBackingScale(2)
+            #expect(abs(view.magnification * 2 - pixels) < 0.001)
+            #expect(abs(rect.midX - view.contentView.bounds.midX) <= 2)
+            #expect(abs(rect.midY - view.contentView.bounds.midY) <= 2)
+            view.updateBackingScale(2)
+            #expect(abs(view.magnification * 2 - pixels) < 0.001)
+            view.updateBackingScale(1)
+            #expect(abs(view.magnification - pixels) < 0.001)
+        }
+        view.rotate()
+        view.zoom(toPixelScale: 1)
+        view.updateBackingScale(2)
+        await Task.yield()
+        #expect(view.magnification == 0.5)
+        #expect(controls.scale == 1 && controls.pixelLimit == 3072)
+        view.zoom(by: 100)
+        view.updateBackingScale(1)
+        #expect(view.magnification == view.maxMagnification)
+        view.fit()
+        let fit = view.magnification
+        view.updateBackingScale(2)
+        #expect(view.magnification == fit)
+    }
+
     @MainActor @Test func wheelFiltersModifiersAndInertiaAndBoundsTheDelta() async throws {
         let source = try ViewerFixtures.file("01-photo.png")
         let loaded = try await MediaFile(source).loadPreview()

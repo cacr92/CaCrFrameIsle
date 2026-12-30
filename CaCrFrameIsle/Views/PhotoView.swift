@@ -193,9 +193,28 @@ final class PhotoScrollView: NSScrollView {
         requestDetail()
     }
 
+    private var backingScale: CGFloat = 1
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window { updateBackingScale(window.backingScaleFactor) }
+    }
+
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        if sizing == .automatic { resizePhoto() }
+        if let window { updateBackingScale(window.backingScaleFactor) }
+    }
+
+    func updateBackingScale(_ scale: CGFloat) {
+        guard scale.isFinite, scale > 0, scale != backingScale else { return }
+        let previous = backingScale
+        backingScale = scale
+        if sizing == .manual {
+            // 文档坐标在换屏时不变。保留预览像素倍率，并围绕当前可见区中心换算。
+            zoom(by: previous / scale)
+        } else {
+            resizePhoto()
+        }
         requestDetail()
     }
 
@@ -220,7 +239,7 @@ final class PhotoScrollView: NSScrollView {
     private func requestDetail() {
         guard controls != nil, bounds.width > 0, bounds.height > 0 else { return }
         let length = max(canvas.width, canvas.height) * magnification
-        let limit = MediaFile.pixelLimit(for: length, scale: window?.backingScaleFactor ?? 1)
+        let limit = MediaFile.pixelLimit(for: length, scale: backingScale)
         let scale = magnification / nativeScale
         guard limit != requested || scale != reportedScale else { return }
         requested = limit
@@ -233,7 +252,7 @@ final class PhotoScrollView: NSScrollView {
         }
     }
 
-    private var nativeScale: CGFloat { 1 / (window?.backingScaleFactor ?? 1) }
+    private var nativeScale: CGFloat { 1 / backingScale }
 
     func zoom(toPixelScale scale: CGFloat) {
         zoom(by: scale * nativeScale / magnification)
