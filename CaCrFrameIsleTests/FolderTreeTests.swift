@@ -197,6 +197,38 @@ extension FolderCatalogTests {
         }
     }
 
+    @Test func sidebarPreservesTheSelectedURLAcrossScopesAndRefreshesTheCurrentRoot() async throws {
+        try await withFolders { left, right, _ in
+            let browser = BrowserModel()
+            let target = left.appending(path: "pic2.png")
+            try Data().write(to: left.appending(path: "pic1.png"))
+            try Data().write(to: target)
+            browser.open([left, right], directories: true)
+            try await finish(browser)
+            let entry = try #require(browser.folders.entries.first)
+            browser.select(target)
+            browser.browse(entry)
+            try await finish(browser)
+            #expect(browser.selected?.url == target)
+            browser.query = "pic"
+            browser.kind = .photo
+            browser.automaticRefresh = true
+            let previous = browser.library?.id
+            try Data().write(to: left.appending(path: "pic3.png"))
+            browser.browse(entry)
+            try await finish(browser)
+            #expect(browser.library?.id == previous && browser.automaticRefresh)
+            #expect(browser.query == "pic" && browser.kind == .photo)
+            #expect(browser.selected?.url == target && browser.visible.count == 3)
+            browser.browse()
+            try await finish(browser)
+            #expect(browser.selected?.url == target && browser.library?.combined == true)
+            browser.browse(browser.folders.entries.last)
+            try await finish(browser)
+            #expect(browser.selected?.url == right.appending(path: "同名.jpg"))
+        }
+    }
+
     @Test func retryFromChildReadsTheRecoveredRootAgain() async throws {
         try await withFolders { root, _, _ in
             let files = FileManager.default

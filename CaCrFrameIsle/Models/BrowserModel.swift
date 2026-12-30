@@ -238,7 +238,8 @@ final class BrowserModel {
                 return
             }
             trackArrivals(pending.automatic ? scan : nil)
-            display(result, branchPath: pending.branchPath)
+            let selection = pending.saved != nil && !pending.restoring ? selected?.url : nil
+            display(result, branchPath: pending.branchPath, selecting: selection)
             if !pending.automatic {
                 manualRefreshID = pending.refreshing.map { _ in pending.id }
                 openError = nil
@@ -251,7 +252,7 @@ final class BrowserModel {
         }
     }
 
-    func display(_ result: MediaLibrary, branchPath: String? = nil) {
+    func display(_ result: MediaLibrary, branchPath: String? = nil, selecting url: URL? = nil) {
         if library?.id != result.id { paging.reset() }
         if let previous = library, previous.id == result.id {
             branch = result.combined ? nil : result.sources.first?.contents.tree.branch(at: branch?.path)
@@ -266,7 +267,7 @@ final class BrowserModel {
             branch = result.combined ? nil : result.sources.first?.contents.tree.branch(at: branchPath)
             library = result
             visible = branch.map { Array(result.items[$0.range]) } ?? result.items
-            index = visible.indices.first
+            index = url.flatMap { url in visible.firstIndex { $0.url == url } } ?? visible.indices.first
         }
     }
 }
@@ -274,12 +275,18 @@ final class BrowserModel {
 extension BrowserModel {
     // 只使用当前窗口的快照。切换根目录时按书签重新读取，不能用另一窗口缓存的区间访问文件。
     private func selectBranch(_ path: String?, in entry: SavedFolder) -> Bool {
-        guard path != nil || branch != nil, let library,
-            library.folder?.standardizedFileURL.path == entry.path, let source = library.sources.first
+        guard let library, library.folder?.standardizedFileURL.path == entry.path,
+            let source = library.sources.first, source.entry.id == entry.id
         else { return false }
         let node = source.contents.tree.branch(at: path)
         guard path == nil || node != nil else { return false }
         if let request, request.refreshing == nil { finish(request) }
+        if path == nil && branch == nil {
+            guard source.entry.bookmark == entry.bookmark, source.entry.directoryID == entry.directoryID
+            else { return false }
+            refresh()
+            return true
+        }
         branch = node
         refilter()
         return true
