@@ -1,4 +1,5 @@
 import Darwin
+import os
 import SwiftUI
 import Testing
 @testable import CaCrFrameIsle
@@ -157,6 +158,34 @@ extension ViewerTests {
 }
 
 extension PreviewTests {
+    @Test(arguments: [1, 2])
+    func movieRejectsReplacementDuringMetadataRead(probeNumber: Int) async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bytes = try Data(contentsOf: ViewerFixtures.file("02-video.mp4"))
+        // 首次探测后换成不同长度的视频，轨道加载后则以相同长度原子替换。
+        let original = probeNumber == 1 ? bytes + Data([0, 0, 0, 8, 102, 114, 101, 101]) : bytes
+        try original.write(to: url)
+        let file = MediaFile(url)
+        try #require(try await file.loadPreview().details.bytes == Int64(original.count))
+        let calls = OSAllocatedUnfairLock(initialState: 0)
+        let probe: MediaFile.Probe = { path in
+            let size = try MediaFile.localSize(path)
+            let count = calls.withLock {
+                $0 += 1
+                return $0
+            }
+            if count == probeNumber { try bytes.write(to: path, options: .atomic) }
+            return size
+        }
+        await #expect(throws: MediaFile.PreviewFailure.unreadable) {
+            _ = try await file.loadPreview(probe: probe)
+        }
+        #expect(calls.withLock { $0 } == probeNumber)
+        let current = try await file.loadPreview()
+        #expect(current.details.bytes == Int64(bytes.count) && current.details.width == 160)
+    }
+
     @Test func previewMetadataFollowsCompletedAndReplacedFilesWithoutRescanning() async throws {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appending(path: UUID().uuidString)

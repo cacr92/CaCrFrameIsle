@@ -288,6 +288,8 @@ extension MediaFile {
         var fresh = url
         fresh.removeAllCachedResourceValues()
         let values = try fresh.resourceValues(forKeys: MediaItem.PreviewID.keys.union([.contentTypeKey]))
+        let version = MediaItem.PreviewID(url: url, values: values, cloud: cloud)
+        guard version.size == nil || version.size == Int(exactly: bytes) else { throw PreviewFailure.unreadable }
         var details = Details(bytes: bytes, modified: values.contentModificationDate)
         try Task.checkCancellation()
         let type = values.contentType ?? UTType(filenameExtension: url.pathExtension)
@@ -302,13 +304,12 @@ extension MediaFile {
                 details.width = Int(exactly: display.width.rounded())
                 details.height = Int(exactly: display.height.rounded())
             }
+            _ = try version.checking(probe)(url)
             details.duration = duration.seconds
             return Loaded(preview: .movie(asset), details: details, pixelLimit: 0)
         }
 
         // 首张预览可能晚于目录扫描。后续升级只能继续解码这次实际打开的版本。
-        let version = MediaItem.PreviewID(url: url, values: values, cloud: cloud)
-        guard version.size == nil || version.size == Int(exactly: bytes) else { throw PreviewFailure.unreadable }
         details.photoVersion = version
         let metadata = details
         return try await decoder.run(firstPass: viewportPixels != nil) { ceiling in
