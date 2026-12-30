@@ -127,12 +127,6 @@ case "$mode" in
     project) check_project; exit 0 ;;
     debug) check_build Debug "platform=macOS,arch=$(uname -m)"; exit 0 ;;
     release) check_release; exit 0 ;;
-    unit) options+=(-only-testing:"${name}Tests" -skip-testing:"${name}Tests/ViewerTests") ;;
-    ui) options+=(-only-testing:"${name}Tests/ViewerTests") ;;
-    asan) options+=(-only-testing:"${name}Tests" -enableAddressSanitizer YES) ;;
-    # TSan 运行库和调试动态库启动器都会添加 @executable_path，仅此模式直接链接应用。
-    tsan) options+=(-only-testing:"${name}Tests" -enableThreadSanitizer YES ENABLE_DEBUG_DYLIB=NO) ;;
-    test) options+=(-only-testing:"${name}Tests") ;;
 esac
 
 result="$reports/$mode.xcresult"
@@ -141,27 +135,33 @@ plan="$reports/$mode-plan.json"
 cases="$reports/$mode-cases.json"
 rm -f -- "$reports/$mode.json" "$plan" "$cases"
 if [[ "$mode" == test ]]; then rm -f -- "$reports/coverage.json"; fi
-options+=(-configuration Debug -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO
-    -enableCodeCoverage YES "SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$(inherited) FRAMEISLE_TEST_HOST")
 status=0
 record_failure() {
     if [[ $status == 0 ]]; then status=1; fi
 }
 if [[ $hosted == YES ]]; then
     echo "本轮托管测试 $mode"
-    run_build -resultBundlePath "$result" test || status=$?
+    action="test"
+    options+=(-configuration Debug "SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$(inherited) FRAMEISLE_TEST_HOST")
+    case "$mode" in
+        asan) options+=(-enableAddressSanitizer YES) ;;
+        # TSan 运行库和调试动态库启动器都会添加 @executable_path，仅此模式直接链接应用。
+        tsan) options+=(-enableThreadSanitizer YES ENABLE_DEBUG_DYLIB=NO) ;;
+    esac
 else
+    action=test-without-building
     variant="test"
     if [[ $mode == asan || $mode == tsan ]]; then variant=$mode; fi
-    options=(-xctestrun "$PWD/compiled/$variant/tests.xctestrun"
-        -destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -enableCodeCoverage YES)
-    case "$mode" in
-        unit) options+=(-only-testing:"${name}Tests" -skip-testing:"${name}Tests/ViewerTests") ;;
-        ui) options+=(-only-testing:"${name}Tests/ViewerTests") ;;
-        *) options+=(-only-testing:"${name}Tests") ;;
-    esac
-    run_build -resultBundlePath "$result" test-without-building || status=$?
+    options=(-xctestrun "$PWD/compiled/$variant/tests.xctestrun")
 fi
+# 两种运行环境和事后枚举使用完全相同的目标范围。
+options+=(-destination "platform=macOS,arch=$(uname -m)" -parallel-testing-enabled NO -enableCodeCoverage YES)
+case "$mode" in
+    unit) options+=(-only-testing:"${name}Tests" -skip-testing:"${name}Tests/ViewerTests") ;;
+    ui) options+=(-only-testing:"${name}Tests/ViewerTests") ;;
+    *) options+=(-only-testing:"${name}Tests") ;;
+esac
+run_build -resultBundlePath "$result" "$action" || status=$?
 if grep -E '✘ (Suite|Test)|Restarting after unexpected exit' "$reports/$mode.log"; then
     echo 'Swift Testing 报告了失败或意外重启，请检查本轮日志。' >&2
     record_failure
