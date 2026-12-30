@@ -35,7 +35,7 @@ extension MovieTracks {
 struct MovieTrackMenu: View {
     let movie: MoviePlayback
     private var tracks: MovieTracks { movie.tracks }
-    private var chapters: [MovieTracks.Chapter] { movie.mpv?.chapters ?? tracks.chapters }
+    private var chapters: [MovieTracks.Chapter] { movie.chapters }
 
     var body: some View {
         if let backend = movie.mpv {
@@ -81,6 +81,9 @@ struct MovieTrackMenu: View {
         }
         if !chapters.isEmpty {
             Menu("章节") {
+                Button("上一章（Y）") { movie.skipChapter(forward: false) }
+                Button("下一章（U）") { movie.skipChapter(forward: true) }
+                Divider()
                 ForEach(chapters.indices, id: \.self) { index in
                     let chapter = chapters[index]
                     Button("\(MovieControls.timestamp(chapter.time))   \(chapter.title)") {
@@ -130,6 +133,11 @@ struct MovieOptions: View {
             Menu("播放模式 · \(browser.movies.mode.rawValue)") { MovieModes(queue: browser.movies) }
         }
         Divider()
+        Button("定位与书签…（G）", systemImage: "clock") { movie.showingNavigation = true }
+            .disabled(!movie.ready)
+        Button("添加当前位置书签（S）", systemImage: "bookmark") { movie.addBookmark() }
+            .disabled(!movie.ready || movie.historyKey == nil)
+        Divider()
         Menu("播放速度 · \(speed.formatted())×") { MovieSpeeds(movie: movie, speed: speed) }
         Menu("音量") {
             Button(movie.muted || movie.volume == 0 ? "取消静音" : "静音", action: movie.toggleSound)
@@ -147,9 +155,10 @@ struct MovieOptions: View {
             .disabled(!movie.ready || (movie.mpv == nil && movie.player?.currentItem?.canStepForward != true))
         loop
         if let browser = movie.browser, let version = movie.version {
+            let key = MovieHistory.key(for: version)
             Divider()
-            FavoriteMovieButton(history: browser.history, version: version)
-            MovieMembership(lists: browser.history.playlists, key: MovieHistory.key(for: version))
+            FavoriteMovieButton(history: browser.history, key: key)
+            MovieMembership(lists: browser.history.playlists, key: key)
             MovieHistoryOptions(history: browser.history)
         }
     }
@@ -180,10 +189,9 @@ struct MovieHistoryOptions: View {
 
 struct FavoriteMovieButton: View {
     let history: MovieHistory
-    let version: MediaItem.PreviewID
+    let key: String
 
     var body: some View {
-        let key = MovieHistory.key(for: version)
         let saved = history.isFavorite(key)
         Button(saved ? "取消收藏" : "收藏视频", systemImage: saved ? "star.fill" : "star") {
             history.toggleFavorite(key)

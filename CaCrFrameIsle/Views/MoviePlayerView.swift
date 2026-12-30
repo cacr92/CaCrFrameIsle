@@ -134,6 +134,7 @@ struct MovieStage: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .bottom) { MovieCaptionLayer(movie: movie, tracks: movie.tracks) }
+            .overlay(alignment: .top) { MovieNotice(movie: movie) }
             .clipped()
             .overlay {
                 Color.clear
@@ -179,6 +180,7 @@ struct MovieFrame: View {
     let player: AVPlayer
     let time: Double
     var poster = false
+    var cache: MoviePreviewCache?
     @State private var reader: VideoThumbnails.FrameReader?
     @State private var frame: (time: Double, image: CGImage)?
 
@@ -190,6 +192,11 @@ struct MovieFrame: View {
                 }
             }
             .task(id: time) {
+                guard !Task.isCancelled else { return }
+                if let image = cache?.frame(at: time) {
+                    frame = (time, image)
+                    return
+                }
                 guard time.isFinite, time >= 0, let item = player.currentItem,
                     let asset = item.asset as? AVURLAsset
                 else { return }
@@ -209,6 +216,7 @@ struct MovieFrame: View {
                     Task { await source.cancel() }
                 }
                 guard !Task.isCancelled, player.currentItem === item else { return }
+                if let result { cache?.insert(result.image, at: time) }
                 frame = result.map { (time, $0.image) }
             }
     }

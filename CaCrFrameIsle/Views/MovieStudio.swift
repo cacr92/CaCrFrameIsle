@@ -38,8 +38,10 @@ struct MovieStudioHost: ViewModifier {
     let movie: MoviePlayback
 
     func body(content: Content) -> some View {
+        @Bindable var playback = movie
         @Bindable var tuning = movie.tuning
         content
+            .sheet(isPresented: $playback.showingNavigation) { MovieNavigator(movie: movie) }
             .popover(isPresented: $tuning.showing, arrowEdge: .bottom) {
                 MovieStudio(movie: movie)
             }

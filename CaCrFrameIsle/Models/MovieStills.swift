@@ -1,5 +1,34 @@
 import SwiftUI
 
+/// 只缓存当前播放实例的时间轴小图。切换内核时一并丢弃，不缓存大幅暂停画面。
+@MainActor
+final class MoviePreviewCache {
+    private var frames: [Double: CGImage] = [:]
+    private var order: [Double] = []
+    private var bytes = 0
+    private let capacity = 4 * 1024 * 1024
+
+    func frame(at time: Double) -> CGImage? {
+        guard let image = frames[time] else { return nil }
+        order.removeAll { $0 == time }
+        order.append(time)
+        return image
+    }
+
+    func insert(_ image: CGImage, at time: Double) {
+        let (cost, overflow) = image.bytesPerRow.multipliedReportingOverflow(by: image.height)
+        guard !overflow, cost > 0, cost <= capacity, time.isFinite, frames[time] == nil else { return }
+        while bytes > capacity - cost || order.count >= 24 {
+            if let old = frames.removeValue(forKey: order.removeFirst()) {
+                bytes -= old.bytesPerRow * old.height
+            }
+        }
+        frames[time] = image
+        order.append(time)
+        bytes += cost
+    }
+}
+
 /// 使用 libmpv 空输出取帧，单独的串行队列限制所有窗口合计最多一次兼容格式探测。
 /// 封面与时长共用一次读取，最多保留 24 张长边不超过 256 像素的封面，不持有文件授权。
 actor MovieStills {
@@ -57,19 +86,31 @@ actor MovieStills {
 struct MovieSeekFrame: View {
     let input: MovieSource
     let time: Double
-    @State private var image: CGImage?
+    let cache: MoviePreviewCache
+    @State private var frame: (time: Double, image: CGImage)?
 
     var body: some View {
         Color.black
             .overlay {
-                if let image { Image(decorative: image, scale: 1).resizable().scaledToFit() }
+                if let frame, frame.time == time {
+                    Image(decorative: frame.image, scale: 1).resizable().scaledToFit()
+                }
             }
             .task(id: time) {
+                guard !Task.isCancelled else { return }
+                if let image = cache.frame(at: time) {
+                    frame = (time, image)
+                    return
+                }
                 try? await Task.sleep(for: .milliseconds(180))
-                guard !Task.isCancelled, (try? MediaFile.localSize(input.file.url)) != nil else { return }
+                guard !Task.isCancelled, input.stillCurrent,
+                    (try? MediaFile.localSize(input.file.url)) != nil
+                else { return }
                 defer { withExtendedLifetime(input) {} }
                 let result = await MovieStills.shared.sample(input.file.url, version: nil, at: time)
-                if !Task.isCancelled { image = result?.image }
+                guard !Task.isCancelled, let image = result?.image, input.stillCurrent else { return }
+                cache.insert(image, at: time)
+                frame = (time, image)
             }
     }
 }

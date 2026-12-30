@@ -44,7 +44,10 @@ final class MoviePlayback: NSObject {
     private(set) var tracks = MovieTracks()
     private(set) var ready = false
     private(set) weak var browser: BrowserModel?
-    @ObservationIgnored private var historyKey: String?
+    private(set) var historyKey: String?
+    var showingNavigation = false
+    var notice: Notice?
+    private(set) var previews = MoviePreviewCache()
     @ObservationIgnored var changed = false
     @ObservationIgnored private var lastSaved: Double = 0
     @ObservationIgnored var seeking = false
@@ -71,6 +74,7 @@ final class MoviePlayback: NSObject {
         self.browser = browser
         if let browser, let version, browser.selected?.previewID == version {
             historyKey = MovieHistory.key(for: input.fileVersion ?? version)
+            browser.history.attach(self)
             tuning = browser.movies.tuning
             autoplay = browser.movies.attach(self, version: version)
         }
@@ -138,9 +142,12 @@ final class MoviePlayback: NSObject {
         savePosition()
         if browser?.movies.active === self { tuning.showing = false }
         browser?.movies.detach(self)
+        browser?.history.detach(self)
         browser = nil
         selectionID = nil
         historyKey = nil
+        showingNavigation = false
+        notice = nil
         input = nil
         transitionTime = nil
         changed = false
@@ -160,6 +167,7 @@ final class MoviePlayback: NSObject {
 
     private func unbind() {
         pip.disconnect()
+        previews = MoviePreviewCache()
         ready = false
         posterTime = nil
         seeking = false
@@ -292,7 +300,7 @@ extension MoviePlayback {
         case .repeatOne:
             seek(to: 0)
             play()
-        case .sequential, .repeatAll:
+        case .sequential, .repeatAll, .shuffle:
             browser.skipMovie(forward: true)
         }
     }

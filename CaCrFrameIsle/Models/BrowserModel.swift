@@ -22,7 +22,7 @@ final class BrowserModel {
     var scopeCount: Int { branch?.range.count ?? library?.items.count ?? 0 }
     private(set) var visible: [MediaItem] = [] {
         didSet {
-            movies.invalidate()
+            movies.invalidate(from: oldValue, to: visible)
             thumbnails.prefetch.reset()
             comparison.validate(visible)
             slideshow.stop()

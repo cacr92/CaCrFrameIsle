@@ -29,7 +29,15 @@ struct MovieControls: View {
         .foregroundStyle(.white)
         .tint(.mint)
         .controlSize(.small)
-        .background(Color(red: 0.082, green: 0.09, blue: 0.102))
+        .background(
+            LinearGradient(
+                colors: [
+                    Color(red: 0.105, green: 0.125, blue: 0.15),
+                    Color(red: 0.055, green: 0.063, blue: 0.082),
+                ],
+                startPoint: .top, endPoint: .bottom)
+        )
+        .overlay(alignment: .top) { Color.white.opacity(0.1).frame(height: 0.5) }
         .environment(\.colorScheme, .dark)
     }
 
@@ -38,14 +46,7 @@ struct MovieControls: View {
             HStack(spacing: width < 290 ? 1 : 6) {
                 audioControls(width)
                 Spacer(minLength: 0)
-                if width >= 805 { favorite }
-                if width >= 760 {
-                    button("画中画", movie.pip.active ? "pip.exit" : "pip.enter") { movie.pip.toggle(movie) }
-                        .disabled(!movie.ready || !movie.pip.supported)
-                }
-                if width >= 700 { button("画面与音效", "slider.horizontal.3") { movie.tuning.showing = true } }
-                if width >= 650 { modeMenu }
-                if width >= 610 && (movie.mpv != nil || movie.tracks.hasChoices) { trackMenu }
+                tools(width)
                 if width >= 210, let browser = movie.browser { MovieListButton(browser: browser) }
                 options
                 MovieFullScreenButton().frame(width: 26, height: 30)
@@ -58,7 +59,28 @@ struct MovieControls: View {
                 if width >= 540 { adjacent(forward: true) }
             }
             .fixedSize()
+            .padding(.horizontal, width >= 540 ? 9 : 0)
+            .frame(height: 39)
+            .background(.white.opacity(width >= 540 ? 0.065 : 0), in: Capsule())
             .frame(maxWidth: .infinity, alignment: width < 330 ? .leading : .center)
+        }
+    }
+
+    @ViewBuilder private func tools(_ width: CGFloat) -> some View {
+        if width >= 816 { favorite }
+        if width >= 760 {
+            button("画中画", movie.pip.active ? "pip.exit" : "pip.enter") { movie.pip.toggle(movie) }
+                .disabled(!movie.ready || !movie.pip.supported)
+        }
+        if width >= 710 { button("画面与音效", "slider.horizontal.3") { movie.tuning.showing = true } }
+        if width >= 660 { modeMenu }
+        if width >= 610 && (movie.mpv != nil || movie.tracks.hasChoices) { trackMenu }
+        if width >= 500 || (205..<330).contains(width) {
+            button("定位与书签（G）", movie.bookmarks.isEmpty ? "bookmark" : "bookmark.fill") {
+                movie.showingNavigation = true
+            }
+            .foregroundStyle(movie.bookmarks.isEmpty ? Color.white : Color.orange)
+            .disabled(!movie.ready)
         }
     }
 
@@ -71,12 +93,12 @@ struct MovieControls: View {
             .frame(width: width < 680 ? 58 : 80)
         }
         if width >= 680 || (440..<540).contains(width) { speedMenu }
-        if width >= 790 {
+        if width >= 800 {
             Text(movie.engine.rawValue)
                 .font(.system(size: 10, weight: .bold, design: .rounded))
-                .foregroundStyle(.mint)
+                .foregroundStyle(.white.opacity(0.8))
                 .padding(.horizontal, 6).padding(.vertical, 3)
-                .background(.mint.opacity(0.13), in: RoundedRectangle(cornerRadius: 5))
+                .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(.white.opacity(0.2)) }
                 .accessibilityLabel(movie.engine.rawValue)
                 .help(movie.engine.rawValue)
         }
@@ -98,7 +120,7 @@ struct MovieControls: View {
                 .offset(x: playing ? 0 : 1)
                 .foregroundStyle(.black)
                 .frame(width: 34, height: 34)
-                .background(.white, in: Circle())
+                .background(.mint.gradient, in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -137,6 +159,7 @@ struct MovieControls: View {
             button(saved ? "取消收藏" : "收藏视频", saved ? "star.fill" : "star") {
                 browser.history.toggleFavorite(key)
             }
+            .foregroundStyle(saved ? Color.yellow : Color.white)
         }
     }
 

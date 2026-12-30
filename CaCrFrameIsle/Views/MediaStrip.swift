@@ -4,7 +4,7 @@ import SwiftUI
 struct MediaStrip: View {
     @Bindable var browser: BrowserModel
     let thumbnails: ThumbnailCache
-    @State private var videos = ThumbnailQueue(limit: 2)
+    private var videos: ThumbnailQueue { thumbnails.videos }
     @State private var expanded = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -130,10 +130,7 @@ struct MediaStrip: View {
             }
         }
         .task(id: browser.selected?.previewID) {
-            let version = browser.selected?.previewID
-            for queue in [thumbnails.quickLook, thumbnails.photos, videos] {
-                await queue.prefer(version)
-            }
+            await thumbnails.prefer(browser.selected?.previewID)
         }
         .clipped()
         .padding(.horizontal, 12)
@@ -183,11 +180,12 @@ struct MediaStrip: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
             if item.kind == .movie && item.cloud.readable {
+                let key = MovieHistory.key(for: item.previewID)
                 Button("播放视频", systemImage: "play.fill") {
                     browser.playMovie(at: index, version: item.previewID)
                 }
-                FavoriteMovieButton(history: browser.history, version: item.previewID)
-                MovieMembership(lists: browser.history.playlists, key: MovieHistory.key(for: item.previewID))
+                FavoriteMovieButton(history: browser.history, key: key)
+                MovieMembership(lists: browser.history.playlists, key: key)
             }
             RevealFileButton(item: item)
         }

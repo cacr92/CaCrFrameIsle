@@ -6,6 +6,7 @@ final class MovieQueue {
     enum Mode: String, CaseIterable {
         case stop = "播完停止"
         case sequential = "顺序播放"
+        case shuffle = "随机播放"
         case repeatOne = "单片循环"
         case repeatAll = "列表循环"
 
@@ -13,6 +14,7 @@ final class MovieQueue {
             switch self {
             case .stop: "stop.circle"
             case .sequential: "arrow.right.to.line"
+            case .shuffle: "shuffle"
             case .repeatOne: "repeat.1"
             case .repeatAll: "repeat"
             }
@@ -22,10 +24,13 @@ final class MovieQueue {
     let tuning = MovieTuning()
     let durations = MovieDurations()
     private(set) var revision = UUID()
-    var mode = Mode.stop
+    var mode = Mode.stop {
+        didSet { if oldValue != mode { resetShuffle() } }
+    }
     var showingList = false
     var activeList: UUID?
     @ObservationIgnored private var locations: [String: Int]?
+    @ObservationIgnored private var catalog: MovieCatalog?
     private struct Order {
         let id: UUID
         let revision: UUID
@@ -33,6 +38,7 @@ final class MovieQueue {
         let positions: [Int: Int]
     }
     @ObservationIgnored private var order: Order?
+    @ObservationIgnored private var shuffle: MovieShuffle?
     weak var active: MoviePlayback?
     @ObservationIgnored private var pending: MediaItem.PreviewID?
     @ObservationIgnored private var cached: [Int]?
@@ -40,11 +46,28 @@ final class MovieQueue {
     @ObservationIgnored private var muted = false
     @ObservationIgnored private var speed: Float = 1
 
-    func invalidate() {
+    func invalidate(from previous: [MediaItem], to current: [MediaItem]) {
         revision = UUID()
         cached = nil
         locations = nil
+        catalog = nil
         order = nil
+        // 同一目录的无变化刷新仍会重建可见数组，此时保留已播顺序和回退位置。
+        guard shuffle != nil else { return }
+        let unchanged = previous.elementsEqual(current) { $0.previewID == $1.previewID && $0.kind == $1.kind }
+        if !unchanged { resetShuffle() }
+    }
+
+    func resetShuffle() { shuffle = nil }
+
+    func shuffledNeighbor(
+        of index: Int, in rows: [Int], source: (list: UUID?, revision: UUID?), forward: Bool, moving: Bool
+    ) -> Int? {
+        let sameOrder = shuffle?.matches(rows: rows, list: source.list, revision: source.revision)
+        if shuffle?.current != index || sameOrder != true {
+            shuffle = MovieShuffle(rows: rows, startingAt: index, list: source.list, revision: source.revision)
+        }
+        return shuffle?.neighbor(forward: forward, moving: moving)
     }
 
     func cancelAutoplay() {
@@ -52,9 +75,14 @@ final class MovieQueue {
         activeList = nil
     }
 
-    func register(_ indices: [String: Int]) {
-        locations = indices
-        order = nil
+    func catalog(for items: [MediaItem]) async -> MovieCatalog? {
+        if let catalog { return catalog }
+        guard let result = await MovieCatalog(revision: revision, items: items, indices: indices(in: items)),
+            !Task.isCancelled, result.revision == revision
+        else { return nil }
+        catalog = result
+        locations = nil
+        return result
     }
 
     // 仅在选择片单或片单变更时建立逆向索引。按键、菜单和连续播放可直接按位置查询。
@@ -62,12 +90,12 @@ final class MovieQueue {
         for list: MoviePlaylists.List, revision: UUID, items: [MediaItem]
     ) -> (rows: [Int], positions: [Int: Int]) {
         if let order, order.id == list.id, order.revision == revision { return (order.rows, order.positions) }
-        if locations == nil {
+        if locations == nil && catalog == nil {
             var mapping: [String: Int] = [:]
             for index in indices(in: items) { mapping[MovieHistory.key(for: items[index].previewID)] = index }
             locations = mapping
         }
-        let rows = list.keys.compactMap { locations?[$0] }
+        let rows = list.keys.compactMap { catalog?.row(for: $0)?.index ?? locations?[$0] }
         var positions: [Int: Int] = [:]
         for (offset, row) in rows.enumerated() { positions[row] = offset }
         order = Order(id: list.id, revision: revision, rows: rows, positions: positions)
@@ -130,8 +158,15 @@ extension BrowserModel {
     }
 
     // 二分查找当前选中位置，避免播放时在混排的大目录中逐帧扫描。
-    func adjacentMovie(forward: Bool, wrap: Bool = false) -> Int? {
+    func adjacentMovie(forward: Bool, wrap: Bool = false, moving: Bool = false) -> Int? {
         guard filterTask == nil, let index else { return nil }
+        if movies.mode == .shuffle {
+            let order = currentOrder
+            return movies.shuffledNeighbor(
+                of: index, in: order?.rows ?? movieIndices,
+                source: (order?.id, order == nil ? nil : history.playlists.revision), forward: forward,
+                moving: moving)
+        }
         if let order = currentOrder {
             let next = order.position + (forward ? 1 : -1)
             if order.rows.indices.contains(next) { return order.rows[next] }
@@ -166,6 +201,11 @@ extension BrowserModel {
                 return
             }
         }
+        movies.resetShuffle()
+        startMovie(at: position, version: version, list: list)
+    }
+
+    private func startMovie(at position: Int, version: MediaItem.PreviewID, list: UUID?) {
         if index == position, let movie = currentMovie {
             movies.activeList = list
             movie.play()
@@ -177,7 +217,10 @@ extension BrowserModel {
     }
 
     func skipMovie(forward: Bool) {
-        guard let next = adjacentMovie(forward: forward, wrap: movies.mode == .repeatAll) else { return }
-        playMovie(at: next, version: visible[next].previewID, list: currentOrder?.id)
+        guard let next = adjacentMovie(forward: forward, wrap: movies.mode == .repeatAll, moving: true) else {
+            return
+        }
+        // 同一主执行器上从当前有效索引直接前进，不为每次跳转重新查整份片单。
+        startMovie(at: next, version: visible[next].previewID, list: currentOrder?.id)
     }
 }

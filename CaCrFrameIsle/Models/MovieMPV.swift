@@ -75,10 +75,10 @@ final class MovieMPV {
         }
         audio = streams.filter { $0.kind == "audio" }
         subtitles = streams.filter { $0.kind == "sub" }
-        chapters = (values["chapter-list"] as? [[String: Any]] ?? []).compactMap { entry in
+        chapters = (values["chapter-list"] as? [[String: Any]] ?? []).compactMap { entry -> MovieTracks.Chapter? in
             guard let time = entry["time"] as? Double, time >= 0, time < length else { return nil }
             return .init(time: time, title: entry["title"] as? String ?? "章节")
-        }
+        }.sorted { $0.time < $1.time }
         let audioParams = values["audio-params"] as? [String: Any]
         audioSampleRate = audioParams?["samplerate"] as? Double
         accelerated = values["gpu"] as? Bool ?? false

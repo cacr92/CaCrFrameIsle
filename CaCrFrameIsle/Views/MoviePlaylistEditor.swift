@@ -119,12 +119,14 @@ struct PlaylistOrdering: ViewModifier {
     let lists: MoviePlaylists
     let id: UUID?
     let key: String
+    let history: MovieHistory
+    let canMove: Bool
     let before: String?
     let after: String?
     @State private var targeted = false
 
     func body(content: Content) -> some View {
-        if let id {
+        if let id, canMove {
             HStack(spacing: 0) {
                 Image(systemName: "line.3.horizontal")
                     .foregroundStyle(.secondary).frame(width: 22, height: 30).contentShape(Rectangle())
@@ -148,9 +150,19 @@ struct PlaylistOrdering: ViewModifier {
                 Button("下移") { if let after { lists.move(id, key: key, to: after) } }.disabled(after == nil)
                 Divider()
                 Button("移出片单") { lists.set(id, key: key, included: false) }
+                forget
             }
         } else {
-            content.contextMenu { MovieMembership(lists: lists, key: key) }
+            content.contextMenu {
+                MovieMembership(lists: lists, key: key)
+                forget
+            }
+        }
+    }
+
+    @ViewBuilder private var forget: some View {
+        if history.position(for: key) != nil {
+            Button("清除这部视频的观看记录") { history.forget(key) }
         }
     }
 }

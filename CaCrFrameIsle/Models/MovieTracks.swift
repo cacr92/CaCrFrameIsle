@@ -33,7 +33,7 @@ final class MovieTracks {
         refresh()
         let list = await Self.readChapters(current.asset)
         guard !Task.isCancelled, current === player.currentItem, current === item else { return }
-        chapters = list
+        chapters = list.sorted { $0.time < $1.time }
     }
 
     func refresh() {

@@ -24,6 +24,9 @@ final class MovieHistory {
     private static let disabled = "movieHistoryDisabled"
     private static let capacity = 200
     let playlists: MoviePlaylists
+    let bookmarks: MovieBookmarks
+    // 各窗口共用记录。删除进度时也要撤销播放器尚未写入的旧定位，不延长播放器的生命周期。
+    private let viewers = NSHashTable<MoviePlayback>.weakObjects()
     private let defaults: UserDefaults?
     private var positions: [String: Position] = [:]
     private var recent: [String] = []
@@ -32,6 +35,7 @@ final class MovieHistory {
 
     init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
+        bookmarks = MovieBookmarks(defaults: defaults)
         playlists = MoviePlaylists(defaults: defaults)
         enabled = defaults?.bool(forKey: Self.disabled) != true
         stars = Set(defaults?.stringArray(forKey: Self.favorites) ?? [])
@@ -54,6 +58,12 @@ final class MovieHistory {
         return Data(SHA256.hash(data: Data(identity.utf8))).base64EncodedString()
     }
 
+    var favoriteKeys: Set<String> { stars }
+
+    func recentKeys(finished: Bool) -> [String] {
+        recent.reversed().filter { positions[$0]?.finished == finished }
+    }
+
     func isFavorite(_ key: String) -> Bool { stars.contains(key) }
 
     func toggleFavorite(_ key: String) {
@@ -62,6 +72,9 @@ final class MovieHistory {
     }
 
     func position(for key: String) -> Position? { positions[key] }
+
+    func attach(_ movie: MoviePlayback) { viewers.add(movie) }
+    func detach(_ movie: MoviePlayback) { viewers.remove(movie) }
 
     func resume(for key: String, duration: Double) -> Double? {
         guard let position = positions[key], !position.finished, abs(position.duration - duration) < 0.5,
@@ -81,6 +94,17 @@ final class MovieHistory {
         recent.removeAll { $0 == key }
         if next != nil { recent.append(key) }
         if recent.count > Self.capacity { positions.removeValue(forKey: recent.removeFirst()) }
+        save()
+    }
+
+    func forget(_ key: String) {
+        for movie in viewers.allObjects where movie.historyKey == key { movie.changed = false }
+        guard positions.removeValue(forKey: key) != nil else { return }
+        recent.removeAll { $0 == key }
+        save()
+    }
+
+    private func save() {
         guard let defaults else { return }
         let records = recent.compactMap { id -> [String: Any]? in
             guard let value = positions[id] else { return nil }
@@ -96,6 +120,7 @@ final class MovieHistory {
     }
 
     func clear() {
+        for movie in viewers.allObjects { movie.changed = false }
         positions.removeAll()
         recent.removeAll()
         defaults?.removeObject(forKey: Self.storage)

@@ -8,8 +8,13 @@ import UniformTypeIdentifiers
 final class ThumbnailCache {
     let quickLook = ThumbnailQueue(limit: 4)
     let photos = ThumbnailQueue(limit: 1)
+    let videos = ThumbnailQueue(limit: 2)
     let prefetch = PhotoPrefetch()
     let comparison = PhotoComparison()
+
+    func prefer(_ version: MediaItem.PreviewID?) async {
+        for queue in [quickLook, photos, videos] { await queue.prefer(version) }
+    }
 
     func permitsPrefetch() -> Bool {
         if observer == nil { observer = PressureObserver(cache: self) }
