@@ -143,6 +143,33 @@ extension FolderCatalogTests {
 }
 
 extension FolderCatalogTests {
+    @Test(arguments: [false, true])
+    func refreshDistinguishesInaccessibleBranchesFromEmptyFolders(automatic: Bool) async throws {
+        try await withFolders { root, _, _ in
+            let files = FileManager.default
+            let child = root.appending(path: "子目录", directoryHint: .isDirectory)
+            try files.createDirectory(at: child, withIntermediateDirectories: true)
+            let url = child.appending(path: "照片.jpg")
+            try files.moveItem(at: root.appending(path: "同名.jpg"), to: url)
+            let browser = BrowserModel()
+            browser.open([root], directories: true)
+            try await finish(browser)
+            browser.automaticRefresh = automatic
+            try files.setAttributes([.posixPermissions: 0], ofItemAtPath: child.path)
+            defer { try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: child.path) }
+            browser.refresh(automatic: automatic)
+            try await finish(browser)
+            #expect(browser.selected?.url == url && browser.folders.trees[root.path]?.nodes.count == 2)
+            #expect(browser.folders.entries.first?.status == .incomplete)
+            #expect(browser.openError == (automatic ? nil : SavedFolder.Issue.incomplete.rawValue))
+            #expect(browser.openErrorMessage == (automatic ? nil : SavedFolder.Issue.incomplete.guidance))
+            try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: child.path)
+            browser.refresh()
+            try await finish(browser)
+            #expect(browser.folders.entries.first?.status == nil && browser.openError == nil)
+        }
+    }
+
     @Test func retryFromChildReadsTheRecoveredRootAgain() async throws {
         try await withFolders { root, _, _ in
             let files = FileManager.default

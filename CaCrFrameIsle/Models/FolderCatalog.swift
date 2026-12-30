@@ -126,13 +126,14 @@ final class FolderCatalog {
 
     // 单目录刷新沿用窗口的访问权限，只更新仍匹配的临时状态，不重写授权或启动位置。
     private func refreshStatus(_ library: MediaLibrary, basedOn known: [SavedFolder]) {
-        guard !library.items.isEmpty, let url = library.folder, let source = library.sources.first?.entry,
-            let prior = known.first(where: { $0.id == source.id }),
-            prior.path == url.standardizedFileURL.path, prior.directoryID == source.directoryID,
-            let index = entries.firstIndex(of: prior), let tree = library.sources.first?.contents.tree
+        guard let url = library.folder, let source = library.sources.first,
+            let prior = known.first(where: { $0.id == source.entry.id }),
+            prior.path == url.standardizedFileURL.path, prior.directoryID == source.entry.directoryID,
+            let index = entries.firstIndex(of: prior)
         else { return }
-        trees[prior.path] = tree
-        let status: SavedFolder.Issue? = tree.incomplete ? .incomplete : nil
+        // 没有可读媒体时窗口仍在使用旧快照，仅更新访问状态。
+        if !library.items.isEmpty { trees[prior.path] = source.contents.tree }
+        let status = source.contents.issue
         if prior.status != .notSaved && prior.status != status { entries[index].status = status }
     }
 

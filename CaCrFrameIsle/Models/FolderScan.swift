@@ -84,6 +84,7 @@ struct FolderScan: Sendable {
         _ previous: MediaLibrary, urls: [URL], automatic: Bool
     ) async throws -> Self {
         var result = try await Self(library: MediaLibrary.read(urls, refreshing: previous))
+        if !automatic { result.selectionIssue = result.library.sources.first?.contents.issue?.rawValue }
         if automatic {
             var removed = Set(previous.items.map(\.url))
             for item in result.library.items {
