@@ -106,11 +106,15 @@ struct ViewerTests {
             grant = access
             file = source
             movie.prepare(AVURLAsset(url: url), source: source, folder: access)
+        }
+        do {
             let original = try #require(movie.player)
             oldPlayer = original
             movie.stop()
-            #expect(original.currentItem == nil)
-            #expect(grant != nil && file != nil)
+            withExtendedLifetime(original) {
+                #expect(movie.input == nil && movie.player == nil && original.currentItem == nil)
+                #expect(grant != nil && file != nil)
+            }
         }
         let deadline = ContinuousClock.now + .seconds(3)
         while oldPlayer != nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
