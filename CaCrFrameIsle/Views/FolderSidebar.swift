@@ -2,7 +2,6 @@ import SwiftUI
 
 struct FolderSidebar: View {
     let browser: BrowserModel
-    @State private var collapsed: [UUID: Set<String>] = [:]
     @Environment(\.colorScheme) private var scheme
 
     // 在透明侧栏内明确文字明度，非活跃窗口也能辨认目录名。
@@ -11,8 +10,10 @@ struct FolderSidebar: View {
     var body: some View {
         let entries = browser.folders.entries
         let root = browser.library?.folder?.standardizedFileURL.path
+        let hasBranches = entries.contains { browser.sidebarTree(for: $0).nodes.first?.hasChildren == true }
         let selected = entries.first { $0.path == root }.map {
-            FolderSelection(root: $0.id, branch: browser.branch?.path)
+            FolderSelection(
+                root: $0.id, branch: browser.folderExpansion.visibleSelection(browser.branch?.path, in: $0))
         }
         VStack(spacing: 8) {
             HStack(spacing: 8) {
@@ -28,6 +29,22 @@ struct FolderSidebar: View {
                     .background(ink.opacity(0.08), in: Capsule())
                     .accessibilityLabel("\(entries.count) 个文件夹")
                 Spacer()
+                if hasBranches {
+                    Menu("文件夹层级", systemImage: "chevron.up.chevron.down") {
+                        Button("全部展开", systemImage: "chevron.down") {
+                            browser.folderExpansion.expandAll()
+                        }
+                        Button("全部收起", systemImage: "chevron.right") {
+                            browser.folderExpansion.collapseAll(entries, tree: browser.sidebarTree)
+                        }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .labelStyle(.iconOnly)
+                    .fixedSize()
+                    .frame(width: 24, height: 28)
+                    .help("展开或收起所有子文件夹")
+                }
                 Button("添加文件夹…", systemImage: "folder.badge.plus") {
                     browser.choose(.folder)
                 }
@@ -54,21 +71,24 @@ struct FolderSidebar: View {
                 ScrollView {
                     LazyVStack(spacing: 3) {
                         ForEach(entries) { entry in
-                            let tree = tree(for: entry, active: root == entry.path)
-                            let hidden = collapsed[entry.id] ?? []
+                            let tree = browser.sidebarTree(for: entry)
+                            let hidden = browser.folderExpansion.hiddenBranches(in: entry)
                             ForEach(tree.visibleNodes(collapsed: hidden)) { node in
                                 let branch = node.depth == 0 ? nil : node.path
                                 let key = FolderSelection(root: entry.id, branch: branch)
                                 FolderRow(
                                     browser: browser, entry: entry, selected: selected == key,
                                     node: node, collapsed: hidden.contains(node.path),
-                                    toggle: { toggle(node.path, in: entry) }
+                                    alignFolders: hasBranches
                                 )
                                 .id(key)
                             }
                             if tree.nodes.isEmpty {
                                 let key = FolderSelection(root: entry.id, branch: nil)
-                                FolderRow(browser: browser, entry: entry, selected: selected == key).id(key)
+                                FolderRow(
+                                    browser: browser, entry: entry, selected: selected == key,
+                                    alignFolders: hasBranches
+                                ).id(key)
                             }
                         }
                     }
@@ -80,6 +100,7 @@ struct FolderSidebar: View {
                 }
             }
         }
+        .onChange(of: entries.map(\.id)) { _, ids in browser.folderExpansion.keepRoots(ids) }
         .foregroundStyle(ink.opacity(0.9))
         .padding(.top, 14)
         .padding(.bottom, 6)
@@ -89,17 +110,6 @@ struct FolderSidebar: View {
         let root: UUID
         let branch: String?
     }
-
-    private func tree(for entry: SavedFolder, active: Bool) -> FolderTree {
-        if active, let tree = browser.library?.sources.first?.contents.tree { return tree }
-        return browser.folders.trees[entry.path] ?? FolderTree()
-    }
-
-    private func toggle(_ path: String, in entry: SavedFolder) {
-        if collapsed[entry.id]?.remove(path) == nil {
-            collapsed[entry.id, default: []].insert(path)
-        }
-    }
 }
 
 private struct FolderRow: View {
@@ -108,7 +118,7 @@ private struct FolderRow: View {
     let selected: Bool
     var node: FolderTree.Node?
     var collapsed = false
-    var toggle: (() -> Void)?
+    var alignFolders = false
     private var isRoot: Bool { (node?.depth ?? 0) == 0 }
     private var title: String { isRoot ? entry?.name ?? "全部文件夹" : node?.name ?? "" }
     @State private var hovered = false
@@ -127,23 +137,23 @@ private struct FolderRow: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            if let node, node.hasChildren {
+            if let entry, let node, node.hasChildren {
                 let action = collapsed ? "展开" : "收起"
                 Button {
-                    toggle?()
+                    browser.folderExpansion.toggle(node, in: entry)
                 } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .rotationEffect(.degrees(collapsed ? 0 : 90))
+                    Image(systemName: collapsed ? "chevron.right" : "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 18, height: 28)
+                        .frame(width: 24, height: 32)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(action)\(title)")
+                .accessibilityLabel("\(action)\(title)的子文件夹")
+                .accessibilityValue(collapsed ? "已收起" : "已展开")
                 .help("\(action)子文件夹")
-            } else if !isRoot {
-                Color.clear.frame(width: 18, height: 1)
+            } else if alignFolders {
+                Color.clear.frame(width: 24, height: 1)
             }
             Button {
                 browser.browse(entry, branchPath: isRoot ? nil : node?.path)
@@ -200,7 +210,7 @@ private struct FolderRow: View {
                 .opacity(selected || hovered || entry.status != nil ? 1 : 0)
             }
         }
-        .padding(.leading, 8 + CGFloat(min(node?.depth ?? 0, 5)) * 14)
+        .padding(.leading, (alignFolders ? 2 : 8) + CGFloat(min(node?.depth ?? 0, 5)) * 14)
         .padding(.trailing, 10)
         .background {
             let selection = Color.accentColor.opacity(scheme == .dark ? 0.28 : 0.14)
@@ -209,7 +219,9 @@ private struct FolderRow: View {
         }
         .onHover { hovered = $0 }
         .contextMenu {
-            if isRoot, let entry { folderActions(entry) }
+            if let entry {
+                if isRoot { folderActions(entry) } else { disclosureAction(entry) }
+            }
         }
     }
 
@@ -220,8 +232,18 @@ private struct FolderRow: View {
     }
 
     @ViewBuilder
+    private func disclosureAction(_ entry: SavedFolder) -> some View {
+        if let node, node.hasChildren {
+            Button(collapsed ? "展开子文件夹" : "收起子文件夹", systemImage: collapsed ? "chevron.right" : "chevron.down") {
+                browser.folderExpansion.toggle(node, in: entry)
+            }
+        }
+    }
+
+    @ViewBuilder
     private func folderActions(_ entry: SavedFolder) -> some View {
         Button(entry.status == nil ? "打开文件夹" : "重试", systemImage: "folder") { browser.browse(entry) }
+        disclosureAction(entry)
         if entry.status == .unavailable || entry.status == .notSaved {
             Button("重新添加文件夹…", systemImage: "folder.badge.plus") { browser.choose(.folder) }
         }

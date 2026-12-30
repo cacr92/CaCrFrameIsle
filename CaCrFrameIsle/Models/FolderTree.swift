@@ -118,3 +118,52 @@ extension MediaLibrary {
         return names
     }
 }
+
+/// 展开状态属于浏览窗口。同一路径也可能分别出现在父目录和单独添加的根目录中。
+struct FolderExpansion {
+    private var collapsed: [UUID: Set<String>] = [:]
+
+    func hiddenBranches(in entry: SavedFolder) -> Set<String> {
+        collapsed[entry.id] ?? []
+    }
+
+    mutating func toggle(_ node: FolderTree.Node, in entry: SavedFolder) {
+        guard node.hasChildren else { return }
+        if collapsed[entry.id, default: []].remove(node.path) == nil {
+            collapsed[entry.id, default: []].insert(node.path)
+        }
+    }
+
+    mutating func expandAll() {
+        collapsed.removeAll()
+    }
+
+    mutating func collapseAll(_ entries: [SavedFolder], tree: (SavedFolder) -> FolderTree) {
+        collapsed.removeAll()
+        for entry in entries {
+            let paths = tree(entry).nodes.lazy.filter(\.hasChildren).map(\.path)
+            if !paths.isEmpty { collapsed[entry.id] = Set(paths) }
+        }
+    }
+
+    mutating func keepRoots(_ ids: [UUID]) {
+        let retained = Set(ids)
+        collapsed = collapsed.filter { retained.contains($0.key) }
+    }
+
+    // 收起当前分支的上级时，将高亮放到仍可见的祖先，实际浏览范围不变。
+    func visibleSelection(_ path: String?, in entry: SavedFolder) -> String? {
+        guard let path, let hidden = collapsed[entry.id] else { return path }
+        if hidden.contains(entry.path) { return nil }
+        return hidden.lazy.filter { path.hasPrefix($0 + "/") }.min { $0.count < $1.count } ?? path
+    }
+}
+
+extension BrowserModel {
+    func sidebarTree(for entry: SavedFolder) -> FolderTree {
+        guard library?.folder?.standardizedFileURL.path == entry.path,
+            let tree = library?.sources.first?.contents.tree
+        else { return folders.trees[entry.path] ?? FolderTree() }
+        return tree
+    }
+}

@@ -4,6 +4,7 @@ import Foundation
 @MainActor @Observable
 final class BrowserModel {
     let folders: FolderCatalog
+    var folderExpansion = FolderExpansion()
     let paging = PhotoPaging()
     let thumbnails = ThumbnailCache()
 

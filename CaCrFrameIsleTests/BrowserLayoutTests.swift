@@ -281,3 +281,75 @@ extension ViewerTests {
         }
     }
 }
+
+extension ViewerTests {
+    func withFolderSidebar(
+        _ run: @MainActor (BrowserModel, NSView) async throws -> Void
+    ) async throws {
+        let files = FileManager.default
+        let temp = files.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? files.removeItem(at: temp) }
+        let roots = ["海岸旅行", "城市漫步", "周末随拍"].map { temp.appending(path: $0, directoryHint: .isDirectory) }
+        let paths = [
+            ["封面.jpg", "第一天/灯塔.jpg", "第一天/日落/海边.jpg", "第二天/归航.jpg"], ["街景.jpg", "公园/树.jpg"], ["小路.jpg"],
+        ]
+        for (root, names) in zip(roots, paths) {
+            for name in names {
+                let url = root.appending(path: name)
+                try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data().write(to: url)
+            }
+        }
+        let browser = BrowserModel()
+        browser.open(roots, directories: true)
+        await browser.load(try #require(browser.request))
+        let entry = try #require(browser.folders.entries.first)
+        browser.browse(entry, branchPath: roots[0].appending(path: "第一天/日落").path)
+        await browser.load(try #require(browser.request))
+        try #require(browser.selected?.name == "海边.jpg" && browser.folders.entries.count == 3)
+        let sidebar = FolderSidebar(browser: browser).background(Color(nsColor: .windowBackgroundColor))
+        try await withHostedWindow(sidebar, size: NSSize(width: 252, height: 390), appearance: .aqua) { _, host in
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(350))
+            try await run(browser, host)
+        }
+    }
+
+    @Test func folderDisclosurePreservesSelectedBranch() async throws {
+        try await withFolderSidebar { browser, host in
+            let entry = try #require(browser.folders.entries.first)
+            let tree = browser.sidebarTree(for: entry)
+            let root = try #require(tree.nodes.first)
+            let child = try #require(tree.nodes.first { $0.name == "第一天" })
+            let selected = try #require(browser.selected?.url)
+            let branch = try #require(browser.branch?.path)
+            let other = BrowserModel(folders: browser.folders)
+            @MainActor func visible() -> [String] {
+                tree.visibleNodes(collapsed: browser.folderExpansion.hiddenBranches(in: entry)).map(\.name)
+            }
+            try #require(visible() == ["海岸旅行", "第一天", "日落", "第二天"])
+            try recordLayout(host, name: "SidebarExpanded.png")
+            browser.folderExpansion.toggle(child, in: entry)
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(visible() == ["海岸旅行", "第一天", "第二天"])
+            #expect(browser.folderExpansion.visibleSelection(branch, in: entry) == child.path)
+            try recordLayout(host, name: "SidebarBranch.png")
+            browser.folderExpansion.toggle(root, in: entry)
+            #expect(visible() == ["海岸旅行"])
+            #expect(browser.folderExpansion.visibleSelection(branch, in: entry) == nil)
+            browser.folderExpansion.toggle(root, in: entry)
+            #expect(visible() == ["海岸旅行", "第一天", "第二天"])
+            browser.folderExpansion.collapseAll(browser.folders.entries, tree: browser.sidebarTree)
+            try await Task.sleep(for: .milliseconds(200))
+            try recordLayout(host, name: "SidebarCollapsed.png")
+            #expect(visible() == ["海岸旅行"] && other.folderExpansion.hiddenBranches(in: entry).isEmpty)
+            #expect(browser.branch?.path == branch && browser.selected?.url == selected && browser.request == nil)
+            browser.folderExpansion.expandAll()
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(visible() == ["海岸旅行", "第一天", "日落", "第二天"])
+            #expect(browser.folderExpansion.visibleSelection(branch, in: entry) == branch)
+            #expect(browser.selected?.url == selected && browser.visible.count == 1)
+            try recordLayout(host, name: "SidebarReopened.png")
+        }
+    }
+}
