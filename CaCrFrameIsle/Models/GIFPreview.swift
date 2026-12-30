@@ -33,9 +33,9 @@ struct GIFPreview: Sendable {
         return .seconds(min(10, max(0.02, seconds)))
     }
 
-    private func source(for item: MediaItem) throws -> CGImageSource {
+    private func source(for item: MediaItem, expected: MediaItem.PreviewID) throws -> CGImageSource {
         let url = item.url
-        let verify = item.previewID.checking(MediaFile.localSize)
+        let verify = expected.checking(MediaFile.localSize)
         guard item.kind == .photo, item.cloud == .local, try verify(url) == bytes, Self.local(url) else {
             throw MediaFile.PreviewFailure.unreadable
         }
@@ -52,13 +52,13 @@ struct GIFPreview: Sendable {
     }
 
     func play(
-        _ item: MediaItem, file: MediaFile,
+        _ item: MediaItem, file: MediaFile, expected: MediaItem.PreviewID,
         present: @MainActor @Sendable (CGImage) -> Bool
     ) async throws {
         defer { withExtendedLifetime((file, item.folderAccess)) {} }
         try Task.checkCancellation()
         guard file.url == item.url else { throw MediaFile.PreviewFailure.unreadable }
-        let source = try source(for: item)
+        let source = try source(for: item, expected: expected)
         for index in 0..<count {
             try Task.checkCancellation()
             guard let info = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],

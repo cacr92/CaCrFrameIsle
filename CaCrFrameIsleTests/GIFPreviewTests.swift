@@ -34,10 +34,15 @@ extension ViewerTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appending(path: "移动的圆点.gif")
-        try writeGIF(url, delay: 0.9)
-        let original = try Data(contentsOf: url)
+        try writeGIF(url, count: 1)
         let browser = BrowserModel()
         browser.display(try await MediaLibrary.read([root]))
+        // 枚举后、首帧显示前由外部程序换成了动画。
+        let replacement = root.appending(path: ".replacement.gif")
+        try writeGIF(replacement, delay: 0.9)
+        let original = try Data(contentsOf: replacement)
+        try original.write(to: url, options: .atomic)
+        try #require(browser.selected?.previewID.size != original.count)
         try await withWindow(browser) { window, host in
             window.appearance = NSAppearance(named: .aqua)
             let photo = try await rendered(PhotoScrollView.self, in: host) {
@@ -89,20 +94,26 @@ extension PreviewTests {
         let item = try #require(library.items.first)
         let loaded = try await asset.loadPreview()
         let gif = try #require(loaded.details.gif)
+        let version = try #require(loaded.details.photoVersion)
         #expect(gif.count == 3 && gif.width == 256 && gif.height == 160)
         var frames: [Int] = []
-        try await gif.play(item, file: asset) { image in
+        try await gif.play(item, file: asset, expected: version) { image in
             frames.append(image.width)
             return true
         }
         #expect(frames == [256, 256])
         let offline = MediaItem(url: url, kind: .photo, folderAccess: nil, cloud: .notDownloaded)
         await #expect(throws: MediaFile.PreviewFailure.unreadable) {
-            try await gif.play(offline, file: asset) { _ in false }
+            try await gif.play(offline, file: asset, expected: version) { _ in false }
+        }
+        // 首帧显示后即使以相同字节数原子替换，也不能拼接不同版本的帧。
+        try Data(contentsOf: url).write(to: url, options: .atomic)
+        await #expect(throws: MediaFile.PreviewFailure.unreadable) {
+            try await gif.play(item, file: asset, expected: version) { _ in false }
         }
         try writeGIF(url, count: 1)
         await #expect(throws: MediaFile.PreviewFailure.unreadable) {
-            try await gif.play(item, file: asset) { _ in false }
+            try await gif.play(item, file: asset, expected: version) { _ in false }
         }
         let single = try await MediaFile(url).loadPreview()
         #expect(single.details.imageType == .gif && single.details.gif == nil)
@@ -123,9 +134,11 @@ extension PreviewTests {
             let source = MediaFile(url)
             grant = source
             directory = item.folderAccess
-            let gif = try #require(try await source.loadPreview().details.gif)
+            let details = try await source.loadPreview().details
+            let gif = try #require(details.gif)
+            let version = try #require(details.photoVersion)
             let task = Task {
-                try await gif.play(item, file: source) { _ in
+                try await gif.play(item, file: source, expected: version) { _ in
                     count += 1
                     return true
                 }

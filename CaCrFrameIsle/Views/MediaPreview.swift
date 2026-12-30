@@ -305,13 +305,13 @@ struct MediaPreview: View {
 
 extension MediaPreview {
     private func playGIF(_ request: UUID?, poster: CGImage) async {
-        guard let gif = details?.gif, item.cloud == .local, let file,
+        guard let gif = details?.gif, let version = details?.photoVersion, item.cloud == .local, let file,
             !Task.isCancelled, controls.playbackID == request
         else { return }
         controls.scroll?.replaceFrame(poster)
         guard let request else { return }
         do {
-            try await gif.play(item, file: file) { frame in
+            try await gif.play(item, file: file, expected: version) { frame in
                 guard !Task.isCancelled, controls.playbackID == request, self.file === file,
                     let scroll = controls.scroll
                 else { return false }
