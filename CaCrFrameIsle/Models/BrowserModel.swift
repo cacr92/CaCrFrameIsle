@@ -116,16 +116,12 @@ final class BrowserModel {
         var saved: [SavedFolder]?
         var restoring = false
         var branchPath: String?
+        var photo: MediaItem.PreviewID?
     }
 
     var selected: MediaItem? {
         guard let index, visible.indices.contains(index) else { return nil }
         return visible[index]
-    }
-
-    func choose(_ picker: Picker) {
-        self.picker = picker
-        isPicking = true
     }
 
     func open(_ urls: [URL], directories: Bool = false) {
@@ -140,12 +136,6 @@ final class BrowserModel {
             urls = request.urls + urls
         }
         request = OpenRequest(urls: urls, external: true)
-    }
-
-    func restoreFolders() {
-        guard library == nil, request == nil, !folders.entries.isEmpty else { return }
-        let last = folders.entries.first { $0.id == folders.lastFolder }
-        browse(last, restoring: true)
     }
 
     func browse(_ entry: SavedFolder? = nil, restoring: Bool = false, branchPath: String? = nil) {
@@ -227,6 +217,14 @@ final class BrowserModel {
         defer { finish(pending) }
         guard !Task.isCancelled else { return }
         isLoading = !pending.automatic
+        if let photo = pending.photo {
+            await reloadPhoto(photo, request: pending)
+        } else {
+            await loadSelection(pending)
+        }
+    }
+
+    private func loadSelection(_ pending: OpenRequest) async {
         do {
             let known = folders.entries
             if let saved = pending.saved, !folders.containsAll(saved) { return }

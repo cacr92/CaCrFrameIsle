@@ -312,3 +312,75 @@ extension ViewerTests {
         }
     }
 }
+
+extension ViewerTests {
+    @Test func directPhotoReloadOnlyChangesTheSelectedPreview() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appending(path: UUID().uuidString)
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        let urls = ["画面1.png", "画面2.png", "画面3.png"].map { root.appending(path: $0) }
+        let original = try ViewerFixtures.file("01-photo.png")
+        for url in urls { try files.copyItem(at: original, to: url) }
+        let browser = BrowserModel()
+        let library = try await MediaLibrary.read(urls)
+        browser.display(library)
+        browser.query = "画面"
+        browser.kind = .photo
+        browser.select(urls[1])
+        try await withWindow(browser) { window, host in
+            let old = try await rendered(PhotoScrollView.self, in: host) {
+                $0.window === window && $0.source != nil
+            }
+            browser.reloadPhoto()
+            let pending = try #require(browser.request)
+            _ = try await rendered(PhotoScrollView.self, in: host) { $0 !== old && $0.source != nil }
+            #expect(browser.selected?.previewID.revision == pending.id && browser.index == 1)
+            #expect(browser.visible.map(\.url) == urls && browser.library?.id == library.id)
+            #expect(browser.query == "画面" && browser.kind == .photo)
+            #expect(browser.visible[0].previewID == library.items[0].previewID)
+            #expect(browser.visible[2].previewID == library.items[2].previewID)
+            #expect(browser.selected?.previewID.modified == library.items[1].previewID.modified)
+            try writeJPEG(to: urls[1], width: 640)
+            browser.reloadPhoto()
+            _ = try await rendered(PhotoScrollView.self, in: host) { $0.source?.width == 640 }
+            #expect(browser.selected?.url == urls[1])
+        }
+    }
+
+    @Test func directReloadRejectsChangedTargetsAndStaleSelection() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appending(path: UUID().uuidString)
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        let original = try ViewerFixtures.file("01-photo.png")
+        let target = root.appending(path: "复核.png")
+        try files.copyItem(at: original, to: target)
+        let browser = BrowserModel()
+        let library = try await MediaLibrary.read([target, original])
+        browser.display(library)
+        browser.reloadPhoto()
+        let stale = try #require(browser.request)
+        browser.move(by: 1)
+        await browser.load(stale)
+        #expect(browser.index == 1 && browser.selected?.previewID == library.items[1].previewID)
+        browser.move(by: -1)
+        try files.removeItem(at: target)
+        for scenario in 0...2 {
+            if scenario == 1 {
+                try files.createSymbolicLink(at: target, withDestinationURL: original)
+            } else if scenario == 2 {
+                try files.removeItem(at: target)
+                try files.createDirectory(at: target, withIntermediateDirectories: true)
+                try files.copyItem(at: original, to: target.appending(path: "忽略.png"))
+            }
+            browser.openError = nil
+            browser.reloadPhoto()
+            let pending = try #require(browser.request)
+            await browser.load(pending)
+            #expect(browser.openError == "无法重新读取图片")
+            #expect(browser.selected?.previewID == library.items[0].previewID)
+            #expect(browser.visible.count == 2 && browser.folders.entries.isEmpty)
+        }
+    }
+}

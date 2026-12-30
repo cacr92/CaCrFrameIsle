@@ -257,3 +257,50 @@ extension BrowserModel {
         }
     }
 }
+
+extension MediaLibrary {
+    static func read(_ urls: [URL], refreshing previous: Self? = nil) async throws -> Self {
+        guard !urls.isEmpty, urls.allSatisfy(\.isFileURL) else {
+            throw CocoaError(.fileReadUnsupportedScheme)
+        }
+        if let previous {
+            guard urls.count == 1, previous.folder == urls.first else { throw CocoaError(.fileReadUnknown) }
+        }
+        let first = previous?.items.first?.folderAccess ?? MediaFile(urls[0])
+        let directory =
+            urls.count == 1 && (try? first.url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        if previous != nil && !directory { throw CocoaError(.fileReadNoSuchFile) }
+        if directory {
+            let contents = try contents(of: first)
+            let entry = previous?.sources.first?.entry ?? SavedFolder(url: first.url)
+            let source = Source(entry: entry, access: first, contents: contents)
+            return Self(id: previous?.id ?? UUID(), sources: [source])
+        }
+        var items: [MediaItem] = []
+        var seen = Set<URL>()
+        for url in urls {
+            try Task.checkCancellation()
+            if seen.insert(url).inserted, let item = inspect(url, folder: nil) { items.append(item) }
+        }
+        try Task.checkCancellation()
+        return Self(id: UUID(), items: items, folder: nil)
+    }
+
+    // 直接打开的文件只复核这一项。即使原路径变成目录，也不能转入目录扫描。
+    func reloading(_ photo: MediaItem.PreviewID, revision: UUID) async -> Self? {
+        guard sources.isEmpty, folder == nil, !combined,
+            let index = items.firstIndex(where: { $0.previewID == photo }),
+            items[index].kind == .photo, !Task.isCancelled
+        else { return nil }
+        var url = photo.url
+        url.removeAllCachedResourceValues()
+        let access = MediaFile(url)
+        defer { withExtendedLifetime(access) {} }
+        guard let current = Self.inspect(url, folder: nil, revision: revision), current.kind == .photo,
+            await current.cloud.canRead(url), !Task.isCancelled
+        else { return nil }
+        var refreshed = items
+        refreshed[index] = current
+        return Self(id: id, items: refreshed, folder: nil)
+    }
+}

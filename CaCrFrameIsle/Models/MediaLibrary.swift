@@ -124,21 +124,21 @@ struct MediaItem: Identifiable, Sendable {
         let size: Int?
         let cloud: CloudState
         let identifier: FileIdentity?
-        let unknown: UUID?
+        let revision: UUID?
 
         static let keys: Set<URLResourceKey> = [
             .fileIdentifierKey, .volumeIdentifierKey, .fileResourceIdentifierKey,
             .creationDateKey, .contentModificationDateKey, .fileSizeKey,
         ]
 
-        init(url: URL, values: URLResourceValues?, cloud: CloudState) {
+        init(url: URL, values: URLResourceValues?, cloud: CloudState, revision: UUID? = nil) {
             self.url = url
             modified = values?.contentModificationDate
             created = values?.creationDate
             size = values?.fileSize
             self.cloud = cloud
             identifier = values.flatMap(FileIdentity.init)
-            unknown = modified == nil || size == nil ? UUID() : nil
+            self.revision = revision ?? (modified == nil || size == nil ? UUID() : nil)
         }
 
         // 只在实际读图时复核目录快照中已知的字段，未知版本的随机标识不能用于文件比较。
@@ -170,7 +170,7 @@ struct MediaItem: Identifiable, Sendable {
 
     init(
         url: URL, kind: MediaKind, folderAccess: MediaFile?, values: URLResourceValues? = nil,
-        cloud: CloudState = .local
+        cloud: CloudState = .local, revision: UUID? = nil
     ) {
         self.url = url
         self.kind = kind
@@ -179,7 +179,7 @@ struct MediaItem: Identifiable, Sendable {
         name = url.lastPathComponent
         readableForPairing = cloud.readable && values?.isReadable == true
         format = folderAccess != nil && kind == .photo ? values?.contentType.flatMap(PhotoFormat.init) : nil
-        previewID = PreviewID(url: url, values: values, cloud: cloud)
+        previewID = PreviewID(url: url, values: values, cloud: cloud, revision: revision)
     }
 }
 
@@ -231,33 +231,6 @@ struct MediaLibrary: Sendable, Identifiable {
     func sourceName(for item: MediaItem) -> String? {
         guard let url = item.directory else { return nil }
         return origins[url] ?? url.lastPathComponent
-    }
-
-    static func read(_ urls: [URL], refreshing previous: Self? = nil) async throws -> Self {
-        guard !urls.isEmpty, urls.allSatisfy(\.isFileURL) else {
-            throw CocoaError(.fileReadUnsupportedScheme)
-        }
-        if let previous {
-            guard urls.count == 1, previous.folder == urls.first else { throw CocoaError(.fileReadUnknown) }
-        }
-        let first = previous?.items.first?.folderAccess ?? MediaFile(urls[0])
-        let directory =
-            urls.count == 1 && (try? first.url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-        if previous != nil && !directory { throw CocoaError(.fileReadNoSuchFile) }
-        if directory {
-            let contents = try contents(of: first)
-            let entry = previous?.sources.first?.entry ?? SavedFolder(url: first.url)
-            let source = Source(entry: entry, access: first, contents: contents)
-            return Self(id: previous?.id ?? UUID(), sources: [source])
-        }
-        var items: [MediaItem] = []
-        var seen = Set<URL>()
-        for url in urls {
-            try Task.checkCancellation()
-            if seen.insert(url).inserted, let item = inspect(url, folder: nil) { items.append(item) }
-        }
-        try Task.checkCancellation()
-        return Self(id: UUID(), items: items, folder: nil)
     }
 
     // 只对完整的新旧列表判定唯一性，筛选隐藏的硬链接也会造成歧义。
@@ -344,10 +317,14 @@ struct MediaLibrary: Sendable, Identifiable {
         .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey,
     ])
 
-    static func inspect(_ url: URL, folder: MediaFile?, subfolder: (URL) -> Void = { _ in }) -> MediaItem? {
+    static func inspect(
+        _ url: URL, folder: MediaFile?, revision: UUID? = nil, subfolder: (URL) -> Void = { _ in }
+    ) -> MediaItem? {
         let access = folder ?? MediaFile(url)
         let values = try? withExtendedLifetime(access) { try url.resourceValues(forKeys: keys) }
-        guard let values, values.isSymbolicLink == false else { return nil }
+        guard let values, values.isSymbolicLink == false, revision == nil || values.isReadable == true else {
+            return nil
+        }
         if values.isDirectory == true {
             if values.isPackage != true { subfolder(url) }
             return nil
@@ -358,7 +335,8 @@ struct MediaLibrary: Sendable, Identifiable {
         else { return nil }
         let cloud = CloudState(
             ubiquitous: values.isUbiquitousItem, status: values.ubiquitousItemDownloadingStatus)
-        return MediaItem(url: url, kind: kind, folderAccess: folder, values: values, cloud: cloud)
+        return MediaItem(
+            url: url, kind: kind, folderAccess: folder, values: values, cloud: cloud, revision: revision)
     }
 
     static func enumerate(_ folder: URL, visit: (URL) -> Void) throws {

@@ -39,7 +39,7 @@ struct ContentView: View {
             if browser.isLoading && browser.library != nil {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
-                    Text(request?.refreshing == nil ? "正在打开…" : "正在刷新文件夹…")
+                    Text(request?.photo != nil ? "正在重新读取图片…" : (request?.refreshing == nil ? "正在打开…" : "正在刷新文件夹…"))
                         .font(.body.weight(.medium))
                 }
                 .accessibilityElement(children: .combine)
@@ -203,6 +203,11 @@ private struct MediaBrowser: View {
                     .disabled(browser.request != nil)
                     .help("刷新文件夹")
                     .accessibilityIdentifier("refreshFolder")
+            } else if browser.canReloadPhoto {
+                Button("重新读取当前图片", systemImage: "arrow.clockwise") { browser.reloadPhoto() }
+                    .disabled(browser.request != nil)
+                    .help("重新读取当前图片")
+                    .accessibilityIdentifier("reloadPhoto")
             }
         }
         ToolbarItemGroup {
