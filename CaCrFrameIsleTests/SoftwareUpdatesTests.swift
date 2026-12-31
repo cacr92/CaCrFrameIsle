@@ -79,16 +79,17 @@ struct SoftwareUpdatesTests {
     @Test func preferencesStayInSyncWithoutStartingAnUpdate() async throws {
         try await withTestBundle(automaticChecks: true) { bundle in
             let updates = SoftwareUpdates(host: bundle)
+            let settings = UpdateSettings(updates: updates)
             try #require(!updates.canCheck && updates.startError == nil)
-            #expect(updates.automaticChecks && !updates.automaticDownloads)
-            updates.setAutomaticDownloads(true)
+            #expect(settings.checks.wrappedValue && !settings.downloads.wrappedValue)
+            settings.downloads.wrappedValue = true
             #expect(updates.automaticDownloads)
-            updates.setAutomaticChecks(false)
-            #expect(!updates.automaticChecks && !updates.automaticDownloads)
-            updates.setAutomaticDownloads(false)
+            settings.checks.wrappedValue = false
+            #expect(!settings.checks.wrappedValue && !settings.downloads.wrappedValue)
+            settings.downloads.wrappedValue = false
             updates.check()
             #expect(!updates.canCheck && updates.lastCheck == nil)
-            updates.setAutomaticChecks(true)
+            settings.checks.wrappedValue = true
             #expect(updates.automaticChecks && updates.automaticDownloads)
             let restored = SoftwareUpdates(host: bundle)
             #expect(restored.automaticChecks && restored.automaticDownloads)

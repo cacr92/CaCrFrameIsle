@@ -91,7 +91,10 @@ extension MovieQueueTests {
         #expect(history.recentKeys(finished: false) == ["other", key])
         history.forget(key)
         #expect(history.position(for: key) == nil)
-        history.setEnabled(false)
+        let remember = MovieHistoryOptions(history: history).rememberPosition
+        #expect(remember.wrappedValue)
+        remember.wrappedValue = false
+        #expect(!remember.wrappedValue && history.position(for: "other") == nil)
         #expect(store.add(key, seconds: 3, duration: 12) == .added)
         #expect(store.add(key, seconds: 1, duration: 12) == .added)
         #expect(store.add(key, seconds: 1.001, duration: 12) == .existing)

@@ -131,11 +131,15 @@ extension ViewerTests {
         controls.toggleSound()
         #expect(!player.isMuted && player.volume == 1)
         player.isMuted = true
-        controls.setSpeed(1.5)
+        let speed = MovieSpeeds(movie: controls, speed: controls.speed).selection
+        #expect(speed.wrappedValue == controls.speed)
+        speed.wrappedValue = 1.5
         #expect(player.defaultRate == 1.5 && player.rate == 0)
+        speed.wrappedValue = .nan
+        #expect(controls.speed == 1.5 && player.defaultRate == 1.5)
         controls.togglePlayback()
         #expect(player.rate == 1.5)
-        controls.setSpeed(0.75)
+        speed.wrappedValue = 0.75
         #expect(player.rate == 0.75)
         controls.togglePlayback()
         #expect(player.rate == 0)

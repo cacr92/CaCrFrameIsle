@@ -18,8 +18,12 @@ struct MovieSpeeds: View {
     let movie: MoviePlayback
     let speed: Float
 
+    var selection: Binding<Float> {
+        Binding(get: { speed }, set: { movie.setSpeed($0) })
+    }
+
     var body: some View {
-        Picker("播放速度", selection: Binding(get: { speed }, set: movie.setSpeed)) {
+        Picker("播放速度", selection: selection) {
             ForEach(MoviePlayback.speeds, id: \.self) { value in
                 Text("\(value.formatted())×").tag(value)
             }
@@ -181,8 +185,12 @@ struct MovieOptions: View {
 struct MovieHistoryOptions: View {
     let history: MovieHistory
 
+    var rememberPosition: Binding<Bool> {
+        Binding(get: { history.enabled }, set: { history.setEnabled($0) })
+    }
+
     var body: some View {
-        Toggle("记住播放位置", isOn: Binding(get: { history.enabled }, set: history.setEnabled))
+        Toggle("记住播放位置", isOn: rememberPosition)
         Button("清除观看记录", action: history.clear).disabled(!history.enabled)
     }
 }

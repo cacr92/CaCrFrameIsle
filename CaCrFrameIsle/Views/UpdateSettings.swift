@@ -12,6 +12,15 @@ struct CheckForUpdatesButton: View {
 struct UpdateSettings: View {
     @ObservedObject var updates: SoftwareUpdates
 
+    // 显式闭包保留主执行器上下文，避免 Swift 6.3.3 为方法引用生成错误的绑定转换。
+    var checks: Binding<Bool> {
+        Binding(get: { updates.automaticChecks }, set: { updates.setAutomaticChecks($0) })
+    }
+
+    var downloads: Binding<Bool> {
+        Binding(get: { updates.automaticDownloads }, set: { updates.setAutomaticDownloads($0) })
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
@@ -29,16 +38,12 @@ struct UpdateSettings: View {
             }
             GroupBox {
                 VStack(alignment: .leading, spacing: 12) {
-                    option(
-                        "自动检查更新",
-                        detail: "应用运行时，每天检查一次。",
-                        isOn: Binding(get: { updates.automaticChecks }, set: updates.setAutomaticChecks)
-                    )
+                    option("自动检查更新", detail: "应用运行时，每天检查一次。", isOn: checks)
                     Divider()
                     option(
                         "自动下载并安装更新",
                         detail: updates.automaticChecks ? "在后台下载，退出应用时安装。" : "请先开启自动检查更新。",
-                        isOn: Binding(get: { updates.automaticDownloads }, set: updates.setAutomaticDownloads)
+                        isOn: downloads
                     )
                     .disabled(!updates.automaticChecks)
                 }
