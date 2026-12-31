@@ -21,9 +21,8 @@ actor PhotoTileSource {
     private let file: MediaFile
     private let expected: MediaItem.PreviewID?
     private let orientation: Int
-    private let colorSpace: CGColorSpace
-    private let context: CIContext
-    private let softwareContext: CIContext
+    private var displaySpace: CGColorSpace = PhotoDisplayColor.linearSRGB
+    private var extendedOutput = false
     private let pixelWidth: Int
     private let pixelHeight: Int
     private var image: CIImage?
@@ -50,9 +49,6 @@ actor PhotoTileSource {
         self.pixelWidth = width
         self.pixelHeight = height
         self.pixelSize = CGSize(width: width, height: height)
-        colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        context = CIContext(options: [.cacheIntermediates: false])
-        softwareContext = CIContext(options: [.useSoftwareRenderer: true])
     }
 
     nonisolated static func previewSource(
@@ -130,6 +126,8 @@ actor PhotoTileSource {
             failed = true
             return nil
         }
+        displaySpace = PhotoDisplayColor.outputSpace(for: loaded.colorSpace)
+        extendedOutput = PhotoDisplayColor.isHDR(loaded.colorSpace)
         var normalized = loaded.transformed(
             by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
         let size = normalized.extent.size
@@ -154,8 +152,8 @@ actor PhotoTileSource {
             width: CGFloat(width), height: CGFloat(height))
         let clipped = rect.intersection(image.extent)
         guard !clipped.isNull, clipped.width >= 1, clipped.height >= 1 else { return nil }
-        return context.createCGImage(image, from: clipped, format: .RGBA8, colorSpace: colorSpace)
-            ?? softwareContext.createCGImage(image, from: clipped, format: .RGBA8, colorSpace: colorSpace)
+        return PhotoDisplayColor.render(
+            image, from: clipped, colorSpace: displaySpace, extended: extendedOutput)
     }
 
     private func store(_ image: CGImage, for key: Key) async {

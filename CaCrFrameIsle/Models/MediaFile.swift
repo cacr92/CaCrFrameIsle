@@ -262,6 +262,9 @@ final class MediaFile: Sendable {
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
         ]
+        let gainMap = CGImageSourceCopyAuxiliaryDataInfoAtIndex(
+            source, index, kCGImageAuxiliaryDataTypeHDRGainMap)
+        if gainMap != nil { options[kCGImageSourceDecodeRequest] = kCGImageSourceDecodeToHDR }
         if limit < max(width, height) {
             // HEIF 主图不在首位时，ImageIO 仍用首图尺寸校验上限。只约束请求，不改变主图索引。
             var pixels = limit

@@ -25,6 +25,8 @@ final class PhotoTileOverlay: NSView {
         super.init(frame: .zero)
         isHidden = true
         autoresizingMask = [.width, .height]
+        wantsLayer = true
+        layer?.wantsExtendedDynamicRangeContent = true
     }
 
     required init?(coder: NSCoder) { nil }

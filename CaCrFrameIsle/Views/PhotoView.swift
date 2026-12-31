@@ -77,6 +77,10 @@ final class PhotoScrollView: NSScrollView {
             photo.addGestureRecognizer(drag)
         }
         source = image
+        if PhotoDisplayColor.usesEDR(image) {
+            photo.wantsLayer = true
+            photo.layer?.wantsExtendedDynamicRangeContent = true
+        }
         sizing = .automatic
         turns = 0
         drawsBackground = false
