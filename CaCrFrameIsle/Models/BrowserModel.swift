@@ -13,6 +13,8 @@ final class BrowserModel {
     let review: ReviewMarksStore
     var stripLayout = BrowserLayoutMode.filmstrip
     var stripHeight: CGFloat = 96
+    @ObservationIgnored var sort = MediaSortOrder.name
+    @ObservationIgnored var sortExplicit = false
 
     init(
         folders: FolderCatalog = FolderCatalog(), history: MovieHistory = MovieHistory(),
@@ -255,7 +257,8 @@ final class BrowserModel {
             branch = result.combined ? nil : result.sources.first?.contents.tree.branch(at: branchPath)
             library = result
             movies.cancelAutoplay()
-            visible = branch.map { Array(result.items[$0.range]) } ?? result.items
+            let source = branch.map { Array(result.items[$0.range]) } ?? result.items
+            visible = sortExplicit ? sort.sorted(source) : source
             index = url.flatMap { url in visible.firstIndex { $0.url == url } } ?? visible.indices.first
         }
     }
@@ -360,7 +363,7 @@ extension BrowserModel {
             if changed { paging.reset() }
             if previous == nil || changed { movies.cancelAutoplay() }
         }
-        visible = matches
+        visible = sortExplicit ? sort.sorted(matches) : matches
         if let match = visible.firstIndex(where: { $0.id == selection?.id }) {
             index = match
         } else if let remembered, let position = visible.firstIndex(where: { $0.url == remembered }) {

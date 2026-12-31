@@ -1,20 +1,65 @@
 import SwiftUI
 
 extension MediaStrip {
-    var layoutMenu: some View {
+    var optionsMenu: some View {
         Menu {
-            ForEach(BrowserLayoutMode.allCases, id: \.self) { mode in
-                Button {
-                    browser.stripLayout = mode
-                    if mode != .filmstrip, browser.stripHeight < 200 { browser.setStripHeight(240) }
-                } label: {
-                    Label(mode.rawValue, systemImage: mode.symbol)
+            Menu("浏览布局") {
+                ForEach(BrowserLayoutMode.allCases, id: \.self) { mode in
+                    Button {
+                        browser.stripLayout = mode
+                        if mode != .filmstrip, browser.stripHeight < 200 { browser.setStripHeight(240) }
+                    } label: {
+                        if browser.stripLayout == mode {
+                            Label(mode.rawValue, systemImage: "checkmark")
+                        } else {
+                            Text(mode.rawValue)
+                        }
+                    }
+                }
+            }
+            Menu("排序：\(browser.sortOrder.rawValue)") {
+                ForEach(MediaSortOrder.allCases, id: \.self) { order in
+                    Button {
+                        browser.sortOrder = order
+                    } label: {
+                        if browser.sortOrder == order {
+                            Label(order.rawValue, systemImage: "checkmark")
+                        } else {
+                            Text(order.rawValue)
+                        }
+                    }
+                }
+            }
+            Menu("评分与标记筛选") {
+                Picker("最低评分", selection: Binding(get: { browser.minRating }, set: { browser.minRating = $0 })) {
+                    Text("不限评分").tag(0)
+                    ForEach(1...5, id: \.self) { Text("\($0) 星及以上").tag($0) }
+                }
+                Picker(
+                    "保留标记",
+                    selection: Binding(get: { browser.pickFilter }, set: { browser.pickFilter = $0 })
+                ) {
+                    Text("全部").tag(nil as ReviewPick?)
+                    Text("已保留").tag(Optional(ReviewPick.keep))
+                    Text("已淘汰").tag(Optional(ReviewPick.reject))
+                }
+                Picker(
+                    "色标", selection: Binding(get: { browser.labelFilter }, set: { browser.labelFilter = $0 })
+                ) {
+                    Text("全部").tag(nil as ReviewLabel?)
+                    ForEach(ReviewLabel.allCases.filter { $0 != .none }, id: \.self) { label in
+                        Text(label.title).tag(Optional(label))
+                    }
                 }
             }
         } label: {
-            Label("浏览布局", systemImage: browser.stripLayout.symbol)
+            Image(
+                systemName: browser.hasMarkFilter
+                    ? "line.3.horizontal.decrease.circle.fill" : "slider.horizontal.3")
         }
-        .accessibilityIdentifier("browseLayout")
+        .help("浏览布局、排序与筛选")
+        .accessibilityLabel("浏览选项")
+        .accessibilityIdentifier("stripOptions")
     }
 
     var resizeHandle: some View {

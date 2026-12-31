@@ -49,8 +49,7 @@ struct MediaStrip: View {
                 }
             }
             Spacer(minLength: 0)
-            layoutMenu
-            reviewFilterMenu
+            optionsMenu
             ViewThatFits(in: .horizontal) {
                 typeFilter.pickerStyle(.segmented).fixedSize()
                 typeFilter.pickerStyle(.menu).fixedSize()
@@ -77,10 +76,6 @@ struct MediaStrip: View {
                     .font(.caption.bold())
                     .rotationEffect(.degrees(expanded ? 90 : 0))
                     .frame(width: 12)
-                ViewThatFits(in: .horizontal) {
-                    Text("缩略图").fontWeight(.medium).fixedSize()
-                    Color.clear.frame(width: 0, height: 0)
-                }
                 Text(position)
                     .font(.callout.weight(.semibold))
                     .monospacedDigit()
@@ -95,37 +90,6 @@ struct MediaStrip: View {
         .accessibilityLabel(label)
         .accessibilityValue(position)
         .help(label)
-    }
-
-    private var reviewFilterMenu: some View {
-        Menu {
-            Picker("最低评分", selection: Binding(get: { browser.minRating }, set: { browser.minRating = $0 })) {
-                Text("不限评分").tag(0)
-                ForEach(1...5, id: \.self) { Text("\($0) 星及以上").tag($0) }
-            }
-            Picker(
-                "保留标记",
-                selection: Binding(get: { browser.pickFilter }, set: { browser.pickFilter = $0 })
-            ) {
-                Text("全部").tag(nil as ReviewPick?)
-                Text("已保留").tag(Optional(ReviewPick.keep))
-                Text("已淘汰").tag(Optional(ReviewPick.reject))
-            }
-            Picker(
-                "色标", selection: Binding(get: { browser.labelFilter }, set: { browser.labelFilter = $0 })
-            ) {
-                Text("全部").tag(nil as ReviewLabel?)
-                ForEach(ReviewLabel.allCases.filter { $0 != .none }, id: \.self) { label in
-                    Text(label.title).tag(Optional(label))
-                }
-            }
-        } label: {
-            Label(
-                "标记筛选",
-                systemImage: browser.hasMarkFilter
-                    ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-        }
-        .accessibilityIdentifier("reviewFilter")
     }
 
     private var typeFilter: some View {
