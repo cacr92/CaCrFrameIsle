@@ -15,7 +15,16 @@ struct MediaStrip: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
                 if expanded && !browser.visible.isEmpty {
-                    filmstrip
+                    VStack(spacing: 0) {
+                        resizeHandle
+                        panel
+                    }
+                    .frame(height: panelHeight)
+                    .background {
+                        if browser.stripLayout == .filmstrip {
+                            StripWheelMonitor { direction in browser.move(by: direction) }
+                        }
+                    }
                 }
             }
             .background(.bar)
@@ -40,6 +49,7 @@ struct MediaStrip: View {
                 }
             }
             Spacer(minLength: 0)
+            layoutMenu
             reviewFilterMenu
             ViewThatFits(in: .horizontal) {
                 typeFilter.pickerStyle(.segmented).fixedSize()
@@ -141,7 +151,7 @@ struct MediaStrip: View {
         var id: URL { item.id }
     }
 
-    private var filmstrip: some View {
+    var filmstrip: some View {
         GeometryReader { area in
             let selection = Selection(id: browser.selected?.id, index: browser.index, width: area.size.width)
             let items = browser.visible
@@ -167,10 +177,9 @@ struct MediaStrip: View {
         .clipped()
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
-        .frame(height: browser.library?.showsOrigins == true ? 112 : 96)
     }
 
-    private func tile(_ item: MediaItem, at index: Int) -> some View {
+    func tile(_ item: MediaItem, at index: Int) -> some View {
         let selected = browser.selected?.id == item.id
         let origin = browser.library?.showsOrigins == true ? browser.library?.sourceName(for: item) : nil
         return Button {
@@ -247,83 +256,6 @@ struct MediaStrip: View {
         case .stale: "本地旧版"
         case .unknown: "iCloud 状态未知"
         case .local, .current: nil
-        }
-    }
-}
-
-private struct ThumbnailButtonStyle: ButtonStyle {
-    let selected: Bool
-    @State private var hovering = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.vertical, 5)
-            .background {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(selected ? Color.accentColor.opacity(0.13) : Color.primary.opacity(hovering ? 0.07 : 0))
-            }
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .onHover { hovering = $0 }
-    }
-}
-
-/// 搜索属于缩略图栏。用系统搜索框保留原生清空操作，目录和筛选状态仍由当前窗口持有。
-private struct FilenameSearch: NSViewRepresentable {
-    let browser: BrowserModel
-
-    func makeCoordinator() -> Coordinator { Coordinator(browser: browser) }
-
-    func makeNSView(context: Context) -> NSSearchField {
-        let field = NSSearchField()
-        field.placeholderString = "搜索文件名"
-        field.setAccessibilityLabel("搜索文件名")
-        field.setAccessibilityIdentifier("filenameSearch")
-        field.sendsSearchStringImmediately = true
-        field.delegate = context.coordinator
-        field.target = context.coordinator
-        field.action = #selector(Coordinator.search(_:))
-        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        return field
-    }
-
-    func updateNSView(_ field: NSSearchField, context: Context) {
-        context.coordinator.browser = browser
-        if field.stringValue != browser.query { field.stringValue = browser.query }
-        guard browser.viewing.focusSearch else { return }
-        // 全屏时搜索框可能刚刚随缩略图栏一起挂载。只聚焦发起请求的活动窗口。
-        Task { @MainActor [weak field, weak browser] in
-            guard let browser, browser.viewing.focusSearch else { return }
-            browser.viewing.focusSearch = false
-            guard let field, let window = field.window, window.isKeyWindow, window.attachedSheet == nil else {
-                return
-            }
-            field.selectText(nil)
-        }
-    }
-
-    @MainActor final class Coordinator: NSObject, NSSearchFieldDelegate {
-        var browser: BrowserModel
-
-        init(browser: BrowserModel) { self.browser = browser }
-
-        @objc func search(_ field: NSSearchField) {
-            browser.query = field.stringValue
-        }
-
-        func controlTextDidBeginEditing(_ notification: Notification) {
-            browser.viewing.editingSearch = true
-        }
-
-        func controlTextDidEndEditing(_ notification: Notification) {
-            browser.viewing.editingSearch = false
-        }
-
-        func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
-            guard command == #selector(NSResponder.insertNewline(_:)), !textView.hasMarkedText() else {
-                return false
-            }
-            browser.query = textView.string
-            return control.window?.makeFirstResponder(nil) == true
         }
     }
 }

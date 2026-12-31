@@ -11,6 +11,8 @@ final class BrowserModel {
     let movies = MovieQueue()
     let history: MovieHistory
     let review: ReviewMarksStore
+    var stripLayout = BrowserLayoutMode.filmstrip
+    var stripHeight: CGFloat = 96
 
     init(
         folders: FolderCatalog = FolderCatalog(), history: MovieHistory = MovieHistory(),
