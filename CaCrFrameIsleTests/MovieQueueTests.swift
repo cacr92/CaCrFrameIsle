@@ -272,6 +272,24 @@ extension MovieQueueTests {
         #expect(browser.index == 2 && browser.movies.activeList == nil)
     }
 
+    @Test func transportStreamClassificationRejectsSourceText() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(
+            path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data("export const value: number = 1\n".utf8).write(
+            to: folder.appending(path: "code.ts"))
+        var packets = Data()
+        for _ in 0..<3 {
+            packets.append(0x47)
+            packets.append(contentsOf: [UInt8](repeating: 0, count: 187))
+        }
+        try packets.write(to: folder.appending(path: "clip.ts"))
+        let result = try await MediaLibrary.read([folder])
+        #expect(result.items.map(\.name) == ["clip.ts"])
+        #expect(result.items.first?.kind == .movie)
+    }
+
     @Test func automaticRoutingEffectsAndSubtitleInputValidation() async throws {
         let root = FileManager.default.temporaryDirectory
         for ext in MovieEngine.extraTypes {

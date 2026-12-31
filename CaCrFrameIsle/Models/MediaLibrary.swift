@@ -329,12 +329,15 @@ struct MediaLibrary: Sendable, Identifiable {
             if values.isPackage != true { subfolder(url) }
             return nil
         }
-        guard values.isRegularFile == true,
-            let type = values.contentType ?? UTType(filenameExtension: url.pathExtension),
-            let kind = MovieEngine.mediaKind(url, type: type)
-        else { return nil }
         let cloud = CloudState(
             ubiquitous: values.isUbiquitousItem, status: values.ubiquitousItemDownloadingStatus)
+        guard values.isRegularFile == true,
+            let type = values.contentType ?? UTType(filenameExtension: url.pathExtension)
+        else { return nil }
+        let kind = withExtendedLifetime(access) {
+            MovieEngine.mediaKind(url, type: type, inspectContent: cloud.readable)
+        }
+        guard let kind else { return nil }
         return MediaItem(
             url: url, kind: kind, folderAccess: folder, values: values, cloud: cloud, revision: revision)
     }

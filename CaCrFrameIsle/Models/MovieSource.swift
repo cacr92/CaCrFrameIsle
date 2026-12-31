@@ -9,9 +9,21 @@ enum MovieEngine: String, CaseIterable {
     static let extraTypes = ["mkv", "webm", "avi", "flv", "wmv", "m2ts", "mts", "ts", "ogv", "vob", "divx"]
     static var fileTypes: [UTType] { [.movie] + extraTypes.compactMap { UTType(filenameExtension: $0) } }
 
-    static func mediaKind(_ url: URL, type: UTType) -> MediaKind? {
-        guard url.pathExtension.lowercased() != "ts" || !type.conforms(to: .sourceCode) else { return nil }
+    static func mediaKind(_ url: URL, type: UTType, inspectContent: Bool = true) -> MediaKind? {
+        if url.pathExtension.lowercased() == "ts" {
+            guard !type.conforms(to: .sourceCode), !inspectContent || isTransportStream(url) else { return nil }
+        }
         return prefersMPV(url) ? .movie : MediaKind(type)
+    }
+
+    // 系统把 .ts 统一映射为 MPEG-TS，文本源码需要按同步字节确认，避免误收 TypeScript 文件。
+    private static func isTransportStream(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: 377), data.count >= 188 else { return false }
+        let bytes = [UInt8](data)
+        guard bytes[0] == 0x47, bytes[188] == 0x47 else { return false }
+        return bytes.count < 376 || bytes[376] == 0x47
     }
 
     static func prefersMPV(_ url: URL) -> Bool {
