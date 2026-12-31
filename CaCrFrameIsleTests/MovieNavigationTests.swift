@@ -177,6 +177,25 @@ extension MovieQueueTests {
         #expect(latest.first?.key == keys[2])
     }
 
+    @Test func durationGuardsAllowDownloadedCloudItems() async throws {
+        let calls = OSAllocatedUnfairLock(initialState: 0)
+        let durations = MovieDurations { _ in
+            calls.withLock { $0 += 1 }
+            return 12
+        }
+        let url = try ViewerFixtures.file("02-video.mp4")
+        let current = MediaItem(url: url, kind: .movie, folderAccess: nil, cloud: .current)
+        let stale = MediaItem(url: url, kind: .movie, folderAccess: nil, cloud: .stale)
+        let missing = MediaItem(url: url, kind: .movie, folderAccess: nil, cloud: .notDownloaded)
+        #expect(await durations.duration(of: current) == 12)
+        #expect(await durations.duration(of: stale) == 12)
+        #expect(await durations.duration(of: missing) == nil)
+        #expect(calls.withLock { $0 } == 2)
+        durations.store(33, for: stale.previewID)
+        #expect(await durations.duration(of: stale) == 33)
+        #expect(calls.withLock { $0 } == 2)
+    }
+
     @Test func durationProbesAreSharedAndVersioned() async throws {
         let calls = OSAllocatedUnfairLock(initialState: 0)
         let durations = MovieDurations { _ in

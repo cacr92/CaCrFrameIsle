@@ -19,7 +19,7 @@ final class MovieDurations {
     }
 
     func duration(of item: MediaItem) async -> Double? {
-        guard item.kind == .movie, item.cloud == .local, !Task.isCancelled else { return nil }
+        guard item.kind == .movie, item.cloud.readable, !Task.isCancelled else { return nil }
         let version = item.previewID
         if let value = cache[version] { return value }
         let client = UUID()
