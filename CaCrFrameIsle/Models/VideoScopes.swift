@@ -57,20 +57,71 @@ struct VideoScopes: Sendable {
         return Vectorscope(counts: counts)
     }
 
+    /// 单声道 BS.1770：K 加权、400 毫秒重叠块、绝对/相对门限与 4 倍过采样真峰值。
+    /// 不足 400 毫秒时没有完整门限块，integratedLUFS 为 nil，真峰值仍有效。
     nonisolated static func loudness(_ samples: [Float], sampleRate: Double = 48_000) -> Loudness {
-        guard !samples.isEmpty, sampleRate > 0 else {
+        guard !samples.isEmpty, sampleRate.isFinite, sampleRate > 0 else {
             return Loudness(integratedLUFS: nil, truePeak: 0, sampleCount: 0)
         }
-        var sumSquares = 0.0
+        let values = samples.map { sample in sample.isFinite ? Double(sample) : 0 }
+        let truePeak = truePeak(values)
+        let blockSize = Int((sampleRate * 0.4).rounded())
+        let hopSize = Int((sampleRate * 0.1).rounded())
+        guard blockSize > 0, hopSize > 0, values.count >= blockSize else {
+            return Loudness(integratedLUFS: nil, truePeak: truePeak, sampleCount: samples.count)
+        }
+
+        var filter = KWeighting(sampleRate: sampleRate)
+        var prefix = [Double](repeating: 0, count: values.count + 1)
+        for index in values.indices {
+            let filtered = filter.process(values[index])
+            prefix[index + 1] = prefix[index] + filtered * filtered
+        }
+        var blockEnergies = [Double]()
+        blockEnergies.reserveCapacity((values.count - blockSize) / hopSize + 1)
+        var start = 0
+        while start + blockSize <= values.count {
+            let energy = (prefix[start + blockSize] - prefix[start]) / Double(blockSize)
+            if energy.isFinite { blockEnergies.append(energy) }
+            start += hopSize
+        }
+        let absoluteGate = pow(10, (-70 + 0.691) / 10)
+        let aboveAbsolute = blockEnergies.filter { $0 >= absoluteGate }
+        guard !aboveAbsolute.isEmpty else {
+            return Loudness(integratedLUFS: nil, truePeak: truePeak, sampleCount: samples.count)
+        }
+        let absoluteMean = aboveAbsolute.reduce(0, +) / Double(aboveAbsolute.count)
+        let relativeGate = max(absoluteGate, absoluteMean * 0.1)
+        let gated = aboveAbsolute.filter { $0 >= relativeGate }
+        let mean = gated.reduce(0, +) / Double(gated.count)
+        let integrated = -0.691 + 10 * log10(mean)
+        return Loudness(integratedLUFS: integrated, truePeak: truePeak, sampleCount: samples.count)
+    }
+
+    private nonisolated static func truePeak(_ samples: [Double]) -> Double {
+        // ITU-R BS.1770-5 Annex 2 的 48 抽头 4 倍过采样插值，按 12 样本滑动历史分四个相位。
+        let phases: [[Double]] = [
+            [14, 90, -161, 272, -487, 1125, 7964, -838, 390, -218, 122, -68],
+            [-239, 240, -424, 730, -1364, 3810, 6388, -1641, 832, -477, 271, -155],
+            [-155, 271, -477, 832, -1641, 6388, 3810, -1364, 730, -424, 240, -239],
+            [-68, 122, -218, 390, -838, 7964, 1125, -487, 272, -161, 90, 14],
+        ].map { $0.map { Double($0) / 8192 } }
+        var history = [Double](repeating: 0, count: 12)
+        var cursor = 0
         var peak = 0.0
         for sample in samples {
-            let value = Double(sample.isFinite ? sample : 0)
-            sumSquares += value * value
-            peak = max(peak, abs(value))
+            peak = max(peak, abs(sample))
+            history[cursor] = sample
+            for phase in phases {
+                var value = 0.0
+                for tap in 0..<12 {
+                    value += phase[tap] * history[(cursor + 12 - tap) % 12]
+                }
+                peak = max(peak, abs(value))
+            }
+            cursor = (cursor + 1) % 12
         }
-        let mean = sumSquares / Double(samples.count)
-        let lufs = mean > 0 ? -0.691 + 10 * log10(mean) : nil
-        return Loudness(integratedLUFS: lufs, truePeak: peak, sampleCount: samples.count)
+        return peak
     }
 
     private nonisolated static func rgbaGrid(_ image: CGImage, columns: Int, rows: Int) -> [UInt8]? {
@@ -85,5 +136,57 @@ struct VideoScopes: Sendable {
         context.interpolationQuality = .medium
         context.draw(image, in: CGRect(x: 0, y: 0, width: columns, height: rows))
         return Array(UnsafeBufferPointer(start: data, count: columns * rows * 4))
+    }
+}
+
+/// K 加权是 1.68 kHz 高架滤波后接 38 Hz 高通；系数随采样率计算，状态仅属于当前测量。
+private struct KWeighting {
+    private var shelf: Biquad
+    private var highPass: Biquad
+
+    init(sampleRate: Double) {
+        let shelfTangent = tan(.pi * 1681.974450955533 / sampleRate)
+        let shelfQ = 0.7071752369554196
+        let shelfGain = pow(10, 3.999843853973347 / 20)
+        let bandGain = pow(shelfGain, 0.4996667741545416)
+        let shelfNorm = 1 + shelfTangent / shelfQ + shelfTangent * shelfTangent
+        shelf = Biquad(
+            feedforward0: (shelfGain + bandGain * shelfTangent / shelfQ + shelfTangent * shelfTangent) / shelfNorm,
+            feedforward1: 2 * (shelfTangent * shelfTangent - shelfGain) / shelfNorm,
+            feedforward2: (shelfGain - bandGain * shelfTangent / shelfQ + shelfTangent * shelfTangent) / shelfNorm,
+            feedback1: 2 * (shelfTangent * shelfTangent - 1) / shelfNorm,
+            feedback2: (1 - shelfTangent / shelfQ + shelfTangent * shelfTangent) / shelfNorm
+        )
+        let passTangent = tan(.pi * 38.13547087602444 / sampleRate)
+        let passQ = 0.5003270373238773
+        let passNorm = 1 + passTangent / passQ + passTangent * passTangent
+        highPass = Biquad(
+            feedforward0: 1,
+            feedforward1: -2,
+            feedforward2: 1,
+            feedback1: 2 * (passTangent * passTangent - 1) / passNorm,
+            feedback2: (1 - passTangent / passQ + passTangent * passTangent) / passNorm
+        )
+    }
+
+    mutating func process(_ input: Double) -> Double {
+        highPass.process(shelf.process(input))
+    }
+}
+
+private struct Biquad {
+    let feedforward0: Double
+    let feedforward1: Double
+    let feedforward2: Double
+    let feedback1: Double
+    let feedback2: Double
+    private var state1 = 0.0
+    private var state2 = 0.0
+
+    mutating func process(_ input: Double) -> Double {
+        let output = feedforward0 * input + state1
+        state1 = feedforward1 * input - feedback1 * output + state2
+        state2 = feedforward2 * input - feedback2 * output
+        return output
     }
 }

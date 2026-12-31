@@ -27,16 +27,49 @@ struct VideoScopesTests {
         #expect((redScope.counts.max() ?? 0) > 0)
     }
 
-    @Test func loudnessReportsPeakAndInvalidSamples() {
+    @Test func loudnessFollowsBS1770WithGatingAndTruePeak() throws {
+        let rate = 48_000.0
         let empty = VideoScopes.loudness([])
         #expect(empty.integratedLUFS == nil && empty.sampleCount == 0 && empty.truePeak == 0)
-        let constant = VideoScopes.loudness(Array(repeating: 0.5, count: 100))
-        #expect(constant.sampleCount == 100)
-        #expect(abs(constant.truePeak - 0.5) < 0.0001)
-        #expect(abs((constant.integratedLUFS ?? 0) - (-6.71)) < 0.2)
+
+        let fullScale = sine(frequency: 997, amplitude: 1, seconds: 1, sampleRate: rate)
+        let fullScaleLoudness = VideoScopes.loudness(fullScale, sampleRate: rate)
+        #expect(fullScaleLoudness.sampleCount == fullScale.count)
+        #expect(abs(try #require(fullScaleLoudness.integratedLUFS) - (-3.01)) < 0.15)
+        #expect(abs(fullScaleLoudness.truePeak - 1) < 0.05)
+
+        var gated = sine(frequency: 997, amplitude: 0.1, seconds: 8, sampleRate: rate)
+        gated += sine(frequency: 997, amplitude: 0.0031623, seconds: 4, sampleRate: rate)
+        let gatedLoudness = try #require(VideoScopes.loudness(gated, sampleRate: rate).integratedLUFS)
+        #expect(abs(gatedLoudness - (-23)) < 0.2)
+
+        let short = VideoScopes.loudness(Array(repeating: 0.5, count: 100))
+        #expect(short.sampleCount == 100)
+        #expect(short.integratedLUFS == nil)
+        #expect(short.truePeak > 0.5 && short.truePeak < 0.6)
+
         let withNaN = VideoScopes.loudness([Float.nan, 0.25, -0.75])
-        #expect(withNaN.truePeak == 0.75 && withNaN.sampleCount == 3)
+        #expect(withNaN.truePeak >= 0.75 && withNaN.sampleCount == 3)
         #expect(VideoScopes.loudness([0], sampleRate: 0).integratedLUFS == nil)
+    }
+
+    @Test func truePeakDetectsIntersampleOvershoot() {
+        let rate = 48_000.0
+        // 12 kHz at 45 degrees: samples are only ±0.707, while the continuous wave reaches 1.0.
+        let interleaved = sine(frequency: 12_000, amplitude: 1, seconds: 0.5, sampleRate: rate, phase: .pi / 4)
+        let samplePeak = interleaved.map { abs(Double($0)) }.max() ?? 0
+        let measured = VideoScopes.loudness(interleaved, sampleRate: rate)
+        #expect(abs(samplePeak - 0.7071) < 0.01)
+        #expect(measured.truePeak > 0.95 && measured.truePeak < 1.05)
+    }
+}
+
+private func sine(
+    frequency: Double, amplitude: Double, seconds: Double, sampleRate: Double, phase: Double = 0
+) -> [Float] {
+    let count = Int(seconds * sampleRate)
+    return (0..<count).map { index in
+        Float(amplitude * sin(2 * .pi * frequency * Double(index) / sampleRate + phase))
     }
 }
 
