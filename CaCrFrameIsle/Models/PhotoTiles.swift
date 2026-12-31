@@ -20,6 +20,7 @@ actor PhotoTileSource {
     nonisolated let pixelSize: CGSize
     private let file: MediaFile
     private let expected: MediaItem.PreviewID?
+    private let orientation: Int
     private let colorSpace: CGColorSpace
     private let context: CIContext
     private let softwareContext: CIContext
@@ -38,9 +39,10 @@ actor PhotoTileSource {
         var cachedBytes: Int { bytes }
     #endif
 
-    init(file: MediaFile, expected: MediaItem.PreviewID?, pixelSize: CGSize) {
+    init(file: MediaFile, expected: MediaItem.PreviewID?, pixelSize: CGSize, orientation: Int = 1) {
         self.file = file
         self.expected = expected
+        self.orientation = orientation
         let width = pixelSize.width.isFinite && pixelSize.width > 0 ? Int(pixelSize.width.rounded()) : 0
         let height = pixelSize.height.isFinite && pixelSize.height > 0 ? Int(pixelSize.height.rounded()) : 0
         self.pixelWidth = width
@@ -60,7 +62,8 @@ actor PhotoTileSource {
             let version = details.photoVersion
         else { return nil }
         return PhotoTileSource(
-            file: source, expected: version, pixelSize: CGSize(width: width, height: height))
+            file: source, expected: version, pixelSize: CGSize(width: width, height: height),
+            orientation: details.orientation)
     }
 
     /// 返回按显示方向转正后的原始像素瓦片。出界、文件变化或解码失败时返回 nil，由调用方保留预览。
@@ -92,10 +95,11 @@ actor PhotoTileSource {
                 return nil
             }
         }
-        guard
-            let loaded = CIImage(
-                contentsOf: file.url, options: [.applyOrientationProperty: true])
-        else {
+        let loaded =
+            RawImage.isRaw(file: file.url)
+            ? RawImage.nativeImage(from: file.url, orientation: orientation)
+            : CIImage(contentsOf: file.url, options: [.applyOrientationProperty: true])
+        guard let loaded else {
             failed = true
             return nil
         }

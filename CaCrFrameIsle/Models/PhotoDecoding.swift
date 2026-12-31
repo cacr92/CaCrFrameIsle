@@ -89,11 +89,21 @@ extension MediaFile {
     }
 
     func decodePhoto(
-        _ metadata: Details, maxPixel: Int, viewportPixels: CGSize?, jpegOnly: Bool = false
+        _ metadata: Details, maxPixel: Int, viewportPixels: CGSize?, jpegOnly: Bool = false,
+        rawUpgrade: Bool = false
     ) throws -> Loaded {
         var details = metadata
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
             throw PreviewFailure.unreadable
+        }
+        let sourceType = (CGImageSourceGetType(source) as String?).flatMap(UTType.init)
+        let rawHint = sourceType?.conforms(to: .rawImage) == true
+        let needsMagic = sourceType == nil || sourceType == .tiff || rawHint
+        if !jpegOnly, rawHint || (needsMagic && RawImage.isRaw(file: url)) {
+            let raw = try decodeRawPhoto(
+                metadata, maxPixel: maxPixel, viewportPixels: viewportPixels,
+                rawUpgrade: rawUpgrade, source: source)
+            if let raw { return raw }
         }
         guard CGImageSourceGetCount(source) > 0 else {
             throw PreviewFailure(status: CGImageSourceGetStatus(source))
@@ -131,5 +141,63 @@ extension MediaFile {
         }
         details.readImageProperties(info)
         return Loaded(preview: .photo(image), details: details, pixelLimit: limit)
+    }
+
+    private func decodeRawPhoto(
+        _ metadata: Details, maxPixel: Int, viewportPixels: CGSize?, rawUpgrade: Bool,
+        source: CGImageSource?
+    ) throws -> Loaded? {
+        try Task.checkCancellation()
+        let info = Self.rawInfo(source)
+        let orientation = info?[kCGImagePropertyOrientation] as? Int ?? 1
+        var (displayWidth, displayHeight) = Self.rawSize(info, orientation: orientation)
+        let oriented = CGSize(width: displayWidth, height: displayHeight)
+        let fitted =
+            displayWidth > 0 && displayHeight > 0
+            ? (viewportPixels.map { Self.fittedPixelLimit(for: oriented, in: $0) } ?? Self.previewLimit)
+            : Self.previewLimit
+        let limit = max(1, min(maxPixel, fitted))
+        let embedded = RawImage.embeddedPreview(from: url, limit: limit)
+        let rawImage =
+            embedded == nil || (rawUpgrade && (embedded?.maxPixel ?? 0) < limit)
+            ? RawImage.decodeRaw(from: url, limit: limit, orientation: orientation) : nil
+        let picked: (image: CGImage, pixelLimit: Int)
+        if let rawImage {
+            picked = (rawImage, min(limit, max(rawImage.width, rawImage.height)))
+        } else if let embedded {
+            picked = (embedded.image, min(limit, embedded.maxPixel))
+        } else {
+            return nil
+        }
+        if displayWidth == 0 || displayHeight == 0 {
+            displayWidth = picked.image.width
+            displayHeight = picked.image.height
+        }
+        try Task.checkCancellation()
+        var details = metadata
+        details.orientation = orientation
+        details.width = displayWidth
+        details.height = displayHeight
+        if let sourceType = source.flatMap({ (CGImageSourceGetType($0) as String?).flatMap(UTType.init) }) {
+            details.imageType = sourceType
+        }
+        if let info { details.readImageProperties(info) }
+        return Loaded(preview: .photo(picked.image), details: details, pixelLimit: picked.pixelLimit)
+    }
+
+    private static func rawInfo(_ source: CGImageSource?) -> [CFString: Any]? {
+        guard let source, CGImageSourceGetCount(source) > 0 else { return nil }
+        let index = CGImageSourceGetPrimaryImageIndex(source)
+        guard (0..<CGImageSourceGetCount(source)).contains(index),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
+            Self.dimensions(properties) != nil
+        else { return nil }
+        return properties
+    }
+
+    private static func rawSize(_ info: [CFString: Any]?, orientation: Int) -> (Int, Int) {
+        guard let info, let (width, height) = Self.dimensions(info) else { return (0, 0) }
+        let rotated = (5...8).contains(orientation)
+        return rotated ? (height, width) : (width, height)
     }
 }

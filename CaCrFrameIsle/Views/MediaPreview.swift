@@ -209,7 +209,7 @@ struct MediaPreview: View {
         .inspector(isPresented: $showInfo) {
             MediaInfoView(
                 item: item, details: mediaDetails, origin: origin, trackInfo: movie.trackInfo,
-                preview: showInfo ? image : nil,
+                preview: showInfo ? image : nil, rawSource: showInfo ? file : nil,
                 openCompanion: openCompanion
             )
             .task(id: showInfo ? movie.instance : nil) {
@@ -304,7 +304,8 @@ extension MediaPreview {
         do {
             try await Task.sleep(for: PhotoDecoder.settlingTime)
             let result = try await file.loadPreview(
-                decoder: decoder, maxPixel: limit, cloud: item.cloud, expected: version, probe: probe)
+                decoder: decoder, maxPixel: limit, cloud: item.cloud, expected: version, probe: probe,
+                rawUpgrade: true)
             try Task.checkCancellation()
             guard controls.pixelLimit == limit, self.file === file,
                 result.details.width == details?.width, result.details.height == details?.height,

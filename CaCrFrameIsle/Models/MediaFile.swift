@@ -298,6 +298,7 @@ extension MediaFile {
         decoder: PhotoDecoder = PhotoDecoder(), maxPixel: Int = MediaFile.previewLimit,
         viewportPixels: CGSize? = nil, cloud: CloudState = .local,
         expected: MediaItem.PreviewID? = nil, probe: @escaping Probe = MediaFile.localSize,
+        rawUpgrade: Bool = false,
         recheck: @Sendable (URL) -> CloudState = CloudState.readStatus
     ) async throws -> Loaded {
         try Task.checkCancellation()
@@ -331,7 +332,8 @@ extension MediaFile {
             let verify = (expected ?? version).checking(probe)
             _ = try verify(self.url)
             let result = try self.decodePhoto(
-                metadata, maxPixel: min(ceiling, maxPixel), viewportPixels: viewportPixels)
+                metadata, maxPixel: min(ceiling, maxPixel), viewportPixels: viewportPixels,
+                rawUpgrade: rawUpgrade)
             _ = try verify(self.url)
             return result
         }

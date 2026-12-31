@@ -15,14 +15,25 @@ final class PreviewHistogram {
         bins = nil
     }
 
-    func update(_ image: CGImage) async {
+    func update(_ image: CGImage, rawSource: MediaFile? = nil) async {
         guard expanded, !Task.isCancelled else { return }
         let id = UUID()
         request = id
-        let result = await Self.sample(image)
+        let source: CGImage
+        if let rawSource, let raw = await Self.sampleRaw(rawSource) {
+            source = raw
+        } else {
+            source = image
+        }
+        let result = await Self.sample(source)
         guard !Task.isCancelled, expanded, request == id else { return }
         bins = result
         sampled = ObjectIdentifier(image)
+    }
+
+    @concurrent static func sampleRaw(_ access: MediaFile) async -> CGImage? {
+        guard !Task.isCancelled, RawImage.isRaw(file: access.url) else { return nil }
+        return RawImage.decodeRaw(from: access.url, limit: 512, draft: true)
     }
 
     /// 只统计现有预览的小尺寸 sRGB 副本。跳过完全透明像素，消除预乘透明度对亮度的影响。
@@ -59,6 +70,7 @@ final class PreviewHistogram {
 
 struct HistogramSection: View {
     let image: CGImage
+    var rawSource: MediaFile?
     @Bindable var model: PreviewHistogram
 
     var body: some View {
@@ -79,7 +91,7 @@ struct HistogramSection: View {
             .accessibilityIdentifier("previewHistogram")
         }
         .task(id: active) {
-            if active != nil { await model.update(image) }
+            if active != nil { await model.update(image, rawSource: rawSource) }
         }
         .onDisappear { model.clear() }
     }

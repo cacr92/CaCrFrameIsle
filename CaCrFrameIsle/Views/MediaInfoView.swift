@@ -45,6 +45,7 @@ struct MediaInfoView: View {
     var origin: String?
     var trackInfo: VideoTrackInfo?
     var preview: CGImage?
+    var rawSource: MediaFile?
     @State var histogram = PreviewHistogram()
     var openCompanion: (() -> Void)?
 
@@ -162,7 +163,9 @@ struct MediaInfoView: View {
                     if let profile = details.profile { LabeledContent("描述文件", value: profile) }
                 }
             }
-            if let preview, item.kind == .photo { HistogramSection(image: preview, model: histogram) }
+            if let preview, item.kind == .photo {
+                HistogramSection(image: preview, rawSource: rawSource, model: histogram)
+            }
             if let trackInfo, item.kind == .movie { tracks(trackInfo) }
             if let details, item.kind == .photo, details.hasCaptureInfo {
                 Section("拍摄信息") {
