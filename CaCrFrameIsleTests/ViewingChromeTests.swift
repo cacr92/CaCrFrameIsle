@@ -53,16 +53,19 @@ extension ViewerTests {
     }
 
     @Test func updateSettingsAndMenuStayOfflineInTestHost() async throws {
-        let updates = SoftwareUpdates()
-        try #require(!updates.canCheck && updates.startError == nil)
-        let view = UpdateSettings(updates: updates).background(Color(nsColor: .windowBackgroundColor))
-        try await withHostedWindow(view, styleMask: [.titled, .closable]) { _, host in
-            try await Task.sleep(for: .milliseconds(150))
-            try recordLayout(host, name: "UpdateSettings.png")
-            #expect(host.bounds.width == 448 && host.bounds.height >= 200)
-            let menu = try #require(NSApp.mainMenu?.items.first?.submenu)
-            let command = try #require(menu.item(withTitle: "检查更新…"))
-            #expect(!command.isEnabled)
+        try await withTestBundle(automaticChecks: true) { bundle in
+            let updates = SoftwareUpdates(host: bundle)
+            try #require(!updates.canCheck && updates.startError == nil)
+            #expect(updates.automaticChecks && updates.automaticDownloads)
+            let view = UpdateSettings(updates: updates).background(Color(nsColor: .windowBackgroundColor))
+            try await withHostedWindow(view, styleMask: [.titled, .closable]) { _, host in
+                try await Task.sleep(for: .milliseconds(150))
+                try recordLayout(host, name: "UpdateSettings.png")
+                #expect(host.bounds.width == 448 && host.bounds.height >= 200)
+                let menu = try #require(NSApp.mainMenu?.items.first?.submenu)
+                let command = try #require(menu.item(withTitle: "检查更新…"))
+                #expect(!command.isEnabled)
+            }
         }
     }
 

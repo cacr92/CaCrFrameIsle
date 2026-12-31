@@ -1,6 +1,41 @@
+import AppKit
 import Combine
 import Foundation
 import Sparkle
+
+typealias UpdateRestartPrompt = @MainActor (_ version: String) -> Bool
+
+/// 自动下载完成并准备好安装后，由应用决定立即重启还是等到正常退出时安装。
+@MainActor
+final class UpdateInstallationDelegate: NSObject, SPUUpdaterDelegate {
+    private let restartPrompt: UpdateRestartPrompt
+
+    init(restartPrompt: @escaping UpdateRestartPrompt) {
+        self.restartPrompt = restartPrompt
+        super.init()
+    }
+
+    @discardableResult
+    func handleDownloadedUpdate(
+        version: String, installImmediately: () -> Void
+    ) -> Bool {
+        if restartPrompt(version) {
+            installImmediately()
+        }
+        return true
+    }
+
+    func updater(
+        _ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
+        immediateInstallationBlock immediateInstallHandler: @escaping @Sendable () -> Void
+    ) -> Bool {
+        // 返回 true 表示由应用接管安装时机。选择“稍后”时不调用句柄，
+        // Sparkle 安装器会保持待命，并在应用正常退出后完成安装。
+        handleDownloadedUpdate(version: item.displayVersionString) {
+            immediateInstallHandler()
+        }
+    }
+}
 
 /// 每个进程只启动一个更新器。检查周期和偏好由 Sparkle 保存，所有窗口共享同一份状态。
 @MainActor
@@ -13,10 +48,17 @@ final class SoftwareUpdates: ObservableObject {
     @Published private(set) var lastCheck: Date?
     private(set) var startError: String?
     private let updater: SPUUpdater
+    private let installationHandler: UpdateInstallationDelegate
 
-    init(host: Bundle = .main) {
+    convenience init(host: Bundle = .main) {
+        self.init(host: host, restartPrompt: { version in Self.presentRestartPrompt(for: version) })
+    }
+
+    init(host: Bundle, restartPrompt: @escaping UpdateRestartPrompt) {
+        installationHandler = UpdateInstallationDelegate(restartPrompt: restartPrompt)
         let driver = SPUStandardUserDriver(hostBundle: host, delegate: nil)
-        updater = SPUUpdater(hostBundle: host, applicationBundle: host, userDriver: driver, delegate: nil)
+        updater = SPUUpdater(
+            hostBundle: host, applicationBundle: host, userDriver: driver, delegate: installationHandler)
         updater.publisher(for: \.canCheckForUpdates).assign(to: &$canCheck)
         updater.publisher(for: \.automaticallyChecksForUpdates).assign(to: &$automaticChecks)
         updater.publisher(for: \.automaticallyDownloadsUpdates).assign(to: &$automaticDownloads)
@@ -48,5 +90,18 @@ final class SoftwareUpdates: ObservableObject {
     func setAutomaticDownloads(_ enabled: Bool) {
         guard updater.automaticallyChecksForUpdates && updater.allowsAutomaticUpdates else { return }
         updater.automaticallyDownloadsUpdates = enabled
+    }
+
+    private static func presentRestartPrompt(for version: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "更新已下载"
+        alert.informativeText =
+            "CaCrFrameIsle \(version) 已准备好安装。是否立即重新启动？选择“稍后”后可以继续使用当前版本，更新将在下次退出应用时自动安装。"
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "立即重新启动")
+        alert.addButton(withTitle: "稍后")
+        alert.buttons.last?.keyEquivalent = "\u{1b}"
+        NSApplication.shared.activate()
+        return alert.runModal() == .alertFirstButtonReturn
     }
 }

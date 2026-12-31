@@ -17,7 +17,7 @@
     <key>SUScheduledCheckInterval</key>
     <integer>86400</integer>
     <key>SUAutomaticallyUpdate</key>
-    <false/>
+    <true/>
     <key>SURequireSignedFeed</key>
     <true/>
     <key>SURequireFeedBundleIdentifier</key>

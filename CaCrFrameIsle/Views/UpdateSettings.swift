@@ -42,7 +42,9 @@ struct UpdateSettings: View {
                     Divider()
                     option(
                         "自动下载并安装更新",
-                        detail: updates.automaticChecks ? "在后台下载，退出应用时安装。" : "请先开启自动检查更新。",
+                        detail: updates.automaticChecks
+                            ? "后台下载，完成后询问是否立即重新启动，选择稍后则在退出时自动安装。"
+                            : "请先开启自动检查更新。",
                         isOn: downloads
                     )
                     .disabled(!updates.automaticChecks)

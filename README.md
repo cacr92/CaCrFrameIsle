@@ -46,8 +46,8 @@ shasum -a 256 -c *.dmg.sha256
 
 选择「CaCrFrameIsle → 检查更新…」可立即检查，包括之前跳过的版本。按 <kbd>⌘,</kbd> 或点欢迎页右下角的「软件更新」，即可查看版本、上次检查时间和[发布记录](https://github.com/cacr92/CaCrFrameIsle/releases)。
 
-- **自动检查更新**默认开启。应用运行期间每天检查一次，发现更新后可选择安装并重启、稍后提醒或跳过该版本。
-- **自动下载并安装更新**默认关闭。开启后会在后台下载，退出应用时完成安装。关闭自动检查会暂停自动下载。
+- **自动检查更新**默认开启。应用运行期间每天检查一次；手动检查发现更新后可选择安装并重启、稍后提醒或跳过该版本。
+- **自动下载并安装更新**默认开启。开启后会在后台自动下载，准备好安装后询问是否立即重新启动；选择「稍后」时继续当前版本，并在下次正常退出应用后自动安装。关闭自动检查会暂停自动下载。
 
 ## 浏览与快捷键
 
@@ -276,7 +276,7 @@ Instruments 只附加到本轮测试报告 PID 且路径与冻结包一致的进
 | [ViewingChromeTests](CaCrFrameIsleTests/ViewingChromeTests.swift) | 侧栏和缩略图、搜索筛选、无边框查看、状态恢复与更新设置 |
 | [ViewerShortcutTests](CaCrFrameIsleTests/ViewerShortcutTests.swift) | 方向键、筛选边界、控件焦点、双击全屏请求、全屏通知后的布局与按键处理 |
 | [BrowserLayoutTests](CaCrFrameIsleTests/BrowserLayoutTests.swift) | 最小窗口、长文件名和拍摄参数、同名目录、云端提示、加载中刷新、文件夹错误与选择器取消 |
-| [SoftwareUpdatesTests](CaCrFrameIsleTests/SoftwareUpdatesTests.swift) | 更新偏好、版本比较、沙盒服务和更新清单配置 |
+| [SoftwareUpdatesTests](CaCrFrameIsleTests/SoftwareUpdatesTests.swift) | 更新偏好、下载后重启选择、版本比较、沙盒服务和更新清单配置 |
 
 组件测试直接调用进程内视图和控件，只读取测试包里的 [浏览样本](Fixtures)、[多轨视频样本](CaCrFrameIsleTests/Samples/Tracks.mp4)和本次测试创建的临时文件，不请求系统权限，也不模拟键鼠或操作剪贴板。系统文件面板、真实快捷键、触控板手势、访达联动和全屏播放需单独验证。
 
