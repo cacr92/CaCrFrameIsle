@@ -57,6 +57,7 @@
 		4ED8F845D0DFB48FE49F9607 /* PhotoSlideshow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 525C8CCCCD1D80C28061A194 /* PhotoSlideshow.swift */; };
 		5045CE0FD1D26D1EE6739A91 /* PhotoAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07E3DA17EA3E40E17C805090 /* PhotoAnalysis.swift */; };
 		55C4ED2DF65CEB9275478022 /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B63302224E621E3FFE0A5154 /* WelcomeView.swift */; };
+		580893545184FDE3F7BE9DDF /* MixedSlideshow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A5F8431DBCCABFF0E3C1C2 /* MixedSlideshow.swift */; };
 		587BF242DD4396451624F661 /* MovieSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DB17970DE4B83C8100A8759 /* MovieSource.swift */; };
 		595750974B5A6411C0BF490D /* DecodeBudgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ADDDF35153462F00C343139 /* DecodeBudgetTests.swift */; };
 		5D1813916A6DBFDB5664C983 /* MoviePiP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C5675D26EE962B998DD14AF /* MoviePiP.swift */; };
@@ -144,6 +145,7 @@
 		F22DDE146CCE4E582844CA74 /* FolderScan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 310BA5666F8AB1C067C17175 /* FolderScan.swift */; };
 		F47009B4F179B9A8D5ECD580 /* Clay.webm in Resources */ = {isa = PBXBuildFile; fileRef = A9E0403B9C9B4681911B7B67 /* Clay.webm */; };
 		F8673ECD661B5F775B6223E0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CC2E96B9951EECD378AC6CE9 /* Assets.xcassets */; };
+		FDD6585386785459BADDF948 /* MixedSlideshowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8356AF6FCFC4B45C110456FB /* MixedSlideshowTests.swift */; };
 		FE2F7B43C74BCE0C8B86CE1E /* PhotoDisplayColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17A43094A3EBF19CD9425AF3 /* PhotoDisplayColor.swift */; };
 		FE573C7EFAFB1345AE2715C8 /* Sparkle-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 8003BE690B6293F24F798F63 /* Sparkle-LICENSE.txt */; };
 /* End PBXBuildFile section */
@@ -241,6 +243,7 @@
 		7F7D405090919EE95DB6C6CF /* PhotoComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoComparison.swift; sourceTree = "<group>"; };
 		8003BE690B6293F24F798F63 /* Sparkle-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Sparkle-LICENSE.txt"; sourceTree = "<group>"; };
 		81CCDF5B2598721CC5E44506 /* MovieBookmarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieBookmarks.swift; sourceTree = "<group>"; };
+		8356AF6FCFC4B45C110456FB /* MixedSlideshowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MixedSlideshowTests.swift; sourceTree = "<group>"; };
 		83ADEFB082875367EE39E257 /* MoviePerformance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoviePerformance.swift; sourceTree = "<group>"; };
 		863BCB09507740ECA7BA1182 /* Media-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Media-LICENSE.txt"; sourceTree = "<group>"; };
 		869B4942327E7BC470391728 /* MovieStills.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieStills.swift; sourceTree = "<group>"; };
@@ -277,6 +280,7 @@
 		C98561DA193CF07D15D576C6 /* AnimatedImageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimatedImageTests.swift; sourceTree = "<group>"; };
 		CC2E96B9951EECD378AC6CE9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		CDC0F0FB63D44671910F04E7 /* SlideshowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlideshowTests.swift; sourceTree = "<group>"; };
+		D1A5F8431DBCCABFF0E3C1C2 /* MixedSlideshow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MixedSlideshow.swift; sourceTree = "<group>"; };
 		D27B0132FABE47614745FB6F /* MoviePlaylistEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoviePlaylistEditor.swift; sourceTree = "<group>"; };
 		D2F8B7849C0D77FABC706B2A /* Surround.mkv */ = {isa = PBXFileReference; path = Surround.mkv; sourceTree = "<group>"; };
 		D910BAC14D61DD7CFFC48D72 /* BrowserLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserLayout.swift; sourceTree = "<group>"; };
@@ -365,6 +369,7 @@
 				035F6DF6824153C12CA6CF9F /* GIFPreview.swift */,
 				086EE0397EAF54AA34BA1984 /* MediaFile.swift */,
 				0391DA9372434102855772D7 /* MediaLibrary.swift */,
+				D1A5F8431DBCCABFF0E3C1C2 /* MixedSlideshow.swift */,
 				AEB6EE4086D5272FDBF2DDEB /* MotionPhoto.swift */,
 				97382FB6DC2EB3FC4E105540 /* MovieActions.swift */,
 				81CCDF5B2598721CC5E44506 /* MovieBookmarks.swift */,
@@ -448,6 +453,7 @@
 				64BE85742306F0C48E01D4C4 /* HistogramTests.swift */,
 				0C9ED0FF4079886B407E56AE /* MediaFileTests.swift */,
 				1AD4B68F7BDB273FFC070A7A /* MediaGalleryTests.swift */,
+				8356AF6FCFC4B45C110456FB /* MixedSlideshowTests.swift */,
 				C875D572E0972A6759D10A45 /* MotionPhotoTests.swift */,
 				F6E6A9BF39659655B94B7482 /* MovieControlsTests.swift */,
 				B29D66945A72405D15BD27A7 /* MovieExportTests.swift */,
@@ -774,6 +780,7 @@
 				2C6C8252736406DF15B9951D /* MediaStripControls.swift in Sources */,
 				B37CFE06ABDE77CC7213A38A /* MediaStripLayout.swift in Sources */,
 				40E91F70342C657E9AB8717D /* MediaStripWheel.swift in Sources */,
+				580893545184FDE3F7BE9DDF /* MixedSlideshow.swift in Sources */,
 				449F7EA66B37ACE05378BB02 /* MotionPhoto.swift in Sources */,
 				40447FEF9ABBF7FA4028754C /* MovieActions.swift in Sources */,
 				2A9033C8688565D67ADBCA4B /* MovieBookmarks.swift in Sources */,
@@ -855,6 +862,7 @@
 				26FF2C96A5FB2BED5FC1BFEC /* HistogramTests.swift in Sources */,
 				09647176E7613BBAC4656B69 /* MediaFileTests.swift in Sources */,
 				8F1EE8BDB53A0D49B792C509 /* MediaGalleryTests.swift in Sources */,
+				FDD6585386785459BADDF948 /* MixedSlideshowTests.swift in Sources */,
 				E289B0E4D87E85C05A3F43B4 /* MotionPhotoTests.swift in Sources */,
 				71EF6FBC9CF0A4222A47AEFF /* MovieControlsTests.swift in Sources */,
 				4B031605EA0C3592CDA96765 /* MovieExportTests.swift in Sources */,
