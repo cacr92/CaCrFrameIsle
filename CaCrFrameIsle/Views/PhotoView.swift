@@ -1,51 +1,5 @@
 import SwiftUI
 
-@MainActor @Observable
-final class PhotoControls {
-    @ObservationIgnored weak var scroll: PhotoScrollView?
-    var pixelLimit = 0
-    var scale: CGFloat = 1
-    var playbackID: UUID?
-
-    func toggleGIF() { playbackID = playbackID == nil ? UUID() : nil }
-}
-
-struct PhotoView: NSViewRepresentable {
-    let image: CGImage
-    let controls: PhotoControls
-    let originalSize: CGSize?
-    var paging: PhotoPaging?
-    var version: MediaItem.PreviewID?
-    var orientation = 1
-    var initialTurns = 0
-    var showCheckerboard = false
-    var fullScreen = false
-
-    func makeNSView(context: Context) -> PhotoScrollView {
-        let scroll = PhotoScrollView()
-        controls.scroll = scroll
-        scroll.controls = controls
-        scroll.fullScreen = fullScreen
-        scroll.showCheckerboard = showCheckerboard
-        scroll.show(image, originalSize: originalSize)
-        for _ in 0..<initialTurns { scroll.rotate() }
-        if let version, let originalSize {
-            paging?.attach(scroll, page: .init(version: version, size: originalSize, orientation: orientation))
-        }
-        return scroll
-    }
-
-    func updateNSView(_ scroll: PhotoScrollView, context: Context) {
-        scroll.fullScreen = fullScreen
-        scroll.showCheckerboard = showCheckerboard
-        if scroll.source !== image { scroll.upgrade(image) }
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: PhotoScrollView, context: Context) -> CGSize? {
-        proposal.replacingUnspecifiedDimensions(by: .zero)
-    }
-}
-
 private final class CenteredClipView: NSClipView {
     override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
         var rect = super.constrainBoundsRect(proposedBounds)
@@ -66,6 +20,8 @@ private final class PhotoImageView: NSImageView {
 final class PhotoScrollView: NSScrollView {
     private let photo = PhotoImageView()
     private(set) var source: CGImage?
+    var tileSourceID: ObjectIdentifier?
+    var tileOverlay: PhotoTileOverlay?
     private enum Sizing { case automatic, fit, manual }
     private var sizing = Sizing.automatic
     var fullScreen = false {
@@ -102,13 +58,15 @@ final class PhotoScrollView: NSScrollView {
         return context.makeImage()
     }()
 
-    func show(_ image: CGImage, originalSize: CGSize? = nil) {
-        // 不随解码档位改变文档坐标。旋转、锚点及滚动范围都以同一张画布为准。
+    func show(_ image: CGImage, originalSize: CGSize? = nil, tiles: PhotoTileSource? = nil) {
+        // 文档坐标始终对应原图像素，100% 才能显示与屏幕物理像素一致的局部。
         let size = originalSize ?? CGSize(width: image.width, height: image.height)
-        let ratio = min(1, CGFloat(MediaFile.previewLimit) / max(size.width, size.height))
-        canvas = CGSize(width: max(1, size.width * ratio), height: max(1, size.height * ratio))
+        canvas = CGSize(width: max(1, size.width), height: max(1, size.height))
         requested = 0
         pendingPosition = nil
+        tileOverlay?.removeFromSuperview()
+        tileOverlay = nil
+        tileSourceID = nil
         if source == nil {
             let click = NSClickGestureRecognizer(target: self, action: #selector(doubleClick))
             click.numberOfClicksRequired = 2
@@ -136,6 +94,7 @@ final class PhotoScrollView: NSScrollView {
         maxMagnification = 16
         documentView = photo
         updateImage()
+        attachTiles(tiles)
     }
 
     func rotate(clockwise: Bool = true) {
@@ -182,7 +141,10 @@ final class PhotoScrollView: NSScrollView {
             context.restoreGState()
             return true
         }
-        guard reset else { return }
+        guard reset else {
+            tileOverlay?.refresh()
+            return
+        }
         photo.frame = CGRect(origin: .zero, size: size)
         if sizing == .manual { sizing = .automatic }
         resizePhoto()
@@ -193,9 +155,10 @@ final class PhotoScrollView: NSScrollView {
         if sizing != .manual && fittedSize != bounds.size { resizePhoto() }
         restorePositionIfReady()
         requestDetail()
+        tileOverlay?.refresh()
     }
 
-    private var backingScale: CGFloat = 1
+    private(set) var backingScale: CGFloat = 1
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -233,9 +196,11 @@ final class PhotoScrollView: NSScrollView {
         guard size.width > 0, size.height > 0, bounds.width > 0, bounds.height > 0 else { return }
         let fitScale = min(bounds.width / size.width, bounds.height / size.height)
         let scale = sizing == .automatic && !fullScreen ? min(nativeScale, fitScale) : fitScale
+        minMagnification = min(0.01, scale)
         magnification = min(maxMagnification, max(minMagnification, scale))
         contentView.scroll(to: contentView.constrainBoundsRect(contentView.bounds).origin)
         requestDetail()
+        tileOverlay?.refresh()
     }
 
     private func requestDetail() {
@@ -298,6 +263,12 @@ final class PhotoScrollView: NSScrollView {
         let scale = min(maxMagnification, max(minMagnification, magnification * factor))
         setMagnification(scale, centeredAt: anchor)
         requestDetail()
+        tileOverlay?.refresh()
+    }
+
+    override func reflectScrolledClipView(_ cView: NSClipView) {
+        super.reflectScrolledClipView(cView)
+        tileOverlay?.refresh()
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -314,6 +285,7 @@ final class PhotoScrollView: NSScrollView {
         sizing = .manual
         super.magnify(with: event)
         requestDetail()
+        tileOverlay?.refresh()
     }
 }
 
@@ -348,6 +320,7 @@ extension PhotoScrollView: NSGestureRecognizerDelegate {
         rect.origin = CGPoint(x: start.x - translation.x, y: start.y - translation.y)
         contentView.scroll(to: contentView.constrainBoundsRect(rect).origin)
         reflectScrolledClipView(contentView)
+        tileOverlay?.refresh()
     }
 }
 

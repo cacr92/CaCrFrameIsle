@@ -79,6 +79,7 @@ struct MediaPreview: View {
     @State private var backdrop: [Color] = []
     @State private var file: MediaFile?
     @State private var image: CGImage?
+    @State private var tiles: PhotoTileSource?
     @State private var movie = MoviePlayback()
     @State private var details: MediaFile.Details?
     @State private var failure: MediaFile.PreviewFailure?
@@ -117,7 +118,7 @@ struct MediaPreview: View {
                         image: image, controls: controls, originalSize: originalSize,
                         paging: paging, version: item.previewID, orientation: details?.orientation ?? 1,
                         showCheckerboard: showCheckerboard && details?.hasAlpha == true,
-                        fullScreen: fullScreen
+                        fullScreen: fullScreen, tiles: tiles
                     )
                     .accessibilityLabel(item.name)
                     .accessibilityHint(fullScreen ? "双击或按 F 退出全屏" : "双击或按 F 全屏查看")
@@ -233,6 +234,7 @@ struct MediaPreview: View {
             browser?.slideshow.stop(ifShowing: item)
             controls.playbackID = nil
             movie.stop()
+            tiles = nil
             file = nil
         }
     }
@@ -268,6 +270,7 @@ struct MediaPreview: View {
     private func retry() {
         guard failure != nil || movie.failed else { return }
         if movie.failed { movie = MoviePlayback() }
+        tiles = nil
         failure = nil
         details = nil
     }
@@ -318,6 +321,7 @@ extension MediaPreview {
 
     private func load(viewportPixels: CGSize? = nil) async {
         guard image == nil, movie.instance == nil, !Task.isCancelled else { return }
+        tiles = nil
         let source = MediaFile(item.url)
         do {
             if item.kind == .movie {
@@ -342,6 +346,8 @@ extension MediaPreview {
             case .photo(let photo):
                 loadedLimit = result.pixelLimit
                 file = source
+                tiles = PhotoTileSource.previewSource(
+                    for: source, details: result.details, photo: photo)
                 image = photo
             case .movie(let asset):
                 movie.prepare(

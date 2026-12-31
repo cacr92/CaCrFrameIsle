@@ -1,0 +1,49 @@
+import SwiftUI
+
+@MainActor @Observable
+final class PhotoControls {
+    @ObservationIgnored weak var scroll: PhotoScrollView?
+    var pixelLimit = 0
+    var scale: CGFloat = 1
+    var playbackID: UUID?
+
+    func toggleGIF() { playbackID = playbackID == nil ? UUID() : nil }
+}
+
+struct PhotoView: NSViewRepresentable {
+    let image: CGImage
+    let controls: PhotoControls
+    let originalSize: CGSize?
+    var paging: PhotoPaging?
+    var version: MediaItem.PreviewID?
+    var orientation = 1
+    var initialTurns = 0
+    var showCheckerboard = false
+    var fullScreen = false
+    var tiles: PhotoTileSource?
+
+    func makeNSView(context: Context) -> PhotoScrollView {
+        let scroll = PhotoScrollView()
+        controls.scroll = scroll
+        scroll.controls = controls
+        scroll.fullScreen = fullScreen
+        scroll.showCheckerboard = showCheckerboard
+        scroll.show(image, originalSize: originalSize, tiles: tiles)
+        for _ in 0..<initialTurns { scroll.rotate() }
+        if let version, let originalSize {
+            paging?.attach(scroll, page: .init(version: version, size: originalSize, orientation: orientation))
+        }
+        return scroll
+    }
+
+    func updateNSView(_ scroll: PhotoScrollView, context: Context) {
+        scroll.fullScreen = fullScreen
+        scroll.showCheckerboard = showCheckerboard
+        scroll.attachTiles(tiles)
+        if scroll.source !== image { scroll.upgrade(image) }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: PhotoScrollView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions(by: .zero)
+    }
+}
