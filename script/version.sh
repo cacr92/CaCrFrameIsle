@@ -43,12 +43,12 @@ fi
 # Use the push base, not HEAD^, so a multi-commit push is compared as a whole.
 [[ $# == 1 && $1 =~ ^[0-9a-f]{40}$ ]] || exit 2
 if [[ "$1" == 0000000000000000000000000000000000000000 ]]; then
-    echo 'changed=false'
+    printf 'changed=false\nincreased=false\n'
     exit 0
 fi
 previous=$(git show "$1:Config/Version.xcconfig" | read_version)
-if [[ "$previous" == "$current" ]]; then
-    echo 'changed=false'
-else
-    echo 'changed=true'
-fi
+# 回退也执行检查，但不能启动签名或发布。按数字段比较，确保 0.0.10 高于 0.0.9。
+jq -nr --arg previous "$previous" --arg current "$current" '
+    def version: split(".") | map(tonumber);
+    ($previous | version) as $before | ($current | version) as $after |
+    "changed=\($before != $after)", "increased=\($before < $after)"'

@@ -14,6 +14,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       changed: ${{ steps.compare.outputs.changed }}
+      increased: ${{ steps.compare.outputs.increased }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,12 +29,14 @@ jobs:
   check:
     needs: version
     if: needs.version.outputs.changed == 'true'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: 选择并核对与本机一致的 ARM64 工具链
+        run: ./script/verify-toolchain.sh
       - name: Install development tools
         run: make setup
       - name: 静态分析、隔离测试、运行时诊断和构建
@@ -54,8 +57,9 @@ jobs:
     if: >-
       github.repository == 'cacr92/CaCrFrameIsle' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.version.outputs.changed == 'true' && needs.check.result == 'success'
-    runs-on: macos-26
+      needs.version.outputs.changed == 'true' && needs.version.outputs.increased == 'true' &&
+      needs.check.result == 'success'
+    runs-on: xcode-27
     timeout-minutes: 25
     environment: release
     concurrency:
@@ -67,6 +71,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: 选择并核对与本机一致的 ARM64 工具链
+        run: ./script/verify-toolchain.sh
       - name: 构建并签署 ARM64 应用和 DMG
         env:
           RELEASE_CERTIFICATE_P12: ${{ secrets.RELEASE_CERTIFICATE_P12 }}

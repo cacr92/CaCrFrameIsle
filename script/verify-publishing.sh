@@ -18,10 +18,20 @@ trap 'rm -rf -- "$tmp"' EXIT
   gate = "needs.version.outputs.changed"
   abort "发布缺少检查门槛" unless jobs.fetch("check").fetch("if").include?(gate) &&
     release.fetch("needs").sort == %w[check version] && release.fetch("if").include?(gate)
+  abort "版本回退只能检查，不能签名或发布" unless
+    jobs.fetch("version").fetch("outputs").fetch("increased") == '${{ steps.compare.outputs.increased }}' &&
+    release.fetch("if").include?("needs.version.outputs.increased == 'true'") &&
+    !jobs.fetch("check").fetch("if").include?("increased")
+  toolchain = "./script/verify-toolchain.sh"
+  %w[check release].each do |name|
+    job = jobs.fetch(name)
+    abort "检查与发布须先核对同一托管 Xcode 27 工具链" unless
+      job.fetch("runs-on") == "xcode-27" && job.fetch("steps")[1]["run"] == toolchain
+  end
   abort "发布权限错误" unless workflow["permissions"] == {"contents"=>"read"} &&
     release["environment"] == "release" && release["permissions"] == {"contents"=>"write"}
   abort "发布步骤顺序错误" unless release["steps"].map { |step| step["run"] }.compact ==
-    ["./script/package-distribution.sh", "./script/update.sh distribution", "make verify-update", "./script/publish-release.sh"]
+    [toolchain, "./script/package-distribution.sh", "./script/update.sh distribution", "make verify-update", "./script/publish-release.sh"]
 RUBY
 
 mkdir -p "$tmp"/{bin,Config,script}
@@ -40,9 +50,16 @@ old=$(snapshot 0.0.1)
 next=$(snapshot 0.0.2 -p "$old")
 snapshot '0.0.2  // 只改格式' -p "$next" >/dev/null
 [[ $(./script/version.sh --dmg) == CaCrFrameIsle-0.0.2-macOS-arm64.dmg ]]
-[[ $(./script/version.sh "$old") == changed=true && $(./script/version.sh "$next") == changed=false ]]
+upgrade=$'changed=true\nincreased=true'
+unchanged=$'changed=false\nincreased=false'
+rollback=$'changed=true\nincreased=false'
+[[ $(./script/version.sh "$old") == "$upgrade" && $(./script/version.sh "$next") == "$unchanged" ]]
+[[ $(./script/version.sh 0000000000000000000000000000000000000000) == "$unchanged" ]]
+nine=$(snapshot 0.0.9 -p "$next")
+snapshot 0.0.10 -p "$nine" >/dev/null
+[[ $(./script/version.sh "$nine") == "$upgrade" ]]
 snapshot 0.0.1 -p "$next" >/dev/null
-[[ $(./script/version.sh "$next") == changed=true && $(./script/version.sh "$old") == changed=false ]]
+[[ $(./script/version.sh "$next") == "$rollback" && $(./script/version.sh "$old") == "$unchanged" ]]
 if printf 'MARKETING_VERSION = bad\n' | ./script/version.sh --stdin 2>/dev/null; then exit 1; fi
 
 export GITHUB_SHA=$old

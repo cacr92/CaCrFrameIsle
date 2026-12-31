@@ -1,0 +1,4 @@
+# actionlint 1.7.12 尚未内置 GitHub 托管的 Apple 芯片运行器标签。
+# https://github.com/actions/runner-images/issues/15397
+self-hosted-runner:
+  labels: [xcode-27]
