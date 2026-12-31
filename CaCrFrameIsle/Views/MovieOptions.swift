@@ -137,6 +137,13 @@ struct MovieOptions: View {
             Menu("播放模式 · \(browser.movies.mode.rawValue)") { MovieModes(queue: browser.movies) }
         }
         Divider()
+        Button("截帧并导出 PNG", systemImage: "camera") { movie.exportFrame() }
+            .disabled(!movie.ready || movie.exportingFrame)
+        if let exported = movie.exportedFrame {
+            ShareLink(item: exported) {
+                Label("分享最近截帧", systemImage: "square.and.arrow.up")
+            }
+        }
         Button("定位与书签…（G）", systemImage: "clock") { movie.showingNavigation = true }
             .disabled(!movie.ready)
         Button("添加当前位置书签（S）", systemImage: "bookmark") { movie.addBookmark() }

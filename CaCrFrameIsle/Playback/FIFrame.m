@@ -1,8 +1,9 @@
 #import "FIPlayer.h"
 #import "FIMPV.h"
+#import <stdio.h>
 
 // 只接受内部视频帧，不捕获屏幕，不生成用户目录里的临时文件。
-static CGImageRef FICopyPixels(mpv_node result) CF_RETURNS_RETAINED {
+static CGImageRef FICopyPixels(mpv_node result, int maxPixel) CF_RETURNS_RETAINED {
     if (result.format != MPV_FORMAT_NODE_MAP) return NULL;
     mpv_node_list *list = result.u.list;
     int64_t w = 0, h = 0, stride = 0;
@@ -16,8 +17,8 @@ static CGImageRef FICopyPixels(mpv_node result) CF_RETURNS_RETAINED {
         if (!strcmp(key, "h")) h = value.u.int64;
         if (!strcmp(key, "stride")) stride = value.u.int64;
     }
-    if (!bytes || !bytes->data || w < 1 || w > 256 || h < 1 || h > 256 ||
-        stride < 4 * w || stride > 4096 || bytes->size < (size_t)(stride * h)) return NULL;
+    if (maxPixel < 1 || !bytes || !bytes->data || w < 1 || w > maxPixel || h < 1 || h > maxPixel ||
+        stride < 4 * w || stride > 4 * maxPixel || bytes->size < (size_t)(stride * h)) return NULL;
     CFDataRef data = CFDataCreate(NULL, bytes->data, stride * h);
     CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -29,12 +30,16 @@ static CGImageRef FICopyPixels(mpv_node result) CF_RETURNS_RETAINED {
     return image;
 }
 
-static BOOL FIPrepareProbe(mpv_handle *handle, double seconds) {
+static BOOL FIPrepareProbe(mpv_handle *handle, double seconds, int maxPixel) {
     if (!FIConfigureLocal(handle)) return NO;
+    char filter[160] = {0};
+    snprintf(filter, sizeof(filter),
+        "lavfi=[scale=w=%d:h=%d:force_original_aspect_ratio=decrease:force_divisible_by=2]",
+        maxPixel, maxPixel);
     const char *settings[][2] = {
         {"vo","null"}, {"ao","null"}, {"audio","no"}, {"sub","no"}, {"hwdec","no"},
         {"vd-lavc-threads","1"}, {"demuxer-max-bytes","2MiB"}, {"demuxer-max-back-bytes","0"},
-        {"vf","lavfi=[scale=w=256:h=256:force_original_aspect_ratio=decrease:force_divisible_by=2]"},
+        {"vf", filter},
         {"keep-open","yes"}, {"pause","yes"}, {"hr-seek", seconds < 0 ? "no" : "yes"}
     };
     for (size_t i = 0; i < sizeof(settings) / sizeof(settings[0]); ++i) {
@@ -44,14 +49,15 @@ static BOOL FIPrepareProbe(mpv_handle *handle, double seconds) {
     return fi.set_option_string(handle, "start", start) >= 0 && fi.initialize(handle) >= 0;
 }
 
-CGImageRef FICopyMovieFrame(NSURL *url, double seconds, NSProgress *cancel, double *duration) {
-    if (!url.isFileURL || !isfinite(seconds) || cancel.cancelled || !FIOpenLibrary()) return NULL;
+static CGImageRef FICopyMovieFrameLimited(NSURL *url, double seconds, int maxPixel,
+    NSProgress *cancel, double *duration) CF_RETURNS_RETAINED {
+    if (!url.isFileURL || !isfinite(seconds) || maxPixel < 1 || cancel.cancelled || !FIOpenLibrary()) return NULL;
     mpv_handle *handle = fi.create();
     if (!handle) return NULL;
     CGImageRef image = NULL;
     const char *load[] = {"loadfile", url.path.UTF8String, NULL};
     CFTimeInterval deadline = CACurrentMediaTime() + 3;
-    if (FIPrepareProbe(handle, seconds) && fi.command_async(handle, 0, load) >= 0) {
+    if (FIPrepareProbe(handle, seconds, maxPixel) && fi.command_async(handle, 0, load) >= 0) {
         while (!cancel.cancelled && CACurrentMediaTime() < deadline) {
             mpv_event *event = fi.wait_event(handle, 0.05);
             if (event->event_id == MPV_EVENT_END_FILE || event->event_id == MPV_EVENT_SHUTDOWN) break;
@@ -60,7 +66,7 @@ CGImageRef FICopyMovieFrame(NSURL *url, double seconds, NSProgress *cancel, doub
             mpv_node result = {0};
             const char *read[] = {"screenshot-raw", "video", "rgba", NULL};
             if (fi.command_ret(handle, read, &result) >= 0) {
-                image = FICopyPixels(result);
+                image = FICopyPixels(result, maxPixel);
                 fi.free_node_contents(&result);
             }
             break;
@@ -68,4 +74,13 @@ CGImageRef FICopyMovieFrame(NSURL *url, double seconds, NSProgress *cancel, doub
     }
     fi.terminate_destroy(handle);
     return image;
+}
+
+CGImageRef FICopyMovieFrame(NSURL *url, double seconds, NSProgress *cancel, double *duration) {
+    return FICopyMovieFrameLimited(url, seconds, 256, cancel, duration);
+}
+
+CGImageRef FICopyMovieExportFrame(NSURL *url, double seconds, int maxPixel, NSProgress *cancel, double *duration) {
+    if (maxPixel > 8192) maxPixel = 8192;
+    return FICopyMovieFrameLimited(url, seconds, maxPixel, cancel, duration);
 }

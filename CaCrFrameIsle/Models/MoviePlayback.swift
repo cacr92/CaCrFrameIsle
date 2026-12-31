@@ -48,6 +48,9 @@ final class MoviePlayback: NSObject {
     private(set) weak var browser: BrowserModel?
     private(set) var historyKey: String?
     var showingNavigation = false
+    var exportingFrame = false
+    var exportedFrame: URL?
+    @ObservationIgnored var exportTask: Task<Void, Never>?
     var notice: Notice?
     private(set) var previews = MoviePreviewCache()
     @ObservationIgnored var changed = false
@@ -150,6 +153,7 @@ final class MoviePlayback: NSObject {
         selectionID = nil
         historyKey = nil
         showingNavigation = false
+        resetExport()
         notice = nil
         input = nil
         transitionTime = nil

@@ -21,4 +21,6 @@ NS_SWIFT_UI_ACTOR
 /// 调用方持有 URL 授权并在后台队列上调用。负时间代表封面。
 CGImageRef _Nullable FICopyMovieFrame(NSURL *url, double time, NSProgress *cancel, double *duration)
     CF_RETURNS_RETAINED;
+CGImageRef _Nullable FICopyMovieExportFrame(NSURL *url, double time, int maxPixel, NSProgress *cancel, double *duration)
+    CF_RETURNS_RETAINED;
 NS_ASSUME_NONNULL_END
