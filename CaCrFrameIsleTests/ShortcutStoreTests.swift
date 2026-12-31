@@ -26,4 +26,27 @@ struct ShortcutStoreTests {
         store.reset()
         #expect(ShortcutStore(defaults: defaults).bindings.isEmpty)
     }
+
+    @MainActor @Test func conflictsIncludeDefaultsAndResetReleasesOccupiedDefaults() throws {
+        let suite = "shortcuts-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ShortcutStore(defaults: defaults)
+
+        #expect(store.set(KeyboardShortcut(key: " ", modifiers: 0), for: "previous") == .conflict("togglePlay"))
+        #expect(store.set(KeyboardShortcut(key: "0", modifiers: 0), for: "next") == .conflict("fit"))
+        #expect(store.set(KeyboardShortcut(key: "R", modifiers: 0), for: "next") == .conflict("rotate"))
+        #expect(store.binding(for: "previous")?.key == "←" && store.binding(for: "next")?.key == "→")
+
+        let movedFit = KeyboardShortcut(key: "g", modifiers: 0)
+        #expect(store.set(movedFit, for: "fit") == nil)
+        #expect(store.set(KeyboardShortcut(key: "0", modifiers: 0), for: "next") == nil)
+        #expect(store.binding(for: "next")?.key == "0")
+
+        store.reset("fit")
+        #expect(store.binding(for: "fit")?.key == "0")
+        #expect(store.binding(for: "next")?.key == "→")
+        #expect(store.set(KeyboardShortcut(key: "0", modifiers: 0), for: "next") == .conflict("fit"))
+        #expect(ShortcutStore(defaults: defaults).binding(for: "next")?.key == "→")
+    }
 }

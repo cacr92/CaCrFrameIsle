@@ -52,32 +52,69 @@ final class ShortcutStore {
     @discardableResult
     func set(_ shortcut: KeyboardShortcut?, for action: String) -> UpdateError? {
         guard Self.actions.contains(action) else { return .unknownAction }
-        if let shortcut {
-            let signature = "\(shortcut.characters)|\(shortcut.modifiers)"
-            if let conflict = bindings.first(where: { $0.key != action && $0.value == shortcut })?.key {
-                return .conflict(conflict)
-            }
-            if Self.defaultsFor(action) == shortcut, bindings[action] == nil {
-                _ = signature
-                persist()
-                return nil
-            }
+        guard let shortcut else {
+            restoreDefault(action)
+            persist()
+            return nil
         }
-        bindings[action] = shortcut
+        if let conflict = conflict(with: shortcut, excluding: action) {
+            return .conflict(conflict)
+        }
+        if Self.defaultsFor(action)?.conflictSignature == shortcut.conflictSignature {
+            bindings.removeValue(forKey: action)
+        } else {
+            bindings[action] = shortcut
+        }
         persist()
         return nil
     }
 
     func reset(_ action: String? = nil) {
-        if let action { bindings.removeValue(forKey: action) } else { bindings.removeAll() }
+        if let action {
+            restoreDefault(action)
+        } else {
+            bindings.removeAll()
+        }
         persist()
+    }
+
+    private func conflict(with shortcut: KeyboardShortcut, excluding action: String) -> String? {
+        Self.actions.first { other in
+            other != action && binding(for: other)?.conflictSignature == shortcut.conflictSignature
+        }
+    }
+
+    /// 恢复某项默认键位时，把占用该默认键位的其他自定义项也恢复默认，避免重置后产生新冲突。
+    private func restoreDefault(_ action: String) {
+        bindings.removeValue(forKey: action)
+        guard let restored = Self.defaultsFor(action) else { return }
+        let displaced = Self.actions.filter { other in
+            other != action && bindings[other] != nil
+                && binding(for: other)?.conflictSignature == restored.conflictSignature
+        }
+        for other in displaced {
+            bindings.removeValue(forKey: other)
+        }
     }
 
     private func load() {
         guard let data = defaults.data(forKey: key),
             let decoded = try? JSONDecoder().decode([String: KeyboardShortcut].self, from: data)
         else { return }
-        bindings = decoded.filter { Self.actions.contains($0.key) }
+        var accepted = [String: KeyboardShortcut]()
+        for action in Self.actions {
+            guard let shortcut = decoded[action] else { continue }
+            let signature = shortcut.conflictSignature
+            let conflictsWithOverride = accepted.values.contains { $0.conflictSignature == signature }
+            let conflictsWithDefault = Self.actions.contains { other in
+                other != action && decoded[other] == nil
+                    && Self.defaultsFor(other)?.conflictSignature == signature
+            }
+            if !conflictsWithOverride && !conflictsWithDefault {
+                accepted[action] = shortcut
+            }
+        }
+        bindings = accepted
     }
 
     private func persist() {
@@ -94,5 +131,15 @@ final class ShortcutStore {
         if flags.contains(.shift) { result += "⇧" }
         if flags.contains(.command) { result += "⌘" }
         return result + shortcut.key.uppercased()
+    }
+}
+
+extension KeyboardShortcut {
+    /// 比较快捷键时忽略大小写与非快捷键修饰位（如 Caps Lock、数字键盘标志）。
+    fileprivate var conflictSignature: String {
+        let flags = NSEvent.ModifierFlags(rawValue: modifiers).intersection([
+            .command, .option, .control, .shift,
+        ])
+        return "\(characters)|\(flags.rawValue)"
     }
 }
