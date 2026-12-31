@@ -19,9 +19,8 @@ final class UpdateInstallationDelegate: NSObject, SPUUpdaterDelegate {
     func handleDownloadedUpdate(
         version: String, installImmediately: () -> Void
     ) -> Bool {
-        if restartPrompt(version) {
-            installImmediately()
-        }
+        guard restartPrompt(version) else { return false }
+        installImmediately()
         return true
     }
 
@@ -29,8 +28,8 @@ final class UpdateInstallationDelegate: NSObject, SPUUpdaterDelegate {
         _ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
         immediateInstallationBlock immediateInstallHandler: @escaping @Sendable () -> Void
     ) -> Bool {
-        // 返回 true 表示由应用接管安装时机。选择“稍后”时不调用句柄，
-        // Sparkle 安装器会保持待命，并在应用正常退出后完成安装。
+        // 返回 true 仅在立即重启时由应用接管；选择“稍后”返回 false，让 Sparkle
+        // 结束本次更新周期并继续后续检查，安装器仍在正常退出时完成安装。
         handleDownloadedUpdate(version: item.displayVersionString) {
             immediateInstallHandler()
         }

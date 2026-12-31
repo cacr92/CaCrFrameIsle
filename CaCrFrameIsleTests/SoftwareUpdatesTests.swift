@@ -85,7 +85,7 @@ struct SoftwareUpdatesTests {
         }
         var installedImmediately = false
         #expect(
-            later.handleDownloadedUpdate(version: "0.0.4") {
+            !later.handleDownloadedUpdate(version: "0.0.4") {
                 installedImmediately = true
             })
         #expect(prompted == ["0.0.4"] && !installedImmediately)
