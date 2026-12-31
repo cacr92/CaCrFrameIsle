@@ -141,7 +141,7 @@ final class ThumbnailCache {
                 let ticket = canStore ? generation : nil
                 let task = Task { [weak self] in
                     guard !Task.isCancelled else { return }
-                    let result = await generate()
+                    let result = await produceThumbnail(request, generate: generate)
                     // 最后一位请求者取消后，迟到的回调不能结束同键的新请求。
                     guard let self, self.pending[key]?.id == client,
                         let flight = pending.removeValue(forKey: key)
@@ -245,4 +245,13 @@ extension ThumbnailRequest {
         else { return nil }
         return image
     }
+}
+
+@MainActor private func produceThumbnail(
+    _ request: ThumbnailRequest, generate: @MainActor () async -> CGImage?
+) async -> CGImage? {
+    var result = await PersistentThumbnailStore.shared.cached(for: request)
+    if result == nil { result = await generate() }
+    if let result { await PersistentThumbnailStore.shared.store(result, for: request) }
+    return result
 }
