@@ -12,22 +12,19 @@ trap 'rm -rf -- "$tmp"' EXIT
   abort "发布触发条件错误" unless events == {"push"=>{"branches"=>["main"],"paths"=>["Config/Version.xcconfig"]}}
   jobs = workflow.fetch("jobs")
   release = jobs.fetch("release")
+  abort "CI 只保留版本比较与直接发布，不再运行检查或测试" unless jobs.keys.sort == %w[release version]
   abort "版本比较未使用整次推送" unless jobs.fetch("version").fetch("steps").any? { |step|
     step.dig("env", "BEFORE") == "${{ github.event.before }}" && step["run"].include?("version.sh")
   }
   gate = "needs.version.outputs.changed"
-  abort "发布缺少检查门槛" unless jobs.fetch("check").fetch("if").include?(gate) &&
-    release.fetch("needs").sort == %w[check version] && release.fetch("if").include?(gate)
-  abort "版本回退只能检查，不能签名或发布" unless
+  abort "发布必须依赖版本比较并检查版本递增" unless
+    release.fetch("needs") == "version" && release.fetch("if").include?(gate)
+  abort "版本回退只能跳过发布" unless
     jobs.fetch("version").fetch("outputs").fetch("increased") == '${{ steps.compare.outputs.increased }}' &&
-    release.fetch("if").include?("needs.version.outputs.increased == 'true'") &&
-    !jobs.fetch("check").fetch("if").include?("increased")
+    release.fetch("if").include?("needs.version.outputs.increased == 'true'")
   toolchain = "./script/verify-toolchain.sh"
-  %w[check release].each do |name|
-    job = jobs.fetch(name)
-    abort "检查与发布须先核对同一托管 Xcode 27 工具链" unless
-      job.fetch("runs-on") == "xcode-27" && job.fetch("steps")[1]["run"] == toolchain
-  end
+  abort "发布须先核对托管 Xcode 27 工具链" unless
+    release.fetch("runs-on") == "xcode-27" && release.fetch("steps")[1]["run"] == toolchain
   abort "发布权限错误" unless workflow["permissions"] == {"contents"=>"read"} &&
     release["environment"] == "release" && release["permissions"] == {"contents"=>"write"}
   abort "发布步骤顺序错误" unless release["steps"].map { |step| step["run"] }.compact ==
@@ -152,4 +149,4 @@ for CASE in stale tag draft higher equivalent late upload digest preview ok nume
         esac
     fi
 done
-echo '发布门槛、多提交推送、回退、正式版递增、上传后复查、格式变化、过期任务、同名保护、附件校验和草稿清理均已验证。'
+echo '版本门槛、云端直发、多提交推送、回退、正式版递增、上传后复查、格式变化、过期任务、同名保护、附件校验和草稿清理均已验证。'

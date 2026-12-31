@@ -226,7 +226,7 @@ make debug
 | `make profile` | 在共享测试机独立运行[章节播放对照和五项专项检查](#播放专项检查) |
 | `make release` | 构建并校验 ARM64 应用 |
 | `make check` | 顺序执行 lint、debug、analyze、test 和 release，不安装应用 |
-| `make quality` | 版本 CI 与本机完整验证，顺序执行 lint、debug、analyze、test-all 和 release |
+| `make quality` | 本机完整验证，顺序执行 lint、debug、analyze、test-all 和 release |
 
 本机聚合命令分别调度各阶段，进入测试机队列前会释放构建锁。检查器按组独立运行。Debug 增加 Swift 执行器和独占访问检查。静态分析检查本项目的 Objective-C 源码，UBSan 不覆盖 Swift 和未经插桩的预编译播放库。资源生命周期仍需用释放和解绑断言验证。
 
@@ -284,7 +284,7 @@ Instruments 只附加到本轮测试报告 PID 且路径与冻结包一致的进
 
 [检查脚本](script/check.sh) 调用宿主机的 `cacr-build`，把当前源码和样本编译为测试应用并生成校验清单。构建锁释放后才在工作机排队，工作机校验摘要并执行 `test-without-building`。项目标识为 `cacrframeisle`，与快捷回复共用 `macos-test-runner` 和 `run.lock`。配方与鸿蒙配方使用独立的 `macos-test-runner-2` 和 `run-2.lock`。两机均在用户数据目录 `~/Library/Application Support/macOS-TestVM` 下，基础镜像 `macos-xcode-27.3-base` 仅用于克隆。测试任务不挂载宿主目录。GitHub Actions 使用独立的托管 macOS 运行器。
 
-本地报告位于 `/Volumes/data/CaCrBuild/tmp/<构建编号>/reports/cacrframeisle/<运行编号>/artifacts/`，同一运行目录还保存输入摘要和虚拟机日志。CI 报告位于 `.build/reports/`。可先查 `<模式>.log` 和同名 `.xcresult`。[用例核对脚本](script/verify-tests.jq) 会检查枚举清单、设备摘要和参数化结果，漏跑、跳过或失败都会报错。
+本地报告位于 `/Volumes/data/CaCrBuild/tmp/<构建编号>/reports/cacrframeisle/<运行编号>/artifacts/`，同一运行目录还保存输入摘要和虚拟机日志。可先查 `<模式>.log` 和同名 `.xcresult`。[用例核对脚本](script/verify-tests.jq) 会检查枚举清单、设备摘要和参数化结果，漏跑、跳过或失败都会报错。
 
 仅隔离测试启用 `FRAMEISLE_TEST_HOST`。[测试宿主](CaCrFrameIsleTests/TestApplication.swift) 拦截 AppKit 的非公开快捷指令注册入口，避免临时签名缺少 Team ID 时反复连接 `com.apple.linkd.autoShortcut`。升级系统后需复核。执行和枚举时若出现该连接错误、ImageIO 缩略图尺寸越界或 App Intents 元数据警告，检查会失败。仅 TSan 模式直接链接应用，避免重复添加运行库搜索路径。
 
@@ -349,9 +349,9 @@ GitHub 发布包和本机包使用不同的自签名证书，均没有 Apple Tea
 <summary>发布条件、签名密钥与附件校验</summary>
 
 1. 选择未发布过的更高版本号，更新版本文件和[变更记录](CHANGELOG.md)。[发布说明](script/release-notes.sh)优先取同版本小节，没有时取「未发布」。
-2. 工作流按数字段比较整次推送前后的版本值。只改注释、空白或在同一次推送中改回原值会跳过构建。版本回退仅执行检查，只有版本递增才允许签名和发布。已有标签和附件不会被覆盖。
-3. 检查和发布使用 GitHub 托管的 Apple 芯片 `xcode-27` 运行器。两个任务都先用[工具链脚本](script/verify-toolchain.sh)选择 Xcode 27.3（27C47），核对 ARM64、Swift 6.4.4 和 macOS 27.3 SDK（26C57）。缺失或不匹配时停止。本机可执行 `./script/verify-toolchain.sh` 核对当前环境。升级时同步调整脚本并验证两端的构建号。
-4. `make quality` 通过后，发布任务在独立环境构建 ARM64 应用，签署服务、框架、应用和 DMG，再用 Sparkle 签署 DMG 和更新清单，并用应用内公钥验签。
+2. 工作流按数字段比较整次推送前后的版本值。只改注释、空白或在同一次推送中改回原值会跳过构建。版本回退只完成版本比较并跳过发布，只有版本递增才允许直接签名和发布。已有标签和附件不会被覆盖。
+3. 发布使用 GitHub 托管的 Apple 芯片 `xcode-27` 运行器，并在构建前用[工具链脚本](script/verify-toolchain.sh)选择 Xcode 27.3（27C47），核对 ARM64、Swift 6.4.4 和 macOS 27.3 SDK（26C57）。缺失或不匹配时停止。本机可执行 `./script/verify-toolchain.sh` 核对当前环境。升级时同步调整脚本并验证两端的构建号。
+4. GitHub Actions 不运行测试或 `make quality` 质量检查，相关验证在推送版本前于本机完成。版本递增后，发布任务直接进入独立生产构建，执行 Release 校验，签署服务、框架、应用和 DMG，再用 Sparkle 签署 DMG 和更新清单，并用应用内公钥验签。
 5. [发布脚本](script/publish-release.sh) 创建草稿，上传 `appcast.xml`、DMG 和 SHA-256 文件，核对文件名、状态、大小、摘要和主分支版本，再发布并复核标签和附件。上传失败时只清理本次创建的草稿。更新清单始终使用 `appcast.xml`，旧版通过清单中的版本专属下载地址获取带平台和架构后缀的安装包。
 
 发布任务串行执行，只有它具备仓库内容写权限。将 GitHub 的 `release` 环境限制为 `main`，并配置以下密钥。

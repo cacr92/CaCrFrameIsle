@@ -26,39 +26,13 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: ./script/version.sh "$BEFORE" >> "$GITHUB_OUTPUT"
 
-  check:
-    needs: version
-    if: needs.version.outputs.changed == 'true'
-    runs-on: xcode-27
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: 选择并核对与本机一致的 ARM64 工具链
-        run: ./script/verify-toolchain.sh
-      - name: Install development tools
-        run: make setup
-      - name: 静态分析、隔离测试、运行时诊断和构建
-        run: make quality
-      - name: Save test summary and coverage
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: macos-results
-          path: |
-            .build/reports/*.json
-            .build/reports/*.log
-          if-no-files-found: ignore
-          retention-days: 7
-
+  # 测试与质量检查在推送版本前于本机完成，云端只做生产构建、签名和发布。
   release:
-    needs: [version, check]
+    needs: version
     if: >-
       github.repository == 'cacr92/CaCrFrameIsle' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.version.outputs.changed == 'true' && needs.version.outputs.increased == 'true' &&
-      needs.check.result == 'success'
+      needs.version.outputs.changed == 'true' && needs.version.outputs.increased == 'true'
     runs-on: xcode-27
     timeout-minutes: 25
     environment: release
