@@ -54,11 +54,13 @@ extension ViewerTests {
         let cloud = MediaItem(url: url, kind: .movie, folderAccess: nil, cloud: .notDownloaded)
         #expect(await durations.duration(of: cloud) == nil)
         let movie = MoviePlayback()
+        let tracks = movie.tracks
+        let previews = movie.previews
         movie.prepare(AVURLAsset(url: url), source: MediaFile(url), folder: nil)
         defer { movie.stop() }
         try await waitForMovie { movie.ready }
         let player = try #require(movie.player)
-        let tracks = movie.tracks
+        #expect(movie.tracks === tracks && movie.previews === previews)
         await tracks.load(from: player)
         let audio = try #require(tracks.audio)
         try #require(audio.options.count == 2)
@@ -80,7 +82,7 @@ extension ViewerTests {
         #expect(tracks.chapters.map(\.time) == [0, 6])
         #expect(tracks.chapters.map(\.title) == ["开场", "后半段"])
         movie.stop()
-        #expect(movie.tracks !== tracks && !movie.tracks.hasChoices)
+        #expect(movie.tracks !== tracks && !movie.tracks.hasChoices && movie.previews !== previews)
     }
 
     @Test func movieSeeksAndFrameStepsPreservePauseAndRejectOldShortcuts() async throws {

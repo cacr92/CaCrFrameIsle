@@ -91,12 +91,13 @@ final class MovieQueue {
     ) -> (rows: [Int], positions: [Int: Int]) {
         if let order, order.id == list.id, order.revision == revision { return (order.rows, order.positions) }
         if locations == nil && catalog == nil {
-            var mapping: [String: Int] = [:]
-            for index in indices(in: items) { mapping[MovieHistory.key(for: items[index].previewID)] = index }
+            let playable = indices(in: items)
+            var mapping = [String: Int](minimumCapacity: playable.count)
+            for index in playable { mapping[MovieHistory.key(for: items[index].previewID)] = index }
             locations = mapping
         }
         let rows = list.keys.compactMap { catalog?.row(for: $0)?.index ?? locations?[$0] }
-        var positions: [Int: Int] = [:]
+        var positions = [Int: Int](minimumCapacity: rows.count)
         for (offset, row) in rows.enumerated() { positions[row] = offset }
         order = Order(id: list.id, revision: revision, rows: rows, positions: positions)
         return (rows, positions)
@@ -104,7 +105,12 @@ final class MovieQueue {
 
     func indices(in items: [MediaItem]) -> [Int] {
         if let cached { return cached }
-        let result = items.indices.filter { items[$0].kind == .movie && items[$0].cloud.readable }
+        var result: [Int] = []
+        for index in items.indices {
+            guard case .movie = items[index].kind, items[index].previewID.cloud.readable else { continue }
+            if result.isEmpty { result.reserveCapacity(min(items.count - index, 4096)) }
+            result.append(index)
+        }
         cached = result
         return result
     }
@@ -150,8 +156,9 @@ extension BrowserModel {
 
     // 片单可在其他窗口修改。当前视频被移出或片单被删除时，恢复目录顺序。
     private var currentOrder: PlaylistCursor? {
+        guard let id = movies.activeList, let index else { return nil }
         let playlists = history.playlists
-        guard let index, let id = movies.activeList, let list = playlists.list(id) else { return nil }
+        guard let list = playlists.list(id) else { return nil }
         let order = movies.playlistOrder(for: list, revision: playlists.revision, items: visible)
         guard let position = order.positions[index] else { return nil }
         return PlaylistCursor(id: list.id, rows: order.rows, position: position)

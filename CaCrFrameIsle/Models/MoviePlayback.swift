@@ -67,7 +67,8 @@ final class MoviePlayback: NSObject {
     }
 
     func prepare(_ input: MovieSource, version: MediaItem.PreviewID?, browser: BrowserModel?) {
-        stop()
+        // 新实例没有旧会话，避免先销毁再创建轨道和预览缓存。
+        if self.input != nil || instance != nil { stop() }
         failed = false
         recovered = false
         self.input = input

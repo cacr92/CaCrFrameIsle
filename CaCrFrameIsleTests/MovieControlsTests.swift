@@ -19,6 +19,23 @@ extension ViewerTests {
         }
     }
 
+    @Test func posterOnlyDecodesWhenThePlayerHasNoDisplayFrame() async throws {
+        let player = AVPlayer(url: try ViewerFixtures.file("02-video.mp4"))
+        defer { player.replaceCurrentItem(with: nil) }
+        let cache = MoviePreviewCache()
+        for ready in [true, false] {
+            var checked = false
+            let poster = MovieFrame(player: player, time: 0, cache: cache) {
+                checked = true
+                return ready
+            }
+            try await withHostedWindow(poster, size: CGSize(width: 320, height: 180)) { _, _ in
+                try await waitForMovie { checked && (ready || cache.frame(at: 0) != nil) }
+                #expect((cache.frame(at: 0) == nil) == ready)
+            }
+        }
+    }
+
     @Test func movieControlsBelowPreview() async throws {
         let browser = BrowserModel()
         browser.open([try ViewerFixtures.directory()], directories: true)
@@ -32,7 +49,12 @@ extension ViewerTests {
             try await Task.sleep(for: .milliseconds(450))
             let button = try await rendered(MovieFullScreenButton.Button.self, in: host) { $0.window === window }
             _ = try checkBar(movie, button, in: host)
-            try recordLayout(host, name: "VideoControls.png")
+            try recordLayout(host, name: "VideoControls.png") { bitmap in
+                // 样本在窗口中心是亮色条。只检查播放器状态会漏掉离屏合成时的黑画面。
+                let pixel = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)
+                let color = try #require(pixel?.usingColorSpace(.deviceRGB))
+                #expect(color.brightnessComponent > 0.5 && color.saturationComponent > 0.5)
+            }
             let player = try #require(movie.player)
             let volume = try #require(descendant(NSSlider.self, in: host) { $0.accessibilityLabel() == "音量" })
             volume.doubleValue = 0.25

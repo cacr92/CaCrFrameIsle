@@ -69,6 +69,22 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual([len(rows) for rows in diagnostics["audit"](legacy).values()], [1, 1])
         self.assertEqual(diagnostics["audit"](alert)["execution"][0]["trigger"], "unclassified")
 
+    def test_concurrent_test_context_does_not_replace_stack_evidence(self):
+        alert = ("Thread Performance Checker: waiting\n"
+                 "0 VideoToolbox 0x1 VTParavirtualizationReplyClerkWaitForReply + 1\n"
+                 "1 VideoToolbox 0x2 ParavirtualizedVideoDecoder_Invalidate + 1\n"
+                 "2 MediaToolbox 0x3 VMC2Invalidate + 1\n")
+        log = (TOOLS + "\n◇ Test alpha(value:) started.\n◇ Test beta() started.\n" + alert
+               + "✔ Test beta() passed after 0.1 seconds.\n" + alert
+               + "✘ Test alpha(value:) with 2 test cases failed after 0.2 seconds.\n" + alert)
+        report = inspect("ui", log, SUMMARY)
+        self.assertEqual([event["activeTests"] for event in report["threadEvents"]],
+                         [["alpha", "beta"], ["alpha"], []])
+        self.assertEqual(report["triggers"], {"videoPipeline": 3})
+        self.assertEqual(report["threadActions"], {"ParavirtualizedVideoDecoder_Invalidate": 3})
+        audit = diagnostics["audit"](log + "◇ Test late() started.\n" + diagnostics["MARKER"] + "\n" + alert)
+        self.assertEqual(audit["enumeration"][0]["activeTests"], [])
+
     def test_interleaved_checker(self):
         interruption = "2026-12-30 17:08:16.315291+0000 CaCrFrameIsle[1253:13130] [player] Async\n"
         log = ("Thread Performance Checker: User-initiated quality-of-service waiting on Default quality-of-servic"

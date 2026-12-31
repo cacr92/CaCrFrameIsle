@@ -114,6 +114,33 @@ extension MovieQueueTests {
         #expect(MovieHistory(defaults: defaults).bookmarks.entries.isEmpty)
     }
 
+    @Test func catalogRechecksFoldersWhenPlaylistOrderChanges() async throws {
+        let directory = FileManager.default.temporaryDirectory
+        let items = ["Café/A.mov", "Café/B.mov", "海边/Cafe.mp4", "海边/D.mov", "海边/E.mov"].map {
+            MediaItem(url: directory.appending(path: $0), kind: .movie, folderAccess: nil)
+        }
+        let catalog = try #require(await MovieQueue().catalog(for: items))
+        let order = [1, 3, 2, 0, 4]
+        let keys = order.map { catalog.rows[$0].key }
+        let filter = MovieCatalog.Filter(selection: .ordered(keys), query: " cafe ")
+        let matches = await catalog.matching(filter)
+        #expect(matches.map(\.index) == [1, 2, 0])
+        let marked = await catalog.matching(.init(selection: .ordered(keys), query: "海边", bookmarked: [keys[4]]))
+        #expect(marked.map(\.index) == [4])
+        let unfiltered = await catalog.matching(.init(selection: .ordered(keys), query: "  "))
+        #expect(unfiltered.map(\.index) == order)
+    }
+
+    @Test func shuffleHandlesEmptyAndLastChoicesWithoutChangingHistory() {
+        let empty = MovieShuffle(rows: [], startingAt: 0, list: nil, revision: nil)
+        #expect(empty.neighbor(forward: true, moving: true) == nil)
+        let pair = MovieShuffle(rows: [2, 4], startingAt: 4, list: nil, revision: nil)
+        #expect(pair.neighbor(forward: true, moving: false) == 2 && pair.current == 4)
+        #expect(pair.neighbor(forward: true, moving: true) == 2)
+        #expect(pair.neighbor(forward: true, moving: true) == nil)
+        #expect(pair.neighbor(forward: false, moving: true) == 4)
+    }
+
     @Test func catalogMatchesTheSnapshotAndReusesTheIndex() async throws {
         let browser = BrowserModel()
         let urls = ["一部/test10.mov", "二部/Test2.mov", "二部/other.mp4", "photo.png"]

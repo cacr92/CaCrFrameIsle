@@ -18,7 +18,7 @@ final class MovieShuffle {
         self.rows = rows
         origin = index
         if let first = rows.firstIndex(of: index) {
-            self.rows.swapAt(0, first)
+            if first != 0 { self.rows.swapAt(0, first) }
             cursor = 0
             drawn = 1
         } else {
@@ -39,10 +39,12 @@ final class MovieShuffle {
 
     func neighbor(forward: Bool, moving: Bool) -> Int? {
         let next = cursor + (forward ? 1 : -1)
-        guard rows.indices.contains(next) else { return nil }
+        guard next >= 0, next < rows.count else { return nil }
         if next == drawn {
-            let pick = Int.random(in: drawn..<rows.count)
-            rows.swapAt(drawn, pick)
+            if drawn + 1 < rows.count {
+                let pick = Int.random(in: drawn..<rows.count)
+                if pick != drawn { rows.swapAt(drawn, pick) }
+            }
             drawn += 1
         }
         if moving { cursor = next }

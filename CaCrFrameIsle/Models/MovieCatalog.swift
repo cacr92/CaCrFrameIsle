@@ -8,10 +8,6 @@ struct MovieCatalog: Sendable {
         let key: String
         let name: String
         let folder: String
-
-        func matches(_ query: String) -> Bool {
-            query.isEmpty || name.localizedStandardContains(query) || folder.localizedStandardContains(query)
-        }
     }
 
     enum Selection: Equatable, Sendable {
@@ -58,21 +54,33 @@ struct MovieCatalog: Sendable {
         }
     }
 
+    private func selected(_ selection: Selection) -> [Row] {
+        switch selection {
+        case .all: rows
+        case .ordered(let keys): keys.compactMap { row(for: $0) }
+        case .favorites(let keys): rows.filter { keys.contains($0.key) }
+        }
+    }
+
     func matching(_ filter: Filter) async -> [Row] {
         guard !Task.isCancelled else { return [] }
         let query = filter.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        var result: [Row]
-        switch filter.selection {
-        case .all: result = rows
-        case .ordered(let keys): result = keys.compactMap { row(for: $0) }
-        case .favorites(let keys): result = rows.filter { keys.contains($0.key) }
-        }
+        var result = selected(filter.selection)
         if !query.isEmpty || filter.bookmarked != nil {
             var matches: [Row] = []
+            // 同一目录的影片通常相邻。只复用本次查询中上一个目录的匹配结果，不跨查询缓存。
+            var lastFolder: String?
+            var folderMatches = false
             for row in result {
                 guard !Task.isCancelled else { return [] }
                 if let marked = filter.bookmarked, !marked.contains(row.key) { continue }
-                if row.matches(query) { matches.append(row) }
+                if !query.isEmpty && lastFolder != row.folder {
+                    lastFolder = row.folder
+                    folderMatches = row.folder.localizedStandardContains(query)
+                }
+                if query.isEmpty || folderMatches || row.name.localizedStandardContains(query) {
+                    matches.append(row)
+                }
             }
             result = matches
         }

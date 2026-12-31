@@ -82,10 +82,24 @@ def event_lines(lines, start, end):
         yield end - 1, pending
 
 
+# 仅记录日志时序。系统异步回调可以晚于测试结束，不能用时间重叠推断调用者。
+TEST_BOUNDARY = re.compile(r"\bTest (\w+)\([^)]*\) (?:with \d+ test cases? )?(started|passed|failed|skipped)\b")
+
+
 def thread_events(log, offset=0):
     lines = log.splitlines()
     starts = [i for i, line in enumerate(lines) if "Thread Performance Checker:" in line]
+    active = set()
+    cursor = 0
     for index, end in zip(starts, starts[1:] + [len(lines)]):
+        for number in range(cursor, index):
+            match = TEST_BOUNDARY.search(lines[number])
+            if match:
+                if match[2] == "started":
+                    active.add(match[1])
+                else:
+                    active.discard(match[1])
+        cursor = index + 1
         frames = []
         pid = tid = None
         last = index
@@ -113,7 +127,7 @@ def thread_events(log, offset=0):
             "line": offset + index + 1, "endLine": offset + last + 1, "pid": pid, "tid": tid,
             "qos": re.findall(r"(\S+) quality-of-service", header),
             "module": top, "wait": wait, "vmWait": vm, "action": action,
-            "trigger": trigger, "symbol": symbol, "frames": len(frames),
+            "trigger": trigger, "symbol": symbol, "frames": len(frames), "activeTests": sorted(active),
         }
 
 
@@ -169,6 +183,7 @@ def inspect(mode, log, summary, enumeration=False, offset=0):
     device = summary["devicesAndConfigurations"][0]["device"]
     return {
         "threadEvents": events, "triggers": collections.Counter(event["trigger"] for event in events),
+        "threadActions": collections.Counter(event["action"] or "未知" for event in events),
         "mode": mode, "loaded": sorted(loaded), "threadPerformance": waits,
         "runtimeWarnings": len(warnings), "metrics": metrics, "errors": errors,
         "device": {key: device[key] for key in ("architecture", "modelName", "osBuildNumber")},

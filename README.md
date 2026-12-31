@@ -247,7 +247,7 @@ Instruments 只附加到本轮测试报告 PID 且路径与冻结包一致的进
 
 ### 如何阅读诊断报告
 
-在本次测试报告目录查看 `<模式>-diagnostics.json`。`loaded` 记录测试进程实际加载的 Main Thread Checker、Thread Performance Checker、消毒器和分配器开关。`errors` 列出运行时错误和数据异常。`threadPerformance` 按第一个非消毒器栈帧汇总性能提示，请对照对应的 `.log` 找到等待来源。顶层为执行阶段，`enumeration` 为枚举阶段。`threadEvents` 逐条记录原日志行号、进程与线程号、服务质量等级、等待和触发符号。`vmWait` 标识虚拟化等待，`trigger` 区分章节取图、视频管线、JPEG、XCTest、项目栈及未识别路径。两者可以同时成立。可用 `/usr/bin/python3 -I script/diagnostics.py --audit 文件路径` 回查原始日志。完整分析结果保存在构建机的 `.build/reports/analyze.json`。执行与枚举向 Xcode 请求单例默认 180 秒、最长 300 秒的超时策略。
+在本次测试报告目录查看 `<模式>-diagnostics.json`。`loaded` 记录测试进程实际加载的 Main Thread Checker、Thread Performance Checker、消毒器和分配器开关。`errors` 列出运行时错误和数据异常。`threadPerformance` 按第一个非消毒器栈帧汇总性能提示，请对照对应的 `.log` 找到等待来源。顶层为执行阶段，`enumeration` 为枚举阶段。`threadEvents` 逐条记录原日志行号、进程与线程号、服务质量等级、等待和触发符号。`vmWait` 标识虚拟化等待，`trigger` 区分章节取图、视频管线、JPEG、XCTest、项目栈及未识别路径。两者可以同时成立。每条提示的 `activeTests` 列出日志中当时尚未结束的 Swift Testing 用例，`threadActions` 按具体等待操作汇总。异步回调可能跨越用例，时间重叠只用于定位，归因还需核对完整调用栈。可用 `/usr/bin/python3 -I script/diagnostics.py --audit 文件路径` 回查原始日志。完整分析结果保存在构建机的 `.build/reports/analyze.json`。执行与枚举向 Xcode 请求单例默认 180 秒、最长 300 秒的超时策略。
 
 `test-diagnostics.json` 的 `metrics` 使用秒、帧和 MiB。普通测试按[诊断脚本](script/diagnostics.py)的门槛拦截明显退化。万部视频首次建索引最多 2 秒，复用最多 0.1 秒，搜索和随机一轮各最多 0.6 秒。混排列表索引和两万次相邻查找各最多 0.5 秒。两套内核的 4K 首帧和定位各最多 2 秒，播放到第 2 秒最多用 6 秒，期间至少记录 15 个原始时间戳或渲染帧。门槛用于发现严重退化，帧数不代表屏幕刷新率。
 

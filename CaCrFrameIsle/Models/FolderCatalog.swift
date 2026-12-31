@@ -149,6 +149,14 @@ final class FolderCatalog {
             refreshStatus(scan.library, basedOn: known)
             return scan.library
         }
+        // 完整刷新且其他窗口没有动过快照时，顺序与路径已唯一，无需重建冲突索引。
+        func sameLocation(_ left: SavedFolder, _ right: SavedFolder) -> Bool {
+            left.id == right.id && left.path == right.path
+        }
+        if scan.aliases.isEmpty, known == entries, scan.updates.elementsEqual(known, by: sameLocation) {
+            commit(scan.updates, aliases: [:], scan: scan, rememberSelection: rememberSelection)
+            return scan.library
+        }
         // 另一窗口可能已移除或重新授权了正在解析的目录。
         let changed = Set(scan.updates.map(\.id)).union(scan.aliases.keys)
         guard containsAll(known.filter { changed.contains($0.id) }) else { return nil }
@@ -191,9 +199,15 @@ final class FolderCatalog {
             let paths = Set(next.map(\.path))
             trees = trees.filter { paths.contains($0.key) }
         }
-        let updated = Set(scan.updates.map(\.path))
-        for source in scan.library.sources where updated.contains(source.entry.path) {
-            trees[source.entry.path] = source.contents.tree
+        // 一次提交整组目录树。窗口仍持有但已从目录列表移除的来源不能重新登记。
+        let sources = scan.library.sources
+        if sources.elementsEqual(scan.updates, by: { $0.entry.path == $1.path }) {
+            trees.merge(sources.lazy.map { ($0.entry.path, $0.contents.tree) }) { _, tree in tree }
+        } else {
+            let updated = Set(scan.updates.map(\.path))
+            for source in sources where updated.contains(source.entry.path) {
+                trees[source.entry.path] = source.contents.tree
+            }
         }
         if let previous = lastFolder, let replacement = aliases[previous] { lastFolder = replacement }
         if rememberSelection && !scan.library.items.isEmpty {

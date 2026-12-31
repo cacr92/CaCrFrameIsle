@@ -114,8 +114,9 @@ static id FIValue(mpv_node value, int depth) {
 - (void)metadata {
     if (!_loaded) return;
     NSMutableDictionary *info = [NSMutableDictionary dictionary];
-    for (NSString *key in @[@"duration", @"dwidth", @"dheight", @"video-format", @"container-fps",
-                             @"track-list", @"chapter-list", @"audio-params", @"hwdec-current", @"aid", @"sid"]) {
+    // 轨道、编码和选中状态均来自 track-list，不再同步请求重复属性。
+    for (NSString *key in @[@"duration", @"dwidth", @"dheight", @"container-fps",
+                             @"track-list", @"chapter-list", @"audio-params", @"hwdec-current"]) {
         info[key] = [self read:key.UTF8String];
     }
     info[@"gpu"] = @(_video.accelerated);

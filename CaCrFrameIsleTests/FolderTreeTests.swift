@@ -4,6 +4,28 @@ import Testing
 @testable import CaCrFrameIsle
 
 extension FolderCatalogTests {
+    @Test func fullRefreshCommitsNewTreesAndRejectsAnOlderSnapshot() async throws {
+        try await withFolders { left, right, _ in
+            let catalog = FolderCatalog()
+            let request = BrowserModel.OpenRequest(urls: [left, right], directories: true)
+            let scan = try await FolderScan.read(request, known: [], bookmarks: catalog.bookmarks)
+            try #require(catalog.apply(scan, basedOn: [], rememberSelection: false) != nil)
+            let known = catalog.entries
+            let child = left.appending(path: "新增", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
+            try Data().write(to: child.appending(path: "新片.mp4"))
+            let saved = BrowserModel.OpenRequest(urls: [], saved: known)
+            var fresh = try await FolderScan.read(saved, known: known, bookmarks: catalog.bookmarks)
+            try #require(fresh.updates.count == 2)
+            fresh.updates[1].status = .incomplete
+            try #require(catalog.apply(fresh, basedOn: known, rememberSelection: true) != nil)
+            #expect(catalog.trees[left.path]?.nodes.count == 2)
+            #expect(catalog.entries[1].status == .incomplete)
+            #expect(catalog.apply(scan, basedOn: known, rememberSelection: true) == nil)
+            #expect(catalog.entries[1].status == .incomplete && catalog.trees[left.path]?.nodes.count == 2)
+        }
+    }
+
     @Test func nestedMediaUsesOneGrantAndPrunesEmptyAndUnsafeBranches() async throws {
         try await withFolders { root, other, defaults in
             let files = FileManager.default

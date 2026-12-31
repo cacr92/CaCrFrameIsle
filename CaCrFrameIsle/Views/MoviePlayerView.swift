@@ -92,7 +92,14 @@ struct VideoTrackInfo: Sendable {
 /// Use the native player directly so that AVKit is linked even when the SwiftUI
 /// video overlay cannot resolve its player superclass at runtime.
 struct MoviePlayerView: NSViewRepresentable {
+    // 只在暂停封面真正需要取帧时读取视图状态，不延长视图和播放器的生命周期。
+    @MainActor
+    final class Display {
+        weak var view: AVPlayerView?
+    }
+
     let player: AVPlayer
+    var display: Display?
 
     func makeNSView(context: Context) -> AVPlayerView {
         let view = AVPlayerView()
@@ -102,6 +109,7 @@ struct MoviePlayerView: NSViewRepresentable {
 
     func updateNSView(_ view: AVPlayerView, context: Context) {
         if view.player !== player { view.player = player }
+        display?.view = view
     }
 
     static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) {
@@ -115,6 +123,7 @@ struct MovieStage: View {
     let immersive: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var nativePlaying = false
+    @State private var display = MoviePlayerView.Display()
 
     private var playing: Bool { movie.mpv == nil ? nativePlaying : movie.playing }
     private var showControls: Bool { !immersive || controls?.visible != false || !playing || movie.tuning.showing }
@@ -126,7 +135,18 @@ struct MovieStage: View {
                 if let player = movie.player {
                     native(player)
                     if let time = movie.posterTime {
-                        MovieFrame(player: player, time: time, poster: true).accessibilityHidden(true)
+                        MovieFrame(player: player, time: time) {
+                            // 首帧就绪不保证隐藏窗口能合成视频层。离屏和续播时保留准确的暂停画面。
+                            guard time == 0, !movie.seeking, let window = controls?.window, window.isVisible,
+                                window.occlusionState.contains(.visible)
+                            else { return false }
+                            if movie.usesChapterLayer, let layer = movie.pip.native {
+                                return layer.player === player && layer.isReadyForDisplay
+                            }
+                            guard let view = display.view else { return false }
+                            return view.player === player && view.isReadyForDisplay
+                        }
+                        .accessibilityHidden(true)
                     }
                 } else if !movie.ready {
                     ProgressView().controlSize(.small)
@@ -164,7 +184,7 @@ struct MovieStage: View {
             if movie.usesChapterLayer {
                 Color.clear
             } else {
-                MoviePlayerView(player: player)
+                MoviePlayerView(player: player, display: display)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -185,8 +205,8 @@ struct MovieStage: View {
 struct MovieFrame: View {
     let player: AVPlayer
     let time: Double
-    var poster = false
     var cache: MoviePreviewCache?
+    var posterReady: (() -> Bool)?
     @State private var reader: VideoThumbnails.FrameReader?
     @State private var frame: (time: Double, image: CGImage)?
 
@@ -206,14 +226,16 @@ struct MovieFrame: View {
                 guard time.isFinite, time >= 0, let item = player.currentItem,
                     let asset = item.asset as? AVURLAsset
                 else { return }
+                let poster = posterReady != nil
                 try? await Task.sleep(for: .milliseconds(poster ? 60 : 80))
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, player.currentItem === item, posterReady?() != true else { return }
                 let limit: CGFloat = poster ? 1600 : 320
                 let source =
                     reader
                     ?? VideoThumbnails.FrameReader(
                         asset: AVURLAsset(url: asset.url), limit: CGSize(width: limit, height: limit))
-                reader = source
+                // 暂停封面只读一次。悬停预览才需要在多个时间点之间复用生成器。
+                if !poster { reader = source }
                 let result = await withTaskCancellationHandler {
                     await source.image(
                         at: CMTime(seconds: time, preferredTimescale: 600),

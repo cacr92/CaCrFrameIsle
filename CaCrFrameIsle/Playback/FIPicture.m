@@ -17,6 +17,7 @@ static void *FIGetProc(void *opaque, const char *name) {
     CGLContextObj _gl;
     GLuint _framebuffer, _texture;
     CVPixelBufferPoolRef _pool;
+    NSDictionary *_allocationLimit;
     CMVideoFormatDescriptionRef _format;
     CGSize _requested, _allocated;
     double _aspect;
@@ -34,6 +35,8 @@ static void *FIGetProc(void *opaque, const char *name) {
         _surface.opaque = YES;
         _renderer = _surface.sampleBufferRenderer;
         _requested = CGSizeMake(960, 540);
+        _aspect = 16.0 / 9;
+        _allocationLimit = @{(id)kCVPixelBufferPoolAllocationThresholdKey: @5};
     }
     return self;
 }
@@ -117,9 +120,8 @@ static void *FIGetProc(void *opaque, const char *name) {
 }
 - (CVPixelBufferRef)takeBuffer CF_RETURNS_RETAINED {
     double cap = _gl ? 4096 : 1920;
-    double aspect = _aspect > 0 ? _aspect : 16.0 / 9;
-    double width = MIN(MIN(cap, _requested.width), MIN(cap, _requested.height) * aspect);
-    CGSize size = CGSizeMake(MAX(2, 2 * round(width / 2)), MAX(2, 2 * round(width / aspect / 2)));
+    double width = MIN(MIN(cap, _requested.width), MIN(cap, _requested.height) * _aspect);
+    CGSize size = CGSizeMake(MAX(2, 2 * round(width / 2)), MAX(2, 2 * round(width / _aspect / 2)));
     if (!_pool || !CGSizeEqualToSize(_allocated, size)) {
         [self resetPool];
         NSDictionary *attrs = @{
@@ -132,8 +134,7 @@ static void *FIGetProc(void *opaque, const char *name) {
         _allocated = size;
     }
     CVPixelBufferRef buffer = NULL;
-    NSDictionary *limit = @{(id)kCVPixelBufferPoolAllocationThresholdKey: @5};
-    CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(NULL, _pool, (__bridge CFDictionaryRef)limit, &buffer);
+    CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(NULL, _pool, (__bridge CFDictionaryRef)_allocationLimit, &buffer);
     return buffer;
 }
 - (BOOL)attachSurface:(CVPixelBufferRef)buffer {

@@ -43,12 +43,13 @@ extension ViewerTests {
         }
     }
 
-    func recordLayout(_ host: NSView, name: String) throws {
+    func recordLayout(_ host: NSView, name: String, verify: ((NSBitmapImageRep) throws -> Void)? = nil) throws {
         host.layoutSubtreeIfNeeded()
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
         let data = try #require(bitmap.representation(using: .png, properties: [:]))
         Attachment.record(data, named: name)
+        try verify?(bitmap)
     }
 
     @Test func updateSettingsAndMenuStayOfflineInTestHost() async throws {
