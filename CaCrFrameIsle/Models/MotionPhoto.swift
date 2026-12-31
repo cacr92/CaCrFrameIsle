@@ -25,36 +25,23 @@ enum MotionPhoto {
         return nil
     }
 
-    /// 仅检查文件尾部 64 MiB 内是否追加了 MP4 容器，不把整张照片读入内存。
+    /// 仅检查文件尾部 64 MiB 内追加的完整 MP4：必须从 ftyp 开始、按 box 边界恰好走到文件末尾，
+    /// 且包含 moov 与 mdat。只找到 ftyp 或尾部被截断时不返回范围。
     static func embeddedVideoRange(in url: URL, limit: Int = tailLimit) -> EmbeddedRange? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        guard limit > 0, let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
-        guard let total = try? handle.seekToEnd(), total > 0 else { return nil }
-        let start = total > UInt64(limit) ? total - UInt64(limit) : 0
+        guard let total = try? handle.seekToEnd(), total > 0, total <= UInt64(Int.max) else { return nil }
+        let limit = UInt64(min(limit, Int.max))
+        let start = total > limit ? total - limit : 0
         guard (try? handle.seek(toOffset: start)) != nil,
-            let data = try? handle.readToEnd(), data.count >= 12
+            let data = try? handle.readToEnd(), data.count >= 24
         else { return nil }
         let bytes = [UInt8](data)
-        var index = 0
-        while index + 12 <= bytes.count {
-            if let box = box(at: index, in: bytes) {
-                return EmbeddedRange(offset: Int(start) + box.0, length: box.1)
-            }
-            index += 1
-        }
-        return nil
-    }
-
-    private static func box(at index: Int, in bytes: [UInt8]) -> (Int, Int)? {
-        guard index + 12 <= bytes.count, bytes[index] == 0, bytes[index + 1] == 0,
-            bytes[index + 2] == 0, bytes[index + 3] >= 8
-        else { return nil }
-        let tag = Array(bytes[(index + 4)..<(index + 8)])
-        guard tag == Array("ftyp".utf8) else { return nil }
-        let length =
-            (Int(bytes[index]) << 24) | (Int(bytes[index + 1]) << 16) | (Int(bytes[index + 2]) << 8)
-            | Int(bytes[index + 3])
-        return length >= 8 && index + length <= bytes.count ? (index, length) : nil
+        guard let movieStart = movieStart(in: bytes) else { return nil }
+        return EmbeddedRange(
+            offset: Int(start) + movieStart,
+            length: bytes.count - movieStart
+        )
     }
 
     /// 将尾部内嵌视频复制到指定容器文件，原照片保持不变。
@@ -77,18 +64,139 @@ enum MotionPhoto {
         }
     }
 
-    /// 校验 QuickTime 文件内的 content.identifier（Live Photo 配对键）。
+    /// 只从顶级非 mdat 容器读取 QuickTime content.identifier，并要求合法的 UUID 文本。
     static func contentIdentifier(in url: URL) -> String? {
         guard let data = try? Data(contentsOf: url, options: [.mappedIfSafe]) else { return nil }
-        let needle = Data("content.identifier".utf8)
-        guard let range = data.range(of: needle) else { return nil }
-        let tail = data.subdata(in: range.upperBound..<min(data.count, range.upperBound + 80))
-        guard let text = String(data: tail, encoding: .utf8) else { return nil }
-        let uuid =
-            text.components(
-                separatedBy: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-")).inverted
-            )
-            .first { $0.count >= 32 } ?? nil
-        return uuid
+        let bytes = [UInt8](data)
+        guard let boxes = boxes(in: bytes, from: 0) else { return nil }
+        let needle = Array("content.identifier".utf8)
+        for box in boxes where box.type != "mdat" {
+            let payloadStart = box.start + box.headerLength
+            guard box.end - payloadStart >= needle.count else { continue }
+            var index = payloadStart
+            while index + needle.count <= box.end {
+                let matches = bytes[index..<(index + needle.count)].elementsEqual(needle)
+                if matches, let value = identifier(in: bytes, from: index + needle.count, end: box.end) {
+                    return value
+                }
+                index += 1
+            }
+        }
+        return nil
+    }
+
+    private struct Box {
+        let type: String
+        let start: Int
+        let headerLength: Int
+        let end: Int
+    }
+
+    private static func movieStart(in bytes: [UInt8]) -> Int? {
+        guard bytes.count >= 24 else { return nil }
+        let marker = Array("ftyp".utf8)
+        var index = 4
+        while index + 4 <= bytes.count {
+            guard bytes[index..<(index + 4)].elementsEqual(marker) else {
+                index += 1
+                continue
+            }
+            let start = index - 4
+            if let parsed = boxes(in: bytes, from: start), parsed.first?.type == "ftyp" {
+                let playable = parsed.contains { $0.type == "moov" } && parsed.contains { $0.type == "mdat" }
+                if playable { return start }
+            }
+            index += 4
+        }
+        return nil
+    }
+
+    /// 严格解析从 start 到文件末尾的顶级 box 链；size==0 表示延伸到末尾。
+    private static func boxes(in bytes: [UInt8], from start: Int) -> [Box]? {
+        guard start >= 0, start < bytes.count else { return nil }
+        var result = [Box]()
+        var position = start
+        while position < bytes.count {
+            guard bytes.count - position >= 8,
+                let type = String(bytes: bytes[(position + 4)..<(position + 8)], encoding: .ascii)
+            else { return nil }
+            let compactSize = readUInt32(bytes, at: position)
+            let headerLength: Int
+            let length: UInt64
+            if compactSize == 1 {
+                guard bytes.count - position >= 16 else { return nil }
+                headerLength = 16
+                length = readUInt64(bytes, at: position + 8)
+            } else if compactSize == 0 {
+                headerLength = 8
+                length = UInt64(bytes.count - position)
+            } else {
+                headerLength = 8
+                length = UInt64(compactSize)
+            }
+            guard length >= UInt64(headerLength), length <= UInt64(bytes.count - position) else {
+                return nil
+            }
+            let end = position + Int(length)
+            result.append(Box(type: type, start: position, headerLength: headerLength, end: end))
+            position = end
+            if compactSize == 0 { break }
+        }
+        return position == bytes.count && !result.isEmpty ? result : nil
+    }
+
+    private static func readUInt32(_ bytes: [UInt8], at offset: Int) -> UInt32 {
+        UInt32(bytes[offset]) << 24 | UInt32(bytes[offset + 1]) << 16 | UInt32(bytes[offset + 2]) << 8
+            | UInt32(bytes[offset + 3])
+    }
+
+    private static func readUInt64(_ bytes: [UInt8], at offset: Int) -> UInt64 {
+        (0..<8).reduce(UInt64(0)) { value, index in
+            value << 8 | UInt64(bytes[offset + index])
+        }
+    }
+
+    private static func identifier(in bytes: [UInt8], from start: Int, end: Int) -> String? {
+        let limit = min(end, start + 80)
+        var index = start
+        while index < limit {
+            guard isHex(bytes[index]) else {
+                index += 1
+                continue
+            }
+            var cursor = index
+            while cursor < limit, isHex(bytes[cursor]) || bytes[cursor] == 45 {
+                cursor += 1
+            }
+            guard let text = String(bytes: bytes[index..<cursor], encoding: .utf8) else {
+                index = cursor
+                continue
+            }
+            if text.count == 36, validHyphenatedUUID(text) { return text }
+            if text.count == 32, text.allSatisfy({ $0.isHexDigit }) { return hyphenatedUUID(text) }
+            index = cursor
+        }
+        return nil
+    }
+
+    private static func validHyphenatedUUID(_ text: String) -> Bool {
+        let characters = Array(text)
+        guard characters.count == 36 else { return false }
+        let hyphenPositions: Set<Int> = [8, 13, 18, 23]
+        return characters.enumerated().allSatisfy { offset, character in
+            hyphenPositions.contains(offset) ? character == "-" : character.isHexDigit
+        }
+    }
+
+    private static func hyphenatedUUID(_ text: String) -> String {
+        let characters = Array(text)
+        return [
+            String(characters[0..<8]), String(characters[8..<12]), String(characters[12..<16]),
+            String(characters[16..<20]), String(characters[20..<32]),
+        ].joined(separator: "-")
+    }
+
+    private static func isHex(_ byte: UInt8) -> Bool {
+        (48...57).contains(byte) || (65...70).contains(byte) || (97...102).contains(byte)
     }
 }
