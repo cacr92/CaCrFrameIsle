@@ -6,6 +6,9 @@ final class PhotoControls {
     var pixelLimit = 0
     var scale: CGFloat = 1
     var playbackID: UUID?
+    var showClipping = false
+    var showPeaking = false
+    var afPoint: CGPoint?
 
     func toggleGIF() { playbackID = playbackID == nil ? UUID() : nil }
 }

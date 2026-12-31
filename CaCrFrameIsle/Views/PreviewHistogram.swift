@@ -6,6 +6,7 @@ final class PreviewHistogram {
         didSet { if !expanded { clear() } }
     }
     private(set) var bins: [Int]?
+    private(set) var histogram: PhotoHistogram?
     private(set) var sampled: ObjectIdentifier?
     @ObservationIgnored private var request: UUID?
 
@@ -13,6 +14,7 @@ final class PreviewHistogram {
         request = nil
         sampled = nil
         bins = nil
+        histogram = nil
     }
 
     func update(_ image: CGImage, rawSource: MediaFile? = nil) async {
@@ -28,12 +30,17 @@ final class PreviewHistogram {
         let result = await Self.sample(source)
         guard !Task.isCancelled, expanded, request == id else { return }
         bins = result
+        histogram = await Self.fullHistogram(source)
         sampled = ObjectIdentifier(image)
     }
 
     @concurrent static func sampleRaw(_ access: MediaFile) async -> CGImage? {
         guard !Task.isCancelled, RawImage.isRaw(file: access.url) else { return nil }
         return RawImage.decodeRaw(from: access.url, limit: 512, draft: true)
+    }
+
+    @concurrent static func fullHistogram(_ image: CGImage) async -> PhotoHistogram? {
+        PhotoAnalysis.histogram(image)
     }
 
     /// 只统计现有预览的小尺寸 sRGB 副本。跳过完全透明像素，消除预乘透明度对亮度的影响。
@@ -79,7 +86,7 @@ struct HistogramSection: View {
             DisclosureGroup("预览亮度分布", isExpanded: $model.expanded) {
                 if let active, model.sampled == active {
                     if let bins = model.bins, let peak = bins.max(), peak > 0 {
-                        chart(bins, peak: peak)
+                        chart(bins, peak: peak, histogram: model.histogram)
                     } else {
                         Text(model.bins == nil ? "暂时无法取样" : "没有可见像素")
                             .foregroundStyle(.secondary)
@@ -96,16 +103,10 @@ struct HistogramSection: View {
         .onDisappear { model.clear() }
     }
 
-    private func chart(_ bins: [Int], peak: Int) -> some View {
+    private func chart(_ bins: [Int], peak: Int, histogram: PhotoHistogram?) -> some View {
         VStack(spacing: 6) {
             Canvas { context, size in
-                let step = size.width / CGFloat(bins.count)
-                for (index, count) in bins.enumerated() where count > 0 {
-                    let height = max(1, CGFloat(count) / CGFloat(peak) * size.height)
-                    let rect = CGRect(
-                        x: CGFloat(index) * step, y: size.height - height, width: step, height: height)
-                    context.fill(Path(rect), with: .color(.accentColor))
-                }
+                drawChannels(context: context, size: size, bins: bins, peak: peak, histogram: histogram)
             }
             .frame(height: 64)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
@@ -116,6 +117,16 @@ struct HistogramSection: View {
             }
             .font(.caption)
             .foregroundStyle(.secondary)
+            if let histogram {
+                let low = histogram.clippedLow.formatted(.percent.precision(.fractionLength(1)))
+                let high = histogram.clippedHigh.formatted(.percent.precision(.fractionLength(1)))
+                Text("死黑 \(low) · 过曝 \(high)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(
+                        histogram.clippedHigh > 0.01 || histogram.clippedLow > 0.05 ? .orange : .secondary
+                    )
+                    .accessibilityIdentifier("histogramClipping")
+            }
             Text("仅供查看 SDR 预览，原片曝光请参考拍摄信息。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -124,6 +135,31 @@ struct HistogramSection: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("SDR 预览亮度分布")
         .accessibilityValue(summary(bins))
+    }
+
+    private func drawChannels(
+        context: GraphicsContext, size: CGSize, bins: [Int], peak: Int, histogram: PhotoHistogram?
+    ) {
+        let step = size.width / CGFloat(bins.count)
+        if let histogram {
+            let maxChannel = max(
+                1, max(histogram.red.max() ?? 1, max(histogram.green.max() ?? 1, histogram.blue.max() ?? 1)))
+            for (channel, color) in [
+                (histogram.red, Color.red), (histogram.green, Color.green), (histogram.blue, Color.blue),
+            ] {
+                for (index, count) in channel.enumerated() where count > 0 {
+                    let height = max(1, CGFloat(count) / CGFloat(maxChannel) * size.height)
+                    let rect = CGRect(
+                        x: CGFloat(index) * step, y: size.height - height, width: step, height: height)
+                    context.fill(Path(rect), with: .color(color.opacity(0.35)))
+                }
+            }
+        }
+        for (index, count) in bins.enumerated() where count > 0 {
+            let height = max(1, CGFloat(count) / CGFloat(peak) * size.height)
+            let rect = CGRect(x: CGFloat(index) * step, y: size.height - height, width: step, height: height)
+            context.fill(Path(rect), with: .color(.primary.opacity(histogram == nil ? 0.8 : 0.25)))
+        }
     }
 
     private func summary(_ bins: [Int]) -> String {

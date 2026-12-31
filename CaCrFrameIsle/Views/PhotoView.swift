@@ -41,9 +41,10 @@ final class PhotoScrollView: NSScrollView {
     var pendingPosition: PhotoPaging.Position?
 
     weak var controls: PhotoControls?
-    private var canvas = CGSize.zero
+    var canvas = CGSize.zero
     private var requested = 0
     private var reportedScale: CGFloat = 0
+    var analysisOverlay: NSImageView?
     var showCheckerboard = false {
         didSet {
             if oldValue != showCheckerboard { updateImage(reset: false) }
@@ -111,6 +112,7 @@ final class PhotoScrollView: NSScrollView {
         }
         guard reset else {
             tileOverlay?.refresh()
+            setAnalysis()
             return
         }
         photo.frame = CGRect(origin: .zero, size: size)

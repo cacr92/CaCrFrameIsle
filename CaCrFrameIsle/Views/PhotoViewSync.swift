@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 
 extension PhotoScrollView {
@@ -31,5 +32,37 @@ extension PhotoScrollView {
         }
         reflectScrolledClipView(contentView)
         tileOverlay?.refresh()
+    }
+
+    func setAnalysis() {
+        guard let source else { return }
+        let clipping = controls?.showClipping == true
+        let peaking = controls?.showPeaking == true
+        guard clipping || peaking else {
+            analysisOverlay?.removeFromSuperview()
+            analysisOverlay = nil
+            return
+        }
+        let mask = PhotoAnalysis.mask(source, clipping: clipping, peaking: peaking)
+        let overlay: NSImageView
+        if let existing = analysisOverlay {
+            overlay = existing
+        } else {
+            overlay = NSImageView()
+            overlay.imageScaling = .scaleAxesIndependently
+            overlay.autoresizingMask = [.width, .height]
+            overlay.frame = photo.bounds
+            overlay.isEditable = false
+            photo.addSubview(overlay)
+            analysisOverlay = overlay
+        }
+        overlay.image = mask.map { NSImage(cgImage: $0, size: displaySizeForPaint()) }
+        overlay.frame = photo.bounds
+        analysisOverlay?.isHidden = mask == nil
+    }
+
+    private func displaySizeForPaint() -> CGSize {
+        let frame = photo.frame.size
+        return frame.width > 0 && frame.height > 0 ? frame : canvas
     }
 }

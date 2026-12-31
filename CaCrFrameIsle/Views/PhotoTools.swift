@@ -49,6 +49,30 @@ struct PhotoTools: View {
                 .help(playing ? "停止播放并返回首帧" : "播放一次 GIF")
                 .accessibilityIdentifier("playGIF")
             }
+            Toggle(
+                "过曝与死黑警示", systemImage: "exclamationmark.triangle",
+                isOn: Binding(
+                    get: { controls.showClipping },
+                    set: {
+                        controls.showClipping = $0; controls.scroll?.setAnalysis()
+                    }
+                )
+            )
+            .toggleStyle(.button)
+            .help("标出过曝与死黑像素")
+            .accessibilityIdentifier("exposureClipping")
+            Toggle(
+                "焦点峰值", systemImage: "sparkles",
+                isOn: Binding(
+                    get: { controls.showPeaking },
+                    set: {
+                        controls.showPeaking = $0; controls.scroll?.setAnalysis()
+                    }
+                )
+            )
+            .toggleStyle(.button)
+            .help("洋红标出高反差边缘")
+            .accessibilityIdentifier("focusPeaking")
             if hasAlpha {
                 Toggle("透明区域棋盘格", systemImage: "checkerboard.rectangle", isOn: $showCheckerboard)
                     .toggleStyle(.button)
