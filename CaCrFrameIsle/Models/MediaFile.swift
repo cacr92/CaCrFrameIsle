@@ -288,10 +288,10 @@ extension MediaFile {
     func snapshot(cloud: CloudState, probe: Probe) throws -> Snapshot {
         let bytes = try probe(url)
         // 扫描时缓存的属性可能已经失效，首次预览用当前可读版本，随后复核同一版本。
-        var fresh = url
-        fresh.removeAllCachedResourceValues()
-        let values = try fresh.resourceValues(forKeys: MediaItem.PreviewID.keys.union([.contentTypeKey]))
-        let version = MediaItem.PreviewID(url: url, values: values, cloud: cloud)
+        let fresh = try Self.freshResourceValues(
+            of: url, forKeys: MediaItem.PreviewID.keys.union([.contentTypeKey]))
+        let version = MediaItem.PreviewID(url: url, values: fresh.values, cloud: cloud)
+        let values = fresh.values
         guard version.size == nil || version.size == Int(exactly: bytes) else { throw PreviewFailure.unreadable }
         return Snapshot(
             version: version, bytes: bytes,
@@ -346,6 +346,19 @@ extension MediaFile {
 
 extension MediaFile {
     typealias Probe = @Sendable (URL) throws -> Int64
+
+    static func freshResourceValues(
+        of url: URL, forKeys keys: Set<URLResourceKey>
+    ) throws -> (url: URL, values: URLResourceValues) {
+        var fresh = url
+        fresh.removeAllCachedResourceValues()
+        return (fresh, try fresh.resourceValues(forKeys: keys))
+    }
+
+    static func isLocal(_ url: URL, values: URLResourceValues) -> Bool {
+        values.volumeIsLocal == true && values.isUbiquitousItem != true
+            && !FileManager.default.isUbiquitousItem(at: url)
+    }
 
     // 仅检查当前请求，避免给扫描全目录增加额外的磁盘访问。
     static func localSize(_ url: URL) throws -> Int64 {

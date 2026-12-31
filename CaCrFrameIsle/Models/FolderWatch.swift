@@ -162,16 +162,18 @@ extension FolderWatch {
         }
 
         static func read(_ url: URL) -> Self? {
-            var fresh = url
-            fresh.removeAllCachedResourceValues()
-            guard let bytes = try? MediaFile.localSize(fresh),
-                let values = try? fresh.resourceValues(forKeys: [
-                    .volumeIsLocalKey, .isUbiquitousItemKey, .contentModificationDateKey,
-                    .fileIdentifierKey, .volumeIdentifierKey, .fileResourceIdentifierKey,
-                ]), values.volumeIsLocal == true, values.isUbiquitousItem != true,
-                let modified = values.contentModificationDate
+            guard
+                let fresh = try? MediaFile.freshResourceValues(
+                    of: url,
+                    forKeys: [
+                        .volumeIsLocalKey, .isUbiquitousItemKey, .contentModificationDateKey,
+                        .fileIdentifierKey, .volumeIdentifierKey, .fileResourceIdentifierKey,
+                    ]),
+                MediaFile.isLocal(fresh.url, values: fresh.values),
+                let bytes = try? MediaFile.localSize(fresh.url),
+                let modified = fresh.values.contentModificationDate
             else { return nil }
-            return Self(bytes: bytes, modified: modified, identifier: MediaItem.FileIdentity(values))
+            return Self(bytes: bytes, modified: modified, identifier: MediaItem.FileIdentity(fresh.values))
         }
     }
 

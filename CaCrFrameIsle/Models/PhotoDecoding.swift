@@ -101,14 +101,17 @@ final class PhotoPrefetch {
 
 extension MediaFile {
     fileprivate static func stillLocal(_ item: MediaItem, probe: @escaping Probe) async -> Bool {
-        var url = item.url
-        url.removeAllCachedResourceValues()
-        guard !Task.isCancelled, item.cloud == .local, GIFPreview.local(url),
-            let values = try? url.resourceValues(forKeys: [
-                .isReadableKey, .contentTypeKey, .ubiquitousItemDownloadingStatusKey,
-            ]),
-            values.isReadable == true, values.contentType == .jpeg, values.ubiquitousItemDownloadingStatus == nil,
-            (try? item.previewID.checking(probe)(url)) != nil
+        guard !Task.isCancelled, item.cloud == .local,
+            let fresh = try? freshResourceValues(
+                of: item.url,
+                forKeys: [
+                    .volumeIsLocalKey, .isUbiquitousItemKey, .isReadableKey, .contentTypeKey,
+                    .ubiquitousItemDownloadingStatusKey,
+                ]),
+            isLocal(fresh.url, values: fresh.values),
+            fresh.values.isReadable == true, fresh.values.contentType == .jpeg,
+            fresh.values.ubiquitousItemDownloadingStatus == nil,
+            (try? item.previewID.checking(probe)(fresh.url)) != nil
         else { return false }
         return true
     }

@@ -233,6 +233,23 @@ extension ViewerTests {
 }
 
 extension MediaFileTests {
+    @Test func freshResourceStatusStaysConsistentAcrossConsumers() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jpg")
+        let missing = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jpg")
+        try Data([1]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let fresh = try MediaFile.freshResourceValues(
+            of: url, forKeys: [.volumeIsLocalKey, .isUbiquitousItemKey])
+        #expect(MediaFile.isLocal(fresh.url, values: fresh.values))
+        #expect(GIFPreview.local(url))
+        #expect(CloudState.readStatus(url) == .local)
+        #expect(FolderWatch.Stamp.read(url)?.bytes == 1)
+        #expect((try? MediaFile.freshResourceValues(of: missing, forKeys: [.volumeIsLocalKey])) == nil)
+        #expect(!GIFPreview.local(missing))
+        #expect(CloudState.readStatus(missing) == .unknown)
+        #expect(FolderWatch.Stamp.read(missing) == nil)
+    }
+
     @Test func heifFallbackAcceptsHEICBrandedData() async throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).heif")
         defer { try? FileManager.default.removeItem(at: url) }

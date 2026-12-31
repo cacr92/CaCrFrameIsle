@@ -186,21 +186,20 @@ final class ThumbnailCache {
 extension ThumbnailRequest {
     // 排队结束后重新读取文件状态。只允许本地普通文件，不能因回退读取离线占位内容。
     private func eligiblePhotoType(probe: MediaFile.Probe) -> UTType? {
-        var fresh = url
-        fresh.removeAllCachedResourceValues()
         let keys: Set<URLResourceKey> = [
             .volumeIsLocalKey, .isRegularFileKey, .isSymbolicLinkKey, .isUbiquitousItemKey,
             .isReadableKey, .contentTypeKey, .ubiquitousItemDownloadingStatusKey,
         ]
-        guard fresh.isFileURL, let values = try? fresh.resourceValues(forKeys: keys),
-            values.volumeIsLocal == true, values.isRegularFile == true, values.isSymbolicLink == false,
+        guard url.isFileURL,
+            let fresh = try? MediaFile.freshResourceValues(of: url, forKeys: keys),
             // 本地文件在沙盒中可能没有云端资源键，同时检查文件管理器和下方的占位标记。
-            values.isUbiquitousItem != true, values.ubiquitousItemDownloadingStatus == nil,
-            !FileManager.default.isUbiquitousItem(at: fresh), values.isReadable == true,
-            let type = values.contentType,
+            MediaFile.isLocal(fresh.url, values: fresh.values),
+            fresh.values.isRegularFile == true, fresh.values.isSymbolicLink == false,
+            fresh.values.ubiquitousItemDownloadingStatus == nil, fresh.values.isReadable == true,
+            let type = fresh.values.contentType,
             [UTType.jpeg, .png, .heic, .heif].contains(type) || type.conforms(to: .rawImage)
         else { return nil }
-        guard let bytes = try? probe(fresh), bytes > 0, bytes <= 64 * 1024 * 1024 else { return nil }
+        guard let bytes = try? probe(fresh.url), bytes > 0, bytes <= 64 * 1024 * 1024 else { return nil }
         return type
     }
 

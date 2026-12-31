@@ -21,11 +21,11 @@ struct GIFPreview: Sendable {
     }
 
     static func local(_ url: URL) -> Bool {
-        var fresh = url
-        fresh.removeAllCachedResourceValues()
-        let values = try? fresh.resourceValues(forKeys: [.volumeIsLocalKey, .isUbiquitousItemKey])
-        return values?.volumeIsLocal == true && values?.isUbiquitousItem != true
-            && !FileManager.default.isUbiquitousItem(at: fresh)
+        guard
+            let fresh = try? MediaFile.freshResourceValues(
+                of: url, forKeys: [.volumeIsLocalKey, .isUbiquitousItemKey])
+        else { return false }
+        return MediaFile.isLocal(fresh.url, values: fresh.values)
     }
 
     static func delay(_ seconds: Double?) -> Duration {

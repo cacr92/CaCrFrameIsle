@@ -50,11 +50,13 @@ enum CloudState: Hashable, Sendable {
     }
 
     static func readStatus(_ url: URL) -> Self {
-        var fresh = url
-        for key in Self.keys { fresh.removeCachedResourceValue(forKey: key) }
-        let values = try? fresh.resourceValues(forKeys: Self.keys)
+        guard
+            let fresh = try? MediaFile.freshResourceValues(
+                of: url, forKeys: Self.keys.union([.volumeIsLocalKey]))
+        else { return .unknown }
+        if MediaFile.isLocal(fresh.url, values: fresh.values) { return .local }
         return Self.rechecked(
-            ubiquitous: values?.isUbiquitousItem, status: values?.ubiquitousItemDownloadingStatus)
+            ubiquitous: fresh.values.isUbiquitousItem, status: fresh.values.ubiquitousItemDownloadingStatus)
     }
 
     func canRead(_ url: URL, probe: MediaFile.Probe = MediaFile.localSize) async -> Bool {
