@@ -1,17 +1,13 @@
 import SwiftUI
 
 struct MovieEngineMenu: View {
-    let movie: MoviePlayback
+    @Bindable var movie: MoviePlayback
 
     var body: some View {
         Divider()
         Menu("播放内核 · \(movie.engine.rawValue)") {
-            Picker(
-                "播放内核",
-                selection: Binding(
-                    get: { movie.tuning.preference }, set: movie.selectEngine
-                )
-            ) {
+            // Swift 6.3.3 编译直接传给 Binding.set 的内核切换方法时会崩溃。
+            Picker("播放内核", selection: $movie.enginePreference) {
                 ForEach(MovieEngine.allCases, id: \.self) { engine in
                     Text(engine.rawValue).tag(engine)
                         .disabled(engine == .native && movie.input?.native != true)

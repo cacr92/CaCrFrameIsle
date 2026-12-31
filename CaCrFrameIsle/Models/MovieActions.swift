@@ -129,6 +129,12 @@ extension MoviePlayback {
 }
 
 extension MoviePlayback {
+    // 偏好可以是自动选择，实际播放内核则始终是 AVFoundation 或 libmpv。
+    var enginePreference: MovieEngine {
+        get { tuning.preference }
+        set { selectEngine(newValue) }
+    }
+
     func selectEngine(_ selection: MovieEngine) {
         guard let input, selection != .native || input.native else { return }
         tuning.preference = selection

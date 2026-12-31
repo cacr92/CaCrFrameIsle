@@ -5,10 +5,6 @@ import Testing
 @testable import CaCrFrameIsle
 
 extension ViewerTests {
-    func filmURL(_ name: String, _ ext: String) throws -> URL {
-        try #require(Bundle(for: ViewerFixtures.self).url(forResource: name, withExtension: ext))
-    }
-
     @Test func containerRoutingDecodesVideoAndSurroundAudio() async throws {
         for (name, ext) in [("Cinema", "mkv"), ("Motion", "avi"), ("Clay", "webm"), ("Surround", "mkv")] {
             let url = try filmURL(name, ext)
@@ -31,6 +27,9 @@ extension ViewerTests {
             try await waitForMovie { movie.ready || movie.failed }
             try #require(movie.ready, "未能解码 \(name)")
             let mpv = try #require(movie.mpv)
+            let selection = MovieEngineMenu(movie: movie).$movie.enginePreference
+            selection.wrappedValue = .native
+            #expect(selection.wrappedValue == .automatic && movie.mpv === mpv)
             try await waitForMovie { mpv.size.width > 0 }
             #expect(movie.player == nil && movie.engine == .mpv && movie.duration > 1)
             #expect(movie.trackInfo?.codecs.isEmpty == false)
@@ -157,7 +156,10 @@ extension ViewerTests {
         try await waitForMovie { !movie.seeking }
         #expect(abs(movie.position - 3) < 0.3, "兼容内核完成定位后的时间 \(movie.position)")
         #expect(!movie.playing)
-        movie.selectEngine(.native)
+        let selection = MovieEngineMenu(movie: movie).$movie.enginePreference
+        #expect(selection.wrappedValue == .automatic && movie.engine == .mpv)
+        selection.wrappedValue = .native
+        #expect(selection.wrappedValue == .native)
         try await waitForMovie { movie.ready && !movie.seeking && access == nil }
         let current = try #require(movie.player)
         #expect(current.volume == 0.33 && current.defaultRate == 1.5 && current.isMuted)

@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 
 mode=${1:-update}
 version=$(./script/version.sh)
-dmg="CaCrFrameIsle-$version.dmg"
+dmg=$(./script/version.sh --dmg)
 account=com.cacr.frameisle
 releases=https://github.com/cacr92/CaCrFrameIsle/releases
 public_key=$(plutil -extract SUPublicEDKey raw -o - CaCrFrameIsle/Resources/Info.plist)
@@ -18,7 +18,7 @@ output="dist/updates/v$version"
 tools="$PWD/.build/SourcePackages/artifacts/sparkle/Sparkle/bin"
 
 verify_update() {
-    xcrun swift script/VerifyUpdate.swift "$1" "$version" "$public_key" || return 1
+    xcrun swift script/VerifyUpdate.swift "$1" "$version" "$public_key" "$dmg" || return 1
     (cd "$1" && shasum -a 256 "$dmg" | cmp - "$dmg.sha256")
 }
 
@@ -86,6 +86,13 @@ cat > "$work/appcast.xml" <<EOF
   </channel>
 </rss>
 EOF
+if [[ "$mode" == sample ]]; then
+    # 即使清单签名有效，也拒绝指向错误架构的附件。
+    mkdir "$work/other"
+    sed 's/-macOS-arm64\.dmg/-macOS-x86_64.dmg/' "$work/appcast.xml" > "$work/other/appcast.xml"
+    sign_update "$work/other/appcast.xml"
+    if verify_update "$work/other" >"$work/error" 2>&1 || ! grep -q '下载地址不符' "$work/error"; then exit 1; fi
+fi
 sign_update "$work/appcast.xml"
 verify_update "$work"
 
@@ -97,7 +104,7 @@ if [[ "$mode" == sample ]]; then
     sed -i '' 's|<title>CaCrFrameIslx</title>|<title>CaCrFrameIsle</title>|' "$work/appcast.xml"
     printf 'sample media vieweX' > "$work/$dmg"
     if verify_update "$work" >"$work/error" 2>&1 || ! grep -q '磁盘映像大小或签名无效' "$work/error"; then exit 1; fi
-    echo '更新签名样本已验证，清单与安装包篡改均被拒绝。'
+    echo '更新签名样本已验证，错误架构、清单与安装包篡改均被拒绝。'
     exit 0
 fi
 

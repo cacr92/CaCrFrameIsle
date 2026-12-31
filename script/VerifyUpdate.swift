@@ -7,7 +7,7 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
-func verify(directory: URL, version: String, publicKey: String) throws {
+func verify(directory: URL, version: String, publicKey: String, name: String) throws {
     guard let rawKey = Data(base64Encoded: publicKey) else { fail("公钥格式错误") }
     let key = try Curve25519.Signing.PublicKey(rawRepresentation: rawKey)
     let feed = try Data(contentsOf: directory.appending(path: "appcast.xml"))
@@ -32,7 +32,8 @@ func verify(directory: URL, version: String, publicKey: String) throws {
         item.elements(forName: "enclosure").count == 1, let asset = item.elements(forName: "enclosure").first
     else { fail("应用标识、版本、系统要求或附件不符") }
 
-    let name = "CaCrFrameIsle-\(version).dmg"
+    // 只读取构建脚本指定的文件，清单中的 URL 不参与本地路径拼接。
+    guard name.hasSuffix(".dmg"), !name.contains("/") else { fail("安装包名称无效") }
     let base = "https://github.com/cacr92/CaCrFrameIsle/releases/download/v\(version)"
     guard asset.attribute(forName: "url")?.stringValue == "\(base)/\(name)" else { fail("下载地址不符") }
     let dmg = try Data(contentsOf: directory.appending(path: name), options: .mappedIfSafe)
@@ -43,9 +44,11 @@ func verify(directory: URL, version: String, publicKey: String) throws {
 }
 
 let arguments = CommandLine.arguments
-guard arguments.count == 4 else { fail("需要目录、版本号和公钥") }
+guard arguments.count == 5 else { fail("需要目录、版本号、公钥和安装包名称") }
 do {
-    try verify(directory: URL(fileURLWithPath: arguments[1]), version: arguments[2], publicKey: arguments[3])
+    try verify(
+        directory: URL(fileURLWithPath: arguments[1]), version: arguments[2], publicKey: arguments[3],
+        name: arguments[4])
     print("已验证 GitHub 更新清单、版本和磁盘映像签名 · \(arguments[2])")
 } catch {
     fail(error.localizedDescription)

@@ -39,6 +39,7 @@ snapshot() {
 old=$(snapshot 0.0.1)
 next=$(snapshot 0.0.2 -p "$old")
 snapshot '0.0.2  // 只改格式' -p "$next" >/dev/null
+[[ $(./script/version.sh --dmg) == CaCrFrameIsle-0.0.2-macOS-arm64.dmg ]]
 [[ $(./script/version.sh "$old") == changed=true && $(./script/version.sh "$next") == changed=false ]]
 snapshot 0.0.1 -p "$next" >/dev/null
 [[ $(./script/version.sh "$next") == changed=true && $(./script/version.sh "$old") == changed=false ]]
@@ -46,8 +47,14 @@ if printf 'MARKETING_VERSION = bad\n' | ./script/version.sh --stdin 2>/dev/null;
 
 export GITHUB_SHA=$old
 export PATH="$tmp/bin:$PATH" RUNNER_TEMP="$tmp"
-mkdir -p dist/updates/v0.0.1
-touch dist/updates/v0.0.1/{appcast.xml,CaCrFrameIsle-0.0.1.dmg,CaCrFrameIsle-0.0.1.dmg.sha256}
+prepare_assets() {
+    version=$(./script/version.sh)
+    dmg="CaCrFrameIsle-$version-macOS-arm64.dmg"
+    directory="dist/updates/v$version"
+    mkdir -p "$directory"
+    touch "$directory/appcast.xml" "$directory/$dmg" "$directory/$dmg.sha256"
+}
+prepare_assets
 for stub in bin/codesign script/update.sh script/release-notes.sh; do
     printf '#!/bin/bash\nexit 0\n' > "$stub"
 done
@@ -105,8 +112,7 @@ for CASE in stale tag draft higher equivalent late upload digest preview ok nume
     rm -f draft.json published.json discarded
     if [[ $CASE == numeric ]]; then
         printf 'MARKETING_VERSION = 0.0.10\n' > Config/Version.xcconfig
-        mkdir -p dist/updates/v0.0.10
-        touch dist/updates/v0.0.10/{appcast.xml,CaCrFrameIsle-0.0.10.dmg,CaCrFrameIsle-0.0.10.dmg.sha256}
+        prepare_assets
     fi
     : > requests
     result=0
@@ -117,8 +123,10 @@ for CASE in stale tag draft higher equivalent late upload digest preview ok nume
     if [[ $CASE == ok || $CASE == preview || $CASE == numeric ]]; then
         if [[ $result != 0 ]] || ! grep -q -- '--method PATCH .*draft=false .*make_latest=true' requests ||
             grep -q -- '--method DELETE' requests; then cat "$CASE.log"; exit 1; fi
-        jq -e '.body | startswith("仅适用于搭载 Apple 芯片（ARM64）")' published.json >/dev/null ||
-            { echo '发布说明未标明仅支持 Apple 芯片。' >&2; exit 1; }
+        jq -e --arg dmg "$dmg" '
+            (.body | startswith("仅适用于搭载 Apple 芯片（ARM64）") and contains("shasum -a 256 -c " + $dmg + ".sha256")) and
+            ([.assets[].name] | sort) == (["appcast.xml", $dmg, $dmg + ".sha256"] | sort)
+        ' published.json >/dev/null || { echo '发布附件名称或校验命令未匹配 macOS ARM64 安装包。' >&2; exit 1; }
     else
         [[ $result != 0 ]] && ! grep -q -- '--method PATCH' requests || exit 1
         case $CASE in

@@ -23,7 +23,7 @@
 
 ## 本机安装
 
-1. 在 [GitHub Releases](https://github.com/cacr92/CaCrFrameIsle/releases/latest) 的 **Assets** 中下载 `CaCrFrameIsle-<版本>.dmg`。安装包仅适用于搭载 Apple 芯片（ARM64）的 Mac，不支持 Intel Mac（x86-64）。
+1. 在 [GitHub Releases](https://github.com/cacr92/CaCrFrameIsle/releases/latest) 的 **Assets** 中下载 `CaCrFrameIsle-<版本>-macOS-arm64.dmg`。新安装包仅适用于搭载 Apple 芯片（ARM64）的 Mac，不支持 Intel Mac（x86-64）。早期版本的文件名可能没有平台和架构后缀。
 2. 退出正在运行的旧版，双击打开 DMG，把 **CaCrFrameIsle** 拖到「应用程序」。
 3. 弹出磁盘映像，从「应用程序」启动。点「添加文件夹…」就能开始浏览，无需导入图库。
 
@@ -299,7 +299,7 @@ make setup-signing
 make package
 ```
 
-`make package` 在 `dist/` 下生成 `CaCrFrameIsle-<版本>.dmg` 和同名 `.dmg.sha256`。如需直接安装，把第二条命令换成 `make install`，安装后用 `make verify-installed` 复核。
+`make package` 在 `dist/` 下生成 `CaCrFrameIsle-<版本>-macOS-arm64.dmg` 和配套的 `.dmg.sha256` 文件。执行 `./script/version.sh --dmg` 可查看当前版本的安装包文件名。如需直接安装，把第二条命令换成 `make install`，安装后用 `make verify-installed` 复核。
 
 <details>
 <summary>安装路径与本机签名排错</summary>
@@ -351,7 +351,7 @@ GitHub 发布包和本机包使用不同的自签名证书，均没有 Apple Tea
 1. 选择未发布过的更高版本号，更新版本文件和[变更记录](CHANGELOG.md)。[发布说明](script/release-notes.sh)优先取同版本小节，没有时取「未发布」。
 2. 工作流比较整次推送前后的版本值。只改注释、空白或在同一次推送中改回原值会跳过构建。版本回退仍会触发检查，已有标签和附件不会被覆盖。
 3. `make quality` 通过后，发布任务在独立的 Apple 芯片 macOS 运行器上构建 ARM64 应用，签署服务、框架、应用和 DMG，再用 Sparkle 签署 DMG 和更新清单，并用应用内公钥验签。
-4. [发布脚本](script/publish-release.sh) 创建草稿，上传 `appcast.xml`、DMG 和 SHA-256 文件，核对文件名、状态、大小、摘要和主分支版本，再发布并复核标签和附件。上传失败时只清理本次创建的草稿。
+4. [发布脚本](script/publish-release.sh) 创建草稿，上传 `appcast.xml`、DMG 和 SHA-256 文件，核对文件名、状态、大小、摘要和主分支版本，再发布并复核标签和附件。上传失败时只清理本次创建的草稿。更新清单始终使用 `appcast.xml`，旧版通过清单中的版本专属下载地址获取带平台和架构后缀的安装包。
 
 发布任务串行执行，只有它具备仓库内容写权限。将 GitHub 的 `release` 环境限制为 `main`，并配置以下密钥。
 

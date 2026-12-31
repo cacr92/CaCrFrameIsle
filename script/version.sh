@@ -34,6 +34,11 @@ if [[ $# == 0 ]]; then
     echo "$current"
     exit 0
 fi
+if [[ $# == 1 && $1 == --dmg ]]; then
+    # 文件名描述验收过的目标平台和架构，不随打包机的环境变量变化。
+    printf 'CaCrFrameIsle-%s-macOS-arm64.dmg\n' "$current"
+    exit 0
+fi
 
 # Use the push base, not HEAD^, so a multi-commit push is compared as a whole.
 [[ $# == 1 && $1 =~ ^[0-9a-f]{40}$ ]] || exit 2

@@ -17,7 +17,7 @@ else
 fi
 # 直接调用打包脚本也要重建并检查当前源码，不能复用上一次成功留下的应用。
 ./script/check.sh release
-dmg="$name-$(./script/version.sh).dmg"
+dmg=$(./script/version.sh --dmg)
 mkdir -p dist
 work=$(mktemp -d "$PWD/dist/.package.XXXXXXXX")
 device=

@@ -5,6 +5,10 @@ import Testing
 @testable import CaCrFrameIsle
 
 extension ViewerTests {
+    func filmURL(_ name: String, _ ext: String) throws -> URL {
+        try #require(Bundle(for: ViewerFixtures.self).url(forResource: name, withExtension: ext))
+    }
+
     func checkRapidSubtitleReplacement(_ movie: MoviePlayback) async throws {
         let backend = try #require(movie.mpv)
         let sample = try filmURL("Effects", "ass")
@@ -26,7 +30,7 @@ extension ViewerTests {
     }
 
     private func trackSample() throws -> URL {
-        try #require(Bundle(for: ViewerFixtures.self).url(forResource: "Tracks", withExtension: "mp4"))
+        try filmURL("Tracks", "mp4")
     }
 
     func waitForMovie(

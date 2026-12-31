@@ -9,7 +9,7 @@ sha=$(git rev-parse HEAD)
 version=$(./script/version.sh)
 tag="v$version"
 directory="dist/updates/$tag"
-dmg="CaCrFrameIsle-$version.dmg"
+dmg=$(./script/version.sh --dmg)
 files=("$directory/appcast.xml" "$directory/$dmg" "$directory/$dmg.sha256")
 
 fail() { echo "$*" >&2; exit 1; }
