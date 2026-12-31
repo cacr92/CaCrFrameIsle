@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 import AVFoundation
 import Darwin
 import ImageIO
@@ -127,6 +128,9 @@ final class MediaFile: Sendable {
         var focalLength: Double?
         var equivalentFocalLength: Int?
         var exposureBias: Double?
+        var keywords: [String] = []
+        var caption: String?
+        var location: String?
 
         var exposureBiasText: String? {
             guard let exposureBias, exposureBias.isFinite else { return nil }
@@ -146,9 +150,23 @@ final class MediaFile: Sendable {
             return "\(exposure.formatted(.number.precision(.significantDigits(1...5)))) s"
         }
 
+        private static func coordinates(_ gps: [AnyHashable: Any]?) -> (Double, Double)? {
+            guard let latitude = (gps?[kCGImagePropertyGPSLatitude] as? NSNumber)?.doubleValue,
+                let longitude = (gps?[kCGImagePropertyGPSLongitude] as? NSNumber)?.doubleValue,
+                latitude.isFinite, longitude.isFinite, abs(latitude) <= 90, abs(longitude) <= 180
+            else { return nil }
+            let latRef = (gps?[kCGImagePropertyGPSLatitudeRef] as? String)?.uppercased()
+            let lonRef = (gps?[kCGImagePropertyGPSLongitudeRef] as? String)?.uppercased()
+            let lat = latRef == "S" ? -abs(latitude) : abs(latitude)
+            let lon = lonRef == "W" ? -abs(longitude) : abs(longitude)
+            return (lat, lon)
+        }
+
         mutating func readImageProperties(_ info: [CFString: Any]) {
             let tiff = info[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
             let exif = info[kCGImagePropertyExifDictionary] as? [CFString: Any]
+            let iptc = info[kCGImagePropertyIPTCDictionary] as? [AnyHashable: Any]
+            let gps = info[kCGImagePropertyGPSDictionary] as? [AnyHashable: Any]
             func text(_ value: Any?) -> String? {
                 guard let value = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
                     !value.isEmpty
@@ -163,6 +181,15 @@ final class MediaFile: Sendable {
             }
             func positive(_ key: CFString) -> Double? {
                 finite(key).flatMap { $0 > 0 ? $0 : nil }
+            }
+            if let raw = iptc?[kCGImagePropertyIPTCKeywords] as? [Any] {
+                keywords = raw.compactMap { text($0) }
+            } else if let single = text(iptc?[kCGImagePropertyIPTCKeywords]) {
+                keywords = [single]
+            }
+            caption = text(iptc?[kCGImagePropertyIPTCCaptionAbstract])
+            if let coordinates = Self.coordinates(gps) {
+                location = String(format: "%.5f, %.5f", coordinates.0, coordinates.1)
             }
             bitDepth = (info[kCGImagePropertyDepth] as? Int).flatMap { $0 > 0 ? $0 : nil }
             colorModel = text(info[kCGImagePropertyColorModel])
@@ -190,6 +217,10 @@ final class MediaFile: Sendable {
         var hasCaptureInfo: Bool {
             camera != nil || lens != nil || captured != nil || iso != nil || aperture != nil
                 || exposureText != nil || focalLength != nil || equivalentFocalLength != nil || exposureBias != nil
+        }
+
+        var hasRightsInfo: Bool {
+            !keywords.isEmpty || caption != nil || location != nil
         }
 
         var dimensions: String? {

@@ -263,6 +263,15 @@ struct MediaInfoView: View {
                 Section("评分与标记") { reviewControls(review) }
             }
             if let trackInfo, item.kind == .movie { tracks(trackInfo) }
+            if let details, item.kind == .photo, details.hasRightsInfo {
+                Section("说明与位置") {
+                    if let caption = details.caption { Text(caption).textSelection(.enabled) }
+                    if !details.keywords.isEmpty {
+                        LabeledContent("关键词", value: details.keywords.joined(separator: "、"))
+                    }
+                    if let location = details.location { LabeledContent("GPS 坐标", value: location) }
+                }
+            }
             if let details, item.kind == .photo, details.hasCaptureInfo {
                 Section("拍摄信息") {
                     if let captured = details.captureTimeText { LabeledContent("拍摄时间", value: captured) }
