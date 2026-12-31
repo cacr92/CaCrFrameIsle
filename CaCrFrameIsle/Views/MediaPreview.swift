@@ -210,6 +210,7 @@ struct MediaPreview: View {
             MediaInfoView(
                 item: item, details: mediaDetails, origin: origin, trackInfo: movie.trackInfo,
                 preview: showInfo ? image : nil, rawSource: showInfo ? file : nil,
+                review: browser?.review, onReviewChange: { browser?.reviewDidChange() },
                 openCompanion: openCompanion
             )
             .task(id: showInfo ? movie.instance : nil) {

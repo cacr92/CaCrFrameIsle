@@ -10,10 +10,15 @@ final class BrowserModel {
     let thumbnails = ThumbnailCache()
     let movies = MovieQueue()
     let history: MovieHistory
+    let review: ReviewMarksStore
 
-    init(folders: FolderCatalog = FolderCatalog(), history: MovieHistory = MovieHistory()) {
+    init(
+        folders: FolderCatalog = FolderCatalog(), history: MovieHistory = MovieHistory(),
+        review: ReviewMarksStore? = nil
+    ) {
         self.history = history
         self.folders = folders
+        self.review = review ?? .shared
     }
 
     private(set) var library: MediaLibrary?
@@ -34,34 +39,13 @@ final class BrowserModel {
             if slideshow.page != selected?.previewID { slideshow.stop() }
         }
     }
-    private struct Filter: Equatable, Sendable {
-        var query = ""
-        var kind: MediaKind?
-
-        var normalized: Self {
-            Self(query: query.trimmingCharacters(in: .whitespacesAndNewlines), kind: kind)
-        }
-
-        func matches(_ item: MediaItem) -> Bool {
-            (kind == nil || kind == item.kind) && (query.isEmpty || item.name.localizedStandardContains(query))
-        }
-
-        // 在非主执行器上处理大列表，连续输入时及时放弃旧结果。
-        func matching(_ items: ArraySlice<MediaItem>) async -> [MediaItem] {
-            var result: [MediaItem] = []
-            for item in items {
-                if Task.isCancelled { break }
-                if matches(item) { result.append(item) }
-            }
-            return result
-        }
-    }
+    typealias Filter = BrowserFilter
 
     @ObservationIgnored private(set) var filterTask: Task<Void, Never>?
 
     deinit { filterTask?.cancel() }
 
-    private var filter = Filter() {
+    var filter = Filter() {
         didSet {
             if filter.normalized != oldValue.normalized { refilter() }
         }
@@ -338,21 +322,24 @@ extension BrowserModel {
         if let index, canMove(by: offset) { select(at: index + offset) }
     }
 
-    private func refilter(refreshing previous: MediaLibrary? = nil, remembered: URL? = nil) {
+    func refilter(refreshing previous: MediaLibrary? = nil, remembered: URL? = nil) {
         slideshow.stop()
         // 刷新沿用目录 ID，每次重筛仍须取消旧任务，不能只按目录与搜索词判断。
         filterTask?.cancel()
         filterTask = nil
         guard let library else { return }
         let criteria = filter.normalized
+        let marks = review.marks
         let items = library.items[branch?.range ?? library.items.indices]
         if criteria == Filter() {
             apply(branch == nil ? library.items : Array(items), refreshing: previous, remembered: remembered)
         } else if items.count < 1024 {
-            apply(items.filter(criteria.matches), refreshing: previous, remembered: remembered)
+            apply(
+                items.filter { criteria.matches($0, marks: marks) }, refreshing: previous,
+                remembered: remembered)
         } else {
             filterTask = Task { [weak self] in
-                let matches = await criteria.matching(items)
+                let matches = await criteria.matching(items, marks: marks)
                 guard !Task.isCancelled, let self, self.library?.id == library.id,
                     filter.normalized == criteria
                 else { return }

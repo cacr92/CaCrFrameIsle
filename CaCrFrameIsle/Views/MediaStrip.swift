@@ -40,18 +40,19 @@ struct MediaStrip: View {
                 }
             }
             Spacer(minLength: 0)
+            reviewFilterMenu
             ViewThatFits(in: .horizontal) {
                 typeFilter.pickerStyle(.segmented).fixedSize()
                 typeFilter.pickerStyle(.menu).fixedSize()
             }
             FilenameSearch(browser: browser)
                 .frame(minWidth: 100, idealWidth: 162, maxWidth: 200)
-            if browser.index != nil && !browser.query.isEmpty && browser.kind != nil {
+            if browser.index != nil && (browser.hasMarkFilter || (!browser.query.isEmpty && browser.kind != nil)) {
                 Button("清除筛选", systemImage: "arrow.counterclockwise") { browser.clearFilters() }
                     .labelStyle(.iconOnly)
                     .frame(minWidth: 24, minHeight: 24)
                     .buttonStyle(.borderless)
-                    .help("清除文件名和类型筛选")
+                    .help("清除文件名、类型和标记筛选")
             }
         }
     }
@@ -84,6 +85,37 @@ struct MediaStrip: View {
         .accessibilityLabel(label)
         .accessibilityValue(position)
         .help(label)
+    }
+
+    private var reviewFilterMenu: some View {
+        Menu {
+            Picker("最低评分", selection: Binding(get: { browser.minRating }, set: { browser.minRating = $0 })) {
+                Text("不限评分").tag(0)
+                ForEach(1...5, id: \.self) { Text("\($0) 星及以上").tag($0) }
+            }
+            Picker(
+                "保留标记",
+                selection: Binding(get: { browser.pickFilter }, set: { browser.pickFilter = $0 })
+            ) {
+                Text("全部").tag(nil as ReviewPick?)
+                Text("已保留").tag(Optional(ReviewPick.keep))
+                Text("已淘汰").tag(Optional(ReviewPick.reject))
+            }
+            Picker(
+                "色标", selection: Binding(get: { browser.labelFilter }, set: { browser.labelFilter = $0 })
+            ) {
+                Text("全部").tag(nil as ReviewLabel?)
+                ForEach(ReviewLabel.allCases.filter { $0 != .none }, id: \.self) { label in
+                    Text(label.title).tag(Optional(label))
+                }
+            }
+        } label: {
+            Label(
+                "标记筛选",
+                systemImage: browser.hasMarkFilter
+                    ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+        }
+        .accessibilityIdentifier("reviewFilter")
     }
 
     private var typeFilter: some View {

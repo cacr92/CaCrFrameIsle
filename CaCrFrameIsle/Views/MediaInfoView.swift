@@ -46,6 +46,8 @@ struct MediaInfoView: View {
     var trackInfo: VideoTrackInfo?
     var preview: CGImage?
     var rawSource: MediaFile?
+    var review: ReviewMarksStore?
+    var onReviewChange: (() -> Void)?
     @State var histogram = PreviewHistogram()
     var openCompanion: (() -> Void)?
 
@@ -136,6 +138,97 @@ struct MediaInfoView: View {
         }
     }
 
+    @ViewBuilder private func reviewControls(_ review: ReviewMarksStore) -> some View {
+        let mark = review.mark(for: item.url)
+        reviewRatingRow(review, mark)
+        reviewLabelRow(review, mark)
+        reviewPickRow(review, mark)
+        Text("标记保存在应用容器的 XMP 边车中，不改动原图。")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
+    private func reviewRatingRow(_ review: ReviewMarksStore, _ mark: ReviewMark) -> some View {
+        HStack(spacing: 6) {
+            ForEach(1...5, id: \.self) { star in
+                Button {
+                    review.set(
+                        ReviewMark(
+                            rating: mark.rating == star ? 0 : star, label: mark.label, pick: mark.pick),
+                        for: item.url)
+                    onReviewChange?()
+                } label: {
+                    Image(systemName: star <= mark.rating ? "star.fill" : "star")
+                        .foregroundStyle(.yellow)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("\(star) 星")
+            }
+            Spacer(minLength: 0)
+            Button("撤销", systemImage: "arrow.uturn.backward") {
+                review.undo()
+                onReviewChange?()
+            }
+            .disabled(!review.canUndo)
+            .accessibilityIdentifier("reviewUndo")
+        }
+        .accessibilityIdentifier("reviewRating")
+    }
+
+    private func reviewLabelRow(_ review: ReviewMarksStore, _ mark: ReviewMark) -> some View {
+        HStack {
+            Menu {
+                ForEach(ReviewLabel.allCases, id: \.self) { label in
+                    Button(label.title) {
+                        review.set(
+                            ReviewMark(rating: mark.rating, label: label, pick: mark.pick), for: item.url)
+                        onReviewChange?()
+                    }
+                }
+            } label: {
+                Label("色标：\(mark.label.title)", systemImage: "circle.fill")
+                    .foregroundStyle(labelColor(mark.label))
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func reviewPickRow(_ review: ReviewMarksStore, _ mark: ReviewMark) -> some View {
+        HStack {
+            Button(mark.pick == .keep ? "已保留" : "保留", systemImage: "checkmark.circle") {
+                review.set(
+                    ReviewMark(
+                        rating: mark.rating, label: mark.label, pick: mark.pick == .keep ? .none : .keep),
+                    for: item.url)
+                onReviewChange?()
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("reviewKeep")
+            Button(mark.pick == .reject ? "已淘汰" : "淘汰", systemImage: "xmark.circle") {
+                review.set(
+                    ReviewMark(
+                        rating: mark.rating, label: mark.label,
+                        pick: mark.pick == .reject ? .none : .reject),
+                    for: item.url)
+                onReviewChange?()
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("reviewReject")
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func labelColor(_ label: ReviewLabel) -> Color {
+        switch label {
+        case .none: .secondary
+        case .red: .red
+        case .yellow: .yellow
+        case .green: .green
+        case .blue: .blue
+        case .purple: .purple
+        }
+    }
+
     private var properties: some View {
         Form {
             Section("文件信息") {
@@ -165,6 +258,9 @@ struct MediaInfoView: View {
             }
             if let preview, item.kind == .photo {
                 HistogramSection(image: preview, rawSource: rawSource, model: histogram)
+            }
+            if let review, item.kind == .photo, item.cloud == .local {
+                Section("评分与标记") { reviewControls(review) }
             }
             if let trackInfo, item.kind == .movie { tracks(trackInfo) }
             if let details, item.kind == .photo, details.hasCaptureInfo {
