@@ -1,5 +1,6 @@
 #import "FIMPV.h"
 #import <Accelerate/Accelerate.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <OpenGL/OpenGL.h>
 #import <OpenGL/gl3.h>
 #import <OpenGL/CGLIOSurface.h>
@@ -8,6 +9,17 @@
 // 与 IINA 的渲染回调一样只发出更新信号。独立串行队列独占上下文，不在回调内重入 mpv。
 static void *FIGetProc(void *opaque, const char *name) {
     return dlsym(opaque, name);
+}
+
+static void FIEnableLayerEDR(CALayer *layer) {
+    if (@available(macOS 26.0, *)) {
+        layer.preferredDynamicRange = CADynamicRangeHigh;
+    } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        layer.wantsExtendedDynamicRangeContent = YES;
+#pragma clang diagnostic pop
+    }
 }
 
 @implementation FIPicture {
@@ -21,11 +33,31 @@ static void *FIGetProc(void *opaque, const char *name) {
     CMVideoFormatDescriptionRef _format;
     CGSize _requested, _allocated;
     double _aspect;
+    BOOL _hdrOutput;
     AVSampleBufferVideoRenderer *_renderer;
 #if DEBUG
     CVPixelBufferRef _lastFrame;
     NSUInteger _frameCount;
 #endif
+}
++ (CGSize)bufferSizeForRequest:(CGSize)request aspect:(double)aspect {
+    if (!isfinite(request.width) || !isfinite(request.height) || !isfinite(aspect) || aspect <= 0) {
+        return CGSizeMake(2, 2);
+    }
+    double width = MIN(request.width, request.height * aspect);
+    return CGSizeMake(MAX(2, 2 * round(width / 2)), MAX(2, 2 * round(width / aspect / 2)));
+}
++ (OSType)bufferFormatForHDR:(BOOL)hdr {
+    return hdr ? kCVPixelFormatType_64RGBAHalf : kCVPixelFormatType_32BGRA;
+}
+- (BOOL)isHDROutput { return _hdrOutput; }
+- (void)setHDROutput:(BOOL)hdr {
+    dispatch_async(_queue, ^{
+        if (self->_hdrOutput == hdr) return;
+        self->_hdrOutput = hdr;
+        [self resetPool];
+        [self draw:YES];
+    });
 }
 - (instancetype)init {
     if ((self = [super init])) {
@@ -33,6 +65,7 @@ static void *FIGetProc(void *opaque, const char *name) {
         _surface = [AVSampleBufferDisplayLayer layer];
         _surface.videoGravity = AVLayerVideoGravityResizeAspect;
         _surface.opaque = YES;
+        FIEnableLayerEDR(_surface);
         _renderer = _surface.sampleBufferRenderer;
         _requested = CGSizeMake(960, 540);
         _aspect = 16.0 / 9;
@@ -119,14 +152,13 @@ static void *FIGetProc(void *opaque, const char *name) {
     _pool = NULL;
 }
 - (CVPixelBufferRef)takeBuffer CF_RETURNS_RETAINED {
-    double cap = _gl ? 4096 : 1920;
-    double width = MIN(MIN(cap, _requested.width), MIN(cap, _requested.height) * _aspect);
-    CGSize size = CGSizeMake(MAX(2, 2 * round(width / 2)), MAX(2, 2 * round(width / _aspect / 2)));
+    BOOL hdr = _hdrOutput && _gl;
+    CGSize size = [FIPicture bufferSizeForRequest:_requested aspect:_aspect];
     if (!_pool || !CGSizeEqualToSize(_allocated, size)) {
         [self resetPool];
         NSDictionary *attrs = @{
             (id)kCVPixelBufferWidthKey: @((int)size.width), (id)kCVPixelBufferHeightKey: @((int)size.height),
-            (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
+            (id)kCVPixelBufferPixelFormatTypeKey: @([FIPicture bufferFormatForHDR:hdr]),
             (id)kCVPixelBufferIOSurfacePropertiesKey: @{}, (id)kCVPixelBufferOpenGLCompatibilityKey: @YES,
             (id)kCVPixelBufferBytesPerRowAlignmentKey: @64
         };
@@ -135,13 +167,24 @@ static void *FIGetProc(void *opaque, const char *name) {
     }
     CVPixelBufferRef buffer = NULL;
     CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(NULL, _pool, (__bridge CFDictionaryRef)_allocationLimit, &buffer);
+    if (buffer && hdr) {
+        CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearDisplayP3);
+        if (space) {
+            CVBufferSetAttachment(buffer, kCVImageBufferCGColorSpaceKey, space, kCVAttachmentMode_ShouldPropagate);
+            CGColorSpaceRelease(space);
+        }
+    }
     return buffer;
 }
 - (BOOL)attachSurface:(CVPixelBufferRef)buffer {
     int w = (int)_allocated.width, h = (int)_allocated.height;
     glBindTexture(GL_TEXTURE_RECTANGLE, _texture);
-    if (CGLTexImageIOSurface2D(_gl, GL_TEXTURE_RECTANGLE, GL_RGBA8, w, h, GL_BGRA,
-                              GL_UNSIGNED_INT_8_8_8_8_REV, CVPixelBufferGetIOSurface(buffer), 0)) return NO;
+    CGLError tex = _hdrOutput
+        ? CGLTexImageIOSurface2D(_gl, GL_TEXTURE_RECTANGLE, GL_RGBA16F, w, h, GL_RGBA,
+                                 GL_HALF_FLOAT, CVPixelBufferGetIOSurface(buffer), 0)
+        : CGLTexImageIOSurface2D(_gl, GL_TEXTURE_RECTANGLE, GL_RGBA8, w, h, GL_BGRA,
+                                 GL_UNSIGNED_INT_8_8_8_8_REV, CVPixelBufferGetIOSurface(buffer), 0);
+    if (tex) return NO;
     glBindFramebuffer(GL_FRAMEBUFFER, _framebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_RECTANGLE, _texture, 0);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return NO;
@@ -151,7 +194,8 @@ static void *FIGetProc(void *opaque, const char *name) {
 - (BOOL)renderGL:(CVPixelBufferRef)buffer {
     if (![self attachSurface:buffer]) return NO;
     int w = (int)_allocated.width, h = (int)_allocated.height;
-    mpv_opengl_fbo fbo = { .fbo = (int)_framebuffer, .w = w, .h = h, .internal_format = GL_RGBA8 };
+    mpv_opengl_fbo fbo = { .fbo = (int)_framebuffer, .w = w, .h = h,
+        .internal_format = _hdrOutput ? GL_RGBA16F : GL_RGBA8 };
     mpv_render_param params[] = {
         {MPV_RENDER_PARAM_OPENGL_FBO, &fbo}, {0}
     };

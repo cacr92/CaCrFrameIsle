@@ -124,6 +124,21 @@ static id FIValue(mpv_node value, int depth) {
     if (width > 0 && height > 0) [_video setAspect:width / height];
     [self emit:@"media" values:info];
 }
+- (void)syncHDROutput {
+    id gamma = [self read:"video-params/gamma"];
+    BOOL hdr = [gamma isKindOfClass:NSString.class] &&
+        ([gamma caseInsensitiveCompare:@"pq"] == NSOrderedSame || [gamma caseInsensitiveCompare:@"hlg"] == NSOrderedSame);
+    [_video setHDROutput:hdr];
+}
+
++ (CGSize)bufferSizeForRequest:(CGSize)request aspect:(double)aspect {
+    return [FIPicture bufferSizeForRequest:request aspect:aspect];
+}
+
++ (OSType)bufferFormatForHDR:(BOOL)hdr {
+    return [FIPicture bufferFormatForHDR:hdr];
+}
+
 - (void)drain {
     if (!_handle) return;
     BOOL refresh = NO;
@@ -134,10 +149,12 @@ static id FIValue(mpv_node value, int depth) {
             case MPV_EVENT_FILE_LOADED:
                 _loaded = YES;
                 refresh = YES;
+                [self syncHDROutput];
                 break;
             case MPV_EVENT_AUDIO_RECONFIG:
             case MPV_EVENT_VIDEO_RECONFIG:
                 refresh = YES;
+                [self syncHDROutput];
                 break;
             case MPV_EVENT_SEEK:
                 _restarting = YES;
@@ -165,6 +182,8 @@ static id FIValue(mpv_node value, int depth) {
                     [self emit:@"ended" values:@{}];
                 } else if (!strcmp(change->name, "track-list")) {
                     refresh = YES;
+                } else if (!strcmp(change->name, "video-params/gamma") && change->format == MPV_FORMAT_STRING) {
+                    [self syncHDROutput];
                 }
                 break;
             }
@@ -234,7 +253,8 @@ static id FIValue(mpv_node value, int depth) {
         {"demuxer-max-bytes","32MiB"}, {"demuxer-max-back-bytes","8MiB"},
         {"sub-ass","yes"}, {"embeddedfonts","yes"}, {"keep-open","yes"},
         {"vid","auto"}, {"vo","libmpv"}, {"hwdec","videotoolbox,videotoolbox-copy"},
-        {"gpu-shader-cache","no"}, {"idle","yes"}, {"audio-display","no"}
+        {"gpu-shader-cache","no"}, {"idle","yes"}, {"audio-display","no"},
+        {"tone-mapping","bt.2390"}, {"target-peak","auto"}, {"target-prim","auto"}, {"target-trc","auto"}
     };
     for (int i = 0; i < sizeof(options) / sizeof(options[0]); i++) {
         fi.set_option_string(_handle, options[i][0], options[i][1]);
@@ -248,6 +268,7 @@ static id FIValue(mpv_node value, int depth) {
     fi.observe_property(_handle, 0, "time-pos", MPV_FORMAT_DOUBLE);
     fi.observe_property(_handle, 0, "eof-reached", MPV_FORMAT_FLAG);
     fi.observe_property(_handle, 0, "track-list", MPV_FORMAT_NODE);
+    fi.observe_property(_handle, 0, "video-params/gamma", MPV_FORMAT_STRING);
     return YES;
 }
 - (void)openFile:(NSURL *)url access:(NSArray *)access {

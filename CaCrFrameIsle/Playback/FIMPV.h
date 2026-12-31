@@ -20,6 +20,10 @@ void FIWake(void *context);
 
 @interface FIPicture : NSObject
 @property (nonatomic, readonly) BOOL accelerated;
+@property (nonatomic, readonly) BOOL hdrOutput;
++ (CGSize)bufferSizeForRequest:(CGSize)request aspect:(double)aspect;
++ (OSType)bufferFormatForHDR:(BOOL)hdr;
+- (void)setHDROutput:(BOOL)hdr;
 @property (nonatomic, readonly) AVSampleBufferDisplayLayer *surface;
 #if DEBUG
 - (CVPixelBufferRef _Nullable)copyRenderedFrame CF_RETURNS_RETAINED NS_SWIFT_NAME(renderedFrame());

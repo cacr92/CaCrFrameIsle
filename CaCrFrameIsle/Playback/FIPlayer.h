@@ -15,6 +15,8 @@ NS_SWIFT_UI_ACTOR
 - (void)send:(NSArray<NSString *> *)arguments NS_SWIFT_NAME(send(_:));
 - (void)resize:(CGSize)pixels;
 - (void)closeHolding:(nullable id)access NS_SWIFT_NAME(close(holding:));
++ (CGSize)bufferSizeForRequest:(CGSize)request aspect:(double)aspect NS_SWIFT_NAME(bufferSize(request:aspect:));
++ (OSType)bufferFormatForHDR:(BOOL)hdr NS_SWIFT_NAME(bufferFormat(hdr:));
 @end
 /// 调用方持有 URL 授权并在后台队列上调用。负时间代表封面。
 CGImageRef _Nullable FICopyMovieFrame(NSURL *url, double time, NSProgress *cancel, double *duration)
