@@ -59,6 +59,7 @@
 		5D1813916A6DBFDB5664C983 /* MoviePiP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C5675D26EE962B998DD14AF /* MoviePiP.swift */; };
 		5D700A024BE1E14987FB6DD3 /* MovieEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = E784F47935166D326AF70EA2 /* MovieEffects.swift */; };
 		5D8707D7E3A68A98FAF7D555 /* ViewerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0424D0F7CF1B63D07B8D84BF /* ViewerTests.swift */; };
+		5E2FCB40E001F2B3FD05463E /* FolderWatchPollTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A141BAE9B60406FD4B19CEC /* FolderWatchPollTests.swift */; };
 		6202A4A82D2AF9361993D98A /* BrowserLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EF1B8A246CACB3278C7F2C /* BrowserLayoutTests.swift */; };
 		623306C1A99E540D33A94D7F /* FolderCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E04776AD30B9541A1946F04D /* FolderCatalogTests.swift */; };
 		630290E3271E87F9083C8E33 /* DisplayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C00452372E21B5C7207D804 /* DisplayTests.swift */; };
@@ -209,6 +210,7 @@
 		557055B966AAB1741CB6A990 /* PhotoTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoTools.swift; sourceTree = "<group>"; };
 		56D401FC8978A537F4ABB0B1 /* Thumbnail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Thumbnail.swift; sourceTree = "<group>"; };
 		59A3961B153AB602FB36D764 /* ViewerShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewerShortcuts.swift; sourceTree = "<group>"; };
+		5A141BAE9B60406FD4B19CEC /* FolderWatchPollTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderWatchPollTests.swift; sourceTree = "<group>"; };
 		5A8FB46DB38D4DA0C8F34D03 /* MovieHDRTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieHDRTests.swift; sourceTree = "<group>"; };
 		5B222BF4BBB7772EE9FE097D /* MovieNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieNavigationTests.swift; sourceTree = "<group>"; };
 		5C1082F6D5FEC274540E2913 /* ThumbnailCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailCache.swift; sourceTree = "<group>"; };
@@ -421,6 +423,7 @@
 				8D7C2D96DF92B7F5BCD3BF39 /* DualEngineTests.swift */,
 				E04776AD30B9541A1946F04D /* FolderCatalogTests.swift */,
 				9E0AEC416688BC06B4C0EC39 /* FolderTreeTests.swift */,
+				5A141BAE9B60406FD4B19CEC /* FolderWatchPollTests.swift */,
 				330F92375D31BD97401EEBEC /* FolderWatchTests.swift */,
 				AF63925675C9312D8FCA8B25 /* FolderWindowTests.swift */,
 				1FA3BC2669F8573B747E6281 /* GIFPreviewTests.swift */,
@@ -820,6 +823,7 @@
 				C79B1D9C743DEEC4A0FB87AF /* DualEngineTests.swift in Sources */,
 				623306C1A99E540D33A94D7F /* FolderCatalogTests.swift in Sources */,
 				43730C7673EC7675A40F877B /* FolderTreeTests.swift in Sources */,
+				5E2FCB40E001F2B3FD05463E /* FolderWatchPollTests.swift in Sources */,
 				855C0AD40945E97D9FBEB8FB /* FolderWatchTests.swift in Sources */,
 				70ABAB8FEEE8B01259E77BB4 /* FolderWindowTests.swift in Sources */,
 				F05767CBFB9F918C0A63F884 /* GIFPreviewTests.swift in Sources */,

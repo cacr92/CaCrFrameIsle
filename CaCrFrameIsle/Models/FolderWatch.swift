@@ -64,8 +64,32 @@ enum FolderWatch {
         Changes(events).start(at: url)
     }
 
+    static func directoryStamp(_ url: URL) -> String? {
+        guard
+            let values = try? MediaFile.freshResourceValues(
+                of: url, forKeys: [.contentModificationDateKey, .fileSizeKey, .volumeIsLocalKey])
+        else { return nil }
+        let time = values.values.contentModificationDate?.timeIntervalSince1970 ?? 0
+        return "\(time)|\(values.values.fileSize ?? -1)|\(values.values.volumeIsLocal ?? false)"
+    }
+
+    static func poll(
+        _ url: URL, interval: Duration, changed: @escaping @MainActor @Sendable () -> Void
+    ) async throws {
+        var previous = directoryStamp(url)
+        while !Task.isCancelled {
+            try await Task.sleep(for: interval)
+            guard !Task.isCancelled else { return }
+            let current = directoryStamp(url)
+            guard current != previous else { continue }
+            previous = current
+            await changed()
+        }
+    }
+
     static func observe(
-        _ access: MediaFile, startStream: Start = start, changed: @escaping @MainActor @Sendable () -> Void
+        _ access: MediaFile, startStream: Start = start, pollInterval: Duration = .seconds(2),
+        allowPolling: Bool? = nil, changed: @escaping @MainActor @Sendable () -> Void
     ) async throws {
         try Task.checkCancellation()
         let descriptor = access.url.withUnsafeFileSystemRepresentation { path in
@@ -101,10 +125,17 @@ enum FolderWatch {
             }
             source.cancel()
         }
-        guard stream != nil else { throw CocoaError(.fileReadUnknown) }
+        if stream == nil, !(allowPolling ?? PersistentThumbnailStore.isSlowVolume(access.url)) {
+            throw CocoaError(.fileReadUnknown)
+        }
         // 建立监听后补扫一次，覆盖从打开目录到监听生效之间的变化。
         await changed()
-        try await consume(events.stream, changed: changed)
+        if stream != nil {
+            try await consume(events.stream, changed: changed)
+        } else {
+            // 网络卷或不支持 FSEvents 的卷退回目录时间戳轮询。
+            try await poll(access.url, interval: pollInterval, changed: changed)
+        }
     }
 
     private static func consume(
