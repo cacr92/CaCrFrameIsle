@@ -33,19 +33,17 @@ struct PhotoMetadataTests {
 
     @Test func westSouthAndInvalidGPSAreHandled() {
         var details = MediaFile.Details(bytes: 1)
-        details.readImageProperties([
-            kCGImagePropertyGPSDictionary: [
-                kCGImagePropertyGPSLatitude: 33.8688, kCGImagePropertyGPSLatitudeRef: "S",
-                kCGImagePropertyGPSLongitude: 151.2093, kCGImagePropertyGPSLongitudeRef: "W",
-            ] as [CFString: Any],
-        ])
+        let gps: [CFString: Any] = [
+            kCGImagePropertyGPSLatitude: 33.8688, kCGImagePropertyGPSLatitudeRef: "S",
+            kCGImagePropertyGPSLongitude: 151.2093, kCGImagePropertyGPSLongitudeRef: "W",
+        ]
+        details.readImageProperties([kCGImagePropertyGPSDictionary: gps])
         #expect(details.location == "-33.86880, -151.20930")
         var invalid = MediaFile.Details(bytes: 1)
-        invalid.readImageProperties([
-            kCGImagePropertyGPSDictionary: [
-                kCGImagePropertyGPSLatitude: 123.0, kCGImagePropertyGPSLongitude: 10.0,
-            ] as [CFString: Any],
-        ])
+        let invalidGPS: [CFString: Any] = [
+            kCGImagePropertyGPSLatitude: 123.0, kCGImagePropertyGPSLongitude: 10.0,
+        ]
+        invalid.readImageProperties([kCGImagePropertyGPSDictionary: invalidGPS])
         #expect(invalid.location == nil && !invalid.hasRightsInfo)
     }
 }
