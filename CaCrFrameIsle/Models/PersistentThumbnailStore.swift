@@ -11,8 +11,15 @@ actor PersistentThumbnailStore {
     private let directory: URL
     private let byteLimit: Int
     private let cacheable: @Sendable (URL) -> Bool
-    private(set) var bytes = 0
+    private var entries: [String: Int] = [:]
     private var order: [String] = []
+    private var storedBytes = 0
+    private var loaded = false
+
+    var bytes: Int {
+        loadIfNeeded()
+        return storedBytes
+    }
 
     init(
         directory: URL? = nil, byteLimit: Int = 64 * 1024 * 1024,
@@ -52,11 +59,19 @@ actor PersistentThumbnailStore {
 
     func cached(for request: ThumbnailRequest) -> CGImage? {
         guard request.version != nil, cacheable(request.url), let key = key(request) else { return nil }
+        loadIfNeeded()
+        guard entries[key] != nil else { return nil }
         let file = directory.appending(path: key + ".png")
-        guard let data = try? Data(contentsOf: file), data.count <= byteLimit,
-            let source = CGImageSourceCreateWithData(data as CFData, nil)
-        else { return nil }
-        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        guard let data = try? Data(contentsOf: file), data.count == entries[key],
+            data.count <= byteLimit,
+            let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else {
+            remove(key)
+            return nil
+        }
+        touch(key, at: file)
+        return image
     }
 
     func store(_ image: CGImage, for request: ThumbnailRequest) {
@@ -68,30 +83,78 @@ actor PersistentThumbnailStore {
         else { return }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination), output.length <= byteLimit else { return }
+        loadIfNeeded()
+        let file = directory.appending(path: key + ".png")
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try (output as Data).write(to: directory.appending(path: key + ".png"), options: .atomic)
-            bytes += output.length
-            order.append(key)
-            trim()
+            try (output as Data).write(to: file, options: .atomic)
         } catch {
             return
         }
-    }
-
-    private func trim() {
-        while bytes > byteLimit, let old = order.first {
-            order.removeFirst()
-            let file = directory.appending(path: old + ".png")
-            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            try? FileManager.default.removeItem(at: file)
-            bytes = max(0, bytes - size)
+        if let previous = entries.removeValue(forKey: key) {
+            storedBytes = max(0, storedBytes - previous)
         }
+        order.removeAll { $0 == key }
+        entries[key] = output.length
+        order.append(key)
+        storedBytes += output.length
+        trim()
     }
 
     func removeAll() {
         try? FileManager.default.removeItem(at: directory)
-        bytes = 0
+        entries.removeAll()
         order.removeAll()
+        storedBytes = 0
+        loaded = true
+    }
+
+    private func loadIfNeeded() {
+        guard !loaded else { return }
+        loaded = true
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
+        guard
+            let files = try? FileManager.default.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: Array(keys))
+        else { return }
+        var existing = [(key: String, bytes: Int, modified: Date)]()
+        for file in files where file.pathExtension.lowercased() == "png" {
+            guard let values = try? file.resourceValues(forKeys: keys),
+                values.isRegularFile == true,
+                let size = values.fileSize, size > 0
+            else { continue }
+            let key = file.deletingPathExtension().lastPathComponent
+            guard !key.isEmpty else { continue }
+            existing.append((key, size, values.contentModificationDate ?? .distantPast))
+        }
+        existing.sort {
+            $0.modified == $1.modified ? $0.key < $1.key : $0.modified < $1.modified
+        }
+        for item in existing {
+            entries[item.key] = item.bytes
+            order.append(item.key)
+            storedBytes += item.bytes
+        }
+        trim()
+    }
+
+    private func touch(_ key: String, at file: URL) {
+        order.removeAll { $0 == key }
+        order.append(key)
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
+    }
+
+    private func trim() {
+        while storedBytes > byteLimit, let oldest = order.first {
+            remove(oldest)
+        }
+    }
+
+    private func remove(_ key: String) {
+        if let size = entries.removeValue(forKey: key) {
+            storedBytes = max(0, storedBytes - size)
+        }
+        order.removeAll { $0 == key }
+        try? FileManager.default.removeItem(at: directory.appending(path: key + ".png"))
     }
 }
