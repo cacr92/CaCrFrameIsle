@@ -31,6 +31,8 @@ actor PhotoTileSource {
     private var cache: [Key: Entry] = [:]
     private var order: [Key] = []
     private var bytes = 0
+    private let budgetToken = UUID()
+    private var registered = false
 
     #if DEBUG
         private(set) var renderedTileCount = 0
@@ -69,6 +71,7 @@ actor PhotoTileSource {
     /// 返回按显示方向转正后的原始像素瓦片。出界、文件变化或解码失败时返回 nil，由调用方保留预览。
     func tile(column: Int, row: Int) async -> CGImage? {
         guard !Task.isCancelled, pixelWidth > 0, pixelHeight > 0, column >= 0, row >= 0 else { return nil }
+        await registerBudget()
         let key = Key(column: column, row: row)
         if let hit = cache[key] {
             order.removeAll { $0 == key }
@@ -79,11 +82,30 @@ actor PhotoTileSource {
             return hit.image
         }
         guard let tile = render(key) else { return nil }
-        store(tile, for: key)
+        await store(tile, for: key)
         #if DEBUG
             renderedTileCount += 1
         #endif
         return tile
+    }
+
+    private func registerBudget() async {
+        guard !registered else { return }
+        registered = true
+        let token = budgetToken
+        await DecodeMemory.shared.observe(token: token) { [weak self] in
+            guard let self else { return }
+            Task { await self.clearCache() }
+        }
+    }
+
+    func clearCache() async {
+        let released = bytes
+        guard released > 0 || !cache.isEmpty else { return }
+        cache.removeAll()
+        order.removeAll()
+        bytes = 0
+        await DecodeMemory.shared.release(released)
     }
 
     private func prepare() -> CIImage? {
@@ -136,13 +158,18 @@ actor PhotoTileSource {
             ?? softwareContext.createCGImage(image, from: clipped, format: .RGBA8, colorSpace: colorSpace)
     }
 
-    private func store(_ image: CGImage, for key: Key) {
+    private func store(_ image: CGImage, for key: Key) async {
         let (cost, overflow) = image.bytesPerRow.multipliedReportingOverflow(by: image.height)
-        guard !overflow, cost > 0, cost <= Self.byteLimit else { return }
+        guard !overflow, cost > 0, cost <= Self.byteLimit,
+            await DecodeMemory.shared.reserve(cost)
+        else { return }
         while bytes > Self.byteLimit - cost || order.count >= 128 {
             guard !order.isEmpty else { break }
             let old = order.removeFirst()
-            if let entry = cache.removeValue(forKey: old) { bytes -= entry.cost }
+            if let entry = cache.removeValue(forKey: old) {
+                bytes -= entry.cost
+                await DecodeMemory.shared.release(entry.cost)
+            }
         }
         cache[key] = Entry(image: image, cost: cost)
         order.append(key)

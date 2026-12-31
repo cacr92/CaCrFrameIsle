@@ -6,53 +6,91 @@ import UniformTypeIdentifiers
 @MainActor
 final class PhotoPrefetch {
     private(set) var target: MediaItem.PreviewID?
-    private var ready: MediaFile.Loaded?
+    private var targets: Set<MediaItem.PreviewID> = []
+    private var ready: [MediaItem.PreviewID: MediaFile.Loaded] = [:]
+    private var charged: [MediaItem.PreviewID: Int] = [:]
     private var generation: UInt = 0
     private var busy = false
+    private let memory: DecodeMemory
+
+    var hasTarget: Bool { !targets.isEmpty }
+
+    init(memory: DecodeMemory? = nil) {
+        self.memory = memory ?? .shared
+    }
 
     func reset() {
         generation &+= 1
         target = nil
-        ready = nil
+        targets.removeAll()
+        for key in Array(ready.keys) { release(key) }
     }
+
+    private func release(_ key: MediaItem.PreviewID) {
+        ready.removeValue(forKey: key)
+        if let cost = charged.removeValue(forKey: key) { memory.release(cost) }
+    }
+
+    private func eligible(_ item: MediaItem) -> Bool {
+        item.kind == .photo && item.cloud == .local && item.previewID.revision == nil
+            && item.previewID.size.map { (1...16 * 1024 * 1024).contains($0) } == true
+            && UTType(filenameExtension: item.url.pathExtension) == .jpeg
+    }
+
+    func setNeighbors(around index: Int?, in items: [MediaItem]) {
+        guard let index, items.indices.contains(index) else {
+            targets.removeAll()
+            return
+        }
+        let neighbors = [index - 1, index + 1].filter { items.indices.contains($0) && eligible(items[$0]) }
+        targets = Set(neighbors.map { items[$0].previewID })
+    }
+
+    func accepts(_ id: MediaItem.PreviewID) -> Bool { targets.contains(id) }
 
     func turn(from previous: Int?, to next: Int, in items: [MediaItem]) {
         generation &+= 1
         target = nil
-        if ready?.details.photoVersion != items[next].previewID { ready = nil }
-        guard let previous, abs(previous - next) == 1, items[previous].kind == .photo,
-            items[next].kind == .photo, items[next].cloud == .local
+        guard items.indices.contains(next) else {
+            setNeighbors(around: nil, in: items)
+            return
+        }
+        setNeighbors(around: next, in: items)
+        let keep = targets.union([items[next].previewID])
+        for key in Array(ready.keys) where !keep.contains(key) { release(key) }
+        guard let previous, items.indices.contains(previous), abs(previous - next) == 1,
+            items[previous].kind == .photo, items[next].kind == .photo, items[next].cloud == .local
         else { return }
         let position = next + (next - previous)
-        guard items.indices.contains(position) else { return }
-        let item = items[position]
-        guard item.kind == .photo, item.cloud == .local, item.previewID.revision == nil,
-            let bytes = item.previewID.size, (1...16 * 1024 * 1024).contains(bytes),
-            UTType(filenameExtension: item.url.pathExtension) == .jpeg
-        else { return }
-        target = item.previewID
+        guard items.indices.contains(position), eligible(items[position]) else { return }
+        target = items[position].previewID
     }
 
     func prepare(
         _ item: MediaItem, decoder: PhotoDecoder,
         probe: @escaping MediaFile.Probe = MediaFile.localSize
     ) async {
-        guard target == item.previewID, ready == nil, !busy, !Task.isCancelled else { return }
+        guard targets.contains(item.previewID), ready[item.previewID] == nil, !busy, !Task.isCancelled else {
+            return
+        }
         busy = true
         defer { busy = false }
         let ticket = generation
         guard await decoder.idle, ticket == generation, !Task.isCancelled else { return }
-        let loaded = try? await MediaFile.preload(item, probe: probe)
+        let loaded = try? await MediaFile.preload(item, decoder: decoder, probe: probe)
         guard !Task.isCancelled, ticket == generation, let loaded, case .photo(let image) = loaded.preview,
             max(image.width, image.height) <= MediaFile.minimumPreviewLimit,
             image.height > 0, image.bytesPerRow <= 4 * 1024 * 1024 / image.height
         else { return }
-        ready = loaded
+        let (cost, overflow) = image.bytesPerRow.multipliedReportingOverflow(by: image.height)
+        guard !overflow, cost > 0, memory.reserve(cost) else { return }
+        ready[item.previewID] = loaded
+        charged[item.previewID] = cost
     }
 
     func take(_ item: MediaItem, probe: @escaping MediaFile.Probe) async -> MediaFile.Loaded? {
-        guard let result = ready, result.details.photoVersion == item.previewID else { return nil }
-        ready = nil
+        guard let result = ready[item.previewID], result.details.photoVersion == item.previewID else { return nil }
+        release(item.previewID)
         let ticket = generation
         guard await MediaFile.stillLocal(item, probe: probe), !Task.isCancelled, ticket == generation else {
             return nil
@@ -75,15 +113,20 @@ extension MediaFile {
         return true
     }
 
-    fileprivate static func preload(_ item: MediaItem, probe: @escaping Probe) async throws -> Loaded? {
+    fileprivate static func preload(
+        _ item: MediaItem, decoder: PhotoDecoder, probe: @escaping Probe
+    ) async throws -> Loaded? {
         let file = MediaFile(item.url)
         defer { withExtendedLifetime((file, item.folderAccess)) {} }
         guard await stillLocal(item, probe: probe), let size = item.previewID.size else { return nil }
         var metadata = Details(bytes: Int64(size), modified: item.previewID.modified)
         metadata.photoVersion = item.previewID
+        let prepared = metadata
         try Task.checkCancellation()
-        let result = try file.decodePhoto(
-            metadata, maxPixel: minimumPreviewLimit, viewportPixels: nil, jpegOnly: true)
+        let result = try await decoder.run(firstPass: false) { _ in
+            try file.decodePhoto(
+                prepared, maxPixel: minimumPreviewLimit, viewportPixels: nil, jpegOnly: true)
+        }
         _ = try item.previewID.checking(probe)(file.url)
         return result
     }

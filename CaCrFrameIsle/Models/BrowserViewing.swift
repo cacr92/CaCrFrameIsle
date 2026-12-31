@@ -104,13 +104,14 @@ extension BrowserModel {
 
 extension BrowserModel {
     func prefetchNeighbor(after item: MediaItem, decoder: PhotoDecoder) async {
-        guard item.previewID == selected?.previewID, let index,
-            let target = thumbnails.prefetch.target, filterTask == nil, request == nil,
-            let neighbor = [index + 1, index - 1].first(where: {
-                visible.indices.contains($0) && visible[$0].previewID == target
-            }), thumbnails.permitsPrefetch()
+        guard item.previewID == selected?.previewID, let index, filterTask == nil, request == nil,
+            thumbnails.permitsPrefetch()
         else { return }
-        await thumbnails.prefetch.prepare(visible[neighbor], decoder: decoder)
+        thumbnails.prefetch.setNeighbors(around: index, in: visible)
+        for neighbor in [index - 1, index + 1] where visible.indices.contains(neighbor) {
+            guard !Task.isCancelled, thumbnails.prefetch.accepts(visible[neighbor].previewID) else { continue }
+            await thumbnails.prefetch.prepare(visible[neighbor], decoder: decoder)
+        }
     }
 }
 

@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 /// 重型解码串行。旧任务取消但还在 ImageIO 内部时，允许一张受限首图先显示。
 actor PhotoDecoder {
+    static let shared = PhotoDecoder()
     static let settlingTime: Duration = .milliseconds(150)
     private var lastPhoto: (url: URL, time: ContinuousClock.Instant)?
     private var active: Set<UUID> = []

@@ -125,7 +125,7 @@ struct MediaPreview: View {
                     .modifier(SlideTiming(browser: browser, item: item, ready: limit > 0))
                     .task(id: limit) { await upgrade(to: limit) }
                     .task(id: max(limit, loadedLimit), priority: .utility) {
-                        guard let browser, browser.thumbnails.prefetch.target != nil, playback == nil else {
+                        guard let browser, browser.thumbnails.prefetch.hasTarget, playback == nil else {
                             return
                         }
                         try? await Task.sleep(for: PhotoDecoder.settlingTime * 2)

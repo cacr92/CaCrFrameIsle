@@ -45,6 +45,7 @@
 		4ED8F845D0DFB48FE49F9607 /* PhotoSlideshow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 525C8CCCCD1D80C28061A194 /* PhotoSlideshow.swift */; };
 		55C4ED2DF65CEB9275478022 /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B63302224E621E3FFE0A5154 /* WelcomeView.swift */; };
 		587BF242DD4396451624F661 /* MovieSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DB17970DE4B83C8100A8759 /* MovieSource.swift */; };
+		595750974B5A6411C0BF490D /* DecodeBudgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ADDDF35153462F00C343139 /* DecodeBudgetTests.swift */; };
 		5D1813916A6DBFDB5664C983 /* MoviePiP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C5675D26EE962B998DD14AF /* MoviePiP.swift */; };
 		5D700A024BE1E14987FB6DD3 /* MovieEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = E784F47935166D326AF70EA2 /* MovieEffects.swift */; };
 		5D8707D7E3A68A98FAF7D555 /* ViewerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0424D0F7CF1B63D07B8D84BF /* ViewerTests.swift */; };
@@ -108,6 +109,7 @@
 		DE4DDC21A7B2A2DB80D9A301 /* RawImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECCF6947421541888ECF3D20 /* RawImage.swift */; };
 		DEE1A06B98BCD1C469F5BC7F /* SoftwareUpdatesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D238DCDFF6101B9CFA2201D /* SoftwareUpdatesTests.swift */; };
 		E307F2F87B7235B4DD94A042 /* MovieQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D58A16F023AA2248CAFC4AD /* MovieQueue.swift */; };
+		ED724900CBB22AF835DD2D9B /* DecodeMemory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96F86A329F6D349640C368A3 /* DecodeMemory.swift */; };
 		F05767CBFB9F918C0A63F884 /* GIFPreviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FA3BC2669F8573B747E6281 /* GIFPreviewTests.swift */; };
 		F22DDE146CCE4E582844CA74 /* FolderScan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 310BA5666F8AB1C067C17175 /* FolderScan.swift */; };
 		F47009B4F179B9A8D5ECD580 /* Clay.webm in Resources */ = {isa = PBXBuildFile; fileRef = A9E0403B9C9B4681911B7B67 /* Clay.webm */; };
@@ -198,8 +200,10 @@
 		863BCB09507740ECA7BA1182 /* Media-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Media-LICENSE.txt"; sourceTree = "<group>"; };
 		869B4942327E7BC470391728 /* MovieStills.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieStills.swift; sourceTree = "<group>"; };
 		87DEA301C9EAC3BC42E8659C /* ContentAccessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentAccessTests.swift; sourceTree = "<group>"; };
+		8ADDDF35153462F00C343139 /* DecodeBudgetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecodeBudgetTests.swift; sourceTree = "<group>"; };
 		8D7C2D96DF92B7F5BCD3BF39 /* DualEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DualEngineTests.swift; sourceTree = "<group>"; };
 		963672D1A0373EE87CD42128 /* SoftwareUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoftwareUpdates.swift; sourceTree = "<group>"; };
+		96F86A329F6D349640C368A3 /* DecodeMemory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecodeMemory.swift; sourceTree = "<group>"; };
 		97382FB6DC2EB3FC4E105540 /* MovieActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieActions.swift; sourceTree = "<group>"; };
 		97FB34EDFAE549A1F73AFD1C /* MovieNavigator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieNavigator.swift; sourceTree = "<group>"; };
 		9AC3A07B127755C7C9ED766E /* DecodeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecodeTests.swift; sourceTree = "<group>"; };
@@ -286,6 +290,7 @@
 			children = (
 				E4FA278F33BD16A80EA52C29 /* BrowserModel.swift */,
 				516248C9B9D555A6554E7BEE /* BrowserViewing.swift */,
+				96F86A329F6D349640C368A3 /* DecodeMemory.swift */,
 				51673364A445475087250C4E /* FolderCatalog.swift */,
 				310BA5666F8AB1C067C17175 /* FolderScan.swift */,
 				E6D66C1B78B7A5FBC7DACAA7 /* FolderTree.swift */,
@@ -353,6 +358,7 @@
 				B1EF1B8A246CACB3278C7F2C /* BrowserLayoutTests.swift */,
 				4AAE8B2D17E60D8C4B25F238 /* BrowserTests.swift */,
 				87DEA301C9EAC3BC42E8659C /* ContentAccessTests.swift */,
+				8ADDDF35153462F00C343139 /* DecodeBudgetTests.swift */,
 				9AC3A07B127755C7C9ED766E /* DecodeTests.swift */,
 				0C00452372E21B5C7207D804 /* DisplayTests.swift */,
 				8D7C2D96DF92B7F5BCD3BF39 /* DualEngineTests.swift */,
@@ -652,6 +658,7 @@
 				BC7BDC380D69E9EE5DD28E67 /* BrowserViewing.swift in Sources */,
 				44A4C211F82FCECA17FE992B /* CaCrFrameIsleApp.swift in Sources */,
 				39909F5EFE3C5967283ECEBA /* ContentView.swift in Sources */,
+				ED724900CBB22AF835DD2D9B /* DecodeMemory.swift in Sources */,
 				D7EF830E4656AED611FD2A37 /* FIFrame.m in Sources */,
 				8272220D4E21F833340905B2 /* FIPicture.m in Sources */,
 				05BDB0DB80DFAEAB74415D4C /* FIPlayer.m in Sources */,
@@ -723,6 +730,7 @@
 				6202A4A82D2AF9361993D98A /* BrowserLayoutTests.swift in Sources */,
 				D66904CDB4647BDBF7A5F5E3 /* BrowserTests.swift in Sources */,
 				3D9450A32D0A73F53CED5F25 /* ContentAccessTests.swift in Sources */,
+				595750974B5A6411C0BF490D /* DecodeBudgetTests.swift in Sources */,
 				999951B6687C4F85AAFC2607 /* DecodeTests.swift in Sources */,
 				630290E3271E87F9083C8E33 /* DisplayTests.swift in Sources */,
 				C79B1D9C743DEEC4A0FB87AF /* DualEngineTests.swift in Sources */,

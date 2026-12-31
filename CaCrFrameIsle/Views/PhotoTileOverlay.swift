@@ -43,6 +43,8 @@ final class PhotoTileOverlay: NSView {
         pending.removeAll()
         tiles.removeAll()
         isHidden = true
+        let tileSource = source
+        Task { await tileSource.clearCache() }
     }
 
     /// 显示坐标中的可见矩形映射到原图像素坐标，支持 0/90/180/270 度显示旋转。

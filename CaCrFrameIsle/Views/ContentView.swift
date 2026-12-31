@@ -67,7 +67,7 @@ struct ContentView: View {
 }
 
 private struct MediaBrowser: View {
-    @State private var decoder = PhotoDecoder()
+    @State private var decoder = PhotoDecoder.shared
     private var thumbnails: ThumbnailCache { browser.thumbnails }
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var controls = ViewingControls()
