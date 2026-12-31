@@ -12,24 +12,30 @@ private final class CenteredClipView: NSClipView {
 }
 
 /// 点回图片时允许窗口把焦点从搜索框交还给预览，解码和翻页本身不抢焦点。
-private final class PhotoImageView: NSImageView {
+final class PhotoImageView: NSImageView {
     override var acceptsFirstResponder: Bool { true }
 }
 
 /// NSScrollView handles pinch, scrolling, zoom limits and scroll indicators.
 final class PhotoScrollView: NSScrollView {
-    private let photo = PhotoImageView()
+    let photo = PhotoImageView()
     private(set) var source: CGImage?
     var tileSourceID: ObjectIdentifier?
     var tileOverlay: PhotoTileOverlay?
-    private enum Sizing { case automatic, fit, manual }
-    private var sizing = Sizing.automatic
+    weak var sync: PhotoViewportSync? {
+        didSet {
+            guard sync !== oldValue else { return }
+            if let sync { sync.register(self) }
+        }
+    }
+    enum Sizing { case automatic, fit, manual }
+    var sizing = Sizing.automatic
     var fullScreen = false {
         didSet {
             if fullScreen != oldValue && sizing == .automatic { resizePhoto() }
         }
     }
-    private(set) var turns = 0
+    var turns = 0
     private var fittedSize = CGSize.zero
     private var dragOrigin: CGPoint?
     var pendingPosition: PhotoPaging.Position?
@@ -58,53 +64,11 @@ final class PhotoScrollView: NSScrollView {
         return context.makeImage()
     }()
 
-    func show(_ image: CGImage, originalSize: CGSize? = nil, tiles: PhotoTileSource? = nil) {
-        // 文档坐标始终对应原图像素，100% 才能显示与屏幕物理像素一致的局部。
-        let size = originalSize ?? CGSize(width: image.width, height: image.height)
-        canvas = CGSize(width: max(1, size.width), height: max(1, size.height))
-        requested = 0
-        pendingPosition = nil
-        tileOverlay?.removeFromSuperview()
-        tileOverlay = nil
-        tileSourceID = nil
-        if source == nil {
-            let click = NSClickGestureRecognizer(target: self, action: #selector(doubleClick))
-            click.numberOfClicksRequired = 2
-            photo.addGestureRecognizer(click)
-            let drag = NSPanGestureRecognizer(target: self, action: #selector(dragPhoto(_:)))
-            drag.buttonMask = 1
-            drag.delegate = self
-            photo.addGestureRecognizer(drag)
-        }
-        source = image
-        if PhotoDisplayColor.usesEDR(image) {
-            photo.wantsLayer = true
-            photo.layer?.wantsExtendedDynamicRangeContent = true
-        }
-        sizing = .automatic
-        turns = 0
-        drawsBackground = false
-        // 视口由 SwiftUI 排好，避免滚动视图再为隐藏的工具栏留出顶部空间。
-        automaticallyAdjustsContentInsets = false
-        contentInsets = NSEdgeInsets()
-        contentView = CenteredClipView()
-        contentView.drawsBackground = false
-        hasVerticalScroller = true
-        hasHorizontalScroller = true
-        scrollerStyle = .overlay
-        autohidesScrollers = true
-        allowsMagnification = true
-        minMagnification = 0.01
-        maxMagnification = 16
-        documentView = photo
-        updateImage()
-        attachTiles(tiles)
-    }
-
     func rotate(clockwise: Bool = true) {
         pendingPosition = nil
         turns = (turns + (clockwise ? 1 : 3)) % 4
         updateImage()
+        sync?.propagate(from: self)
     }
 
     func replaceFrame(_ frame: CGImage) {
@@ -121,7 +85,7 @@ final class PhotoScrollView: NSScrollView {
         updateImage(reset: false)
     }
 
-    private func updateImage(reset: Bool = true) {
+    func updateImage(reset: Bool = true) {
         guard let source else { return }
         let original = canvas
         let size = turns.isMultiple(of: 2) ? original : CGSize(width: original.height, height: original.width)
@@ -191,6 +155,7 @@ final class PhotoScrollView: NSScrollView {
         pendingPosition = nil
         sizing = .fit
         resizePhoto()
+        sync?.propagate(from: self)
     }
 
     private func resizePhoto() {
@@ -223,7 +188,7 @@ final class PhotoScrollView: NSScrollView {
         }
     }
 
-    private var nativeScale: CGFloat { 1 / backingScale }
+    var nativeScale: CGFloat { 1 / backingScale }
 
     func zoom(toPixelScale scale: CGFloat) {
         zoom(by: scale * nativeScale / magnification)
@@ -268,11 +233,13 @@ final class PhotoScrollView: NSScrollView {
         setMagnification(scale, centeredAt: anchor)
         requestDetail()
         tileOverlay?.refresh()
+        sync?.propagate(from: self)
     }
 
     override func reflectScrolledClipView(_ cView: NSClipView) {
         super.reflectScrolledClipView(cView)
         tileOverlay?.refresh()
+        sync?.propagate(from: self)
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -290,6 +257,51 @@ final class PhotoScrollView: NSScrollView {
         super.magnify(with: event)
         requestDetail()
         tileOverlay?.refresh()
+    }
+}
+
+extension PhotoScrollView {
+    func show(_ image: CGImage, originalSize: CGSize? = nil, tiles: PhotoTileSource? = nil) {
+        // 文档坐标始终对应原图像素，100% 才能显示与屏幕物理像素一致的局部。
+        let size = originalSize ?? CGSize(width: image.width, height: image.height)
+        canvas = CGSize(width: max(1, size.width), height: max(1, size.height))
+        requested = 0
+        pendingPosition = nil
+        tileOverlay?.removeFromSuperview()
+        tileOverlay = nil
+        tileSourceID = nil
+        if source == nil {
+            let click = NSClickGestureRecognizer(target: self, action: #selector(doubleClick))
+            click.numberOfClicksRequired = 2
+            photo.addGestureRecognizer(click)
+            let drag = NSPanGestureRecognizer(target: self, action: #selector(dragPhoto(_:)))
+            drag.buttonMask = 1
+            drag.delegate = self
+            photo.addGestureRecognizer(drag)
+        }
+        source = image
+        if PhotoDisplayColor.usesEDR(image) {
+            photo.wantsLayer = true
+            photo.layer?.wantsExtendedDynamicRangeContent = true
+        }
+        sizing = .automatic
+        turns = 0
+        drawsBackground = false
+        // 视口由 SwiftUI 排好，避免滚动视图再为隐藏的工具栏留出顶部空间。
+        automaticallyAdjustsContentInsets = false
+        contentInsets = NSEdgeInsets()
+        contentView = CenteredClipView()
+        contentView.drawsBackground = false
+        hasVerticalScroller = true
+        hasHorizontalScroller = true
+        scrollerStyle = .overlay
+        autohidesScrollers = true
+        allowsMagnification = true
+        minMagnification = 0.01
+        maxMagnification = 16
+        documentView = photo
+        updateImage()
+        attachTiles(tiles)
     }
 }
 

@@ -21,6 +21,7 @@ struct PhotoView: NSViewRepresentable {
     var showCheckerboard = false
     var fullScreen = false
     var tiles: PhotoTileSource?
+    var sync: PhotoViewportSync?
 
     func makeNSView(context: Context) -> PhotoScrollView {
         let scroll = PhotoScrollView()
@@ -28,6 +29,7 @@ struct PhotoView: NSViewRepresentable {
         scroll.controls = controls
         scroll.fullScreen = fullScreen
         scroll.showCheckerboard = showCheckerboard
+        scroll.sync = sync
         scroll.show(image, originalSize: originalSize, tiles: tiles)
         for _ in 0..<initialTurns { scroll.rotate() }
         if let version, let originalSize {
@@ -39,6 +41,7 @@ struct PhotoView: NSViewRepresentable {
     func updateNSView(_ scroll: PhotoScrollView, context: Context) {
         scroll.fullScreen = fullScreen
         scroll.showCheckerboard = showCheckerboard
+        scroll.sync = sync
         scroll.attachTiles(tiles)
         if scroll.source !== image { scroll.upgrade(image) }
     }

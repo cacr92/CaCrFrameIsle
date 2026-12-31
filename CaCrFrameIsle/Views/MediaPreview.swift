@@ -292,7 +292,7 @@ extension MediaPreview {
     }
 
     private func comparisonButton(for image: CGImage) -> ComparisonButton? {
-        guard let browser, browser.visible.count > 1, browser.comparison.reference == nil,
+        guard let browser, browser.visible.count > 1, browser.comparison.canAdd,
             item.cloud == .local, details?.gif == nil, details?.imageType != .gif
         else { return nil }
         return ComparisonButton(browser: browser, item: item, image: image, controls: controls)
