@@ -198,7 +198,7 @@ extension ThumbnailRequest {
             values.isUbiquitousItem != true, values.ubiquitousItemDownloadingStatus == nil,
             !FileManager.default.isUbiquitousItem(at: fresh), values.isReadable == true,
             let type = values.contentType,
-            [UTType.jpeg, .png, .heic].contains(type) || type.conforms(to: .rawImage)
+            [UTType.jpeg, .png, .heic, .heif].contains(type) || type.conforms(to: .rawImage)
         else { return nil }
         guard let bytes = try? probe(fresh), bytes > 0, bytes <= 64 * 1024 * 1024 else { return nil }
         return type
@@ -218,12 +218,17 @@ extension ThumbnailRequest {
             guard actual.conforms(to: .rawImage) else { return nil }
             return Self.embeddedThumbnail(source, limit: limit)
         }
-        guard type == actual, CGImageSourceGetCount(source) == 1, CGImageSourceGetPrimaryImageIndex(source) == 0,
+        guard Self.sameImageFamily(type, actual), CGImageSourceGetCount(source) == 1,
+            CGImageSourceGetPrimaryImageIndex(source) == 0,
             let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
             let (columns, rows) = MediaFile.dimensions(info),
             columns <= 64_000_000 / rows, !Task.isCancelled
         else { return nil }
         return MediaFile.decodeThumbnail(source, at: 0, width: columns, height: rows, limit: limit)
+    }
+
+    private static func sameImageFamily(_ declared: UTType, _ actual: UTType) -> Bool {
+        declared == actual || ([UTType.heic, .heif].contains(declared) && [UTType.heic, .heif].contains(actual))
     }
 
     // RAW 只取容器已有的小图。没有内嵌图就保留占位，不请求从原始图像生成。

@@ -231,3 +231,35 @@ extension ViewerTests {
         #expect(cache.target == nil)
     }
 }
+
+extension MediaFileTests {
+    @Test func heifFallbackAcceptsHEICBrandedData() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).heif")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await encodeHEICFixture {
+            let image = try #require(
+                CGContext(
+                    data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?
+                    .makeImage())
+            let output = try #require(
+                CGImageDestinationCreateWithURL(url as CFURL, UTType.heic.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(output, image, nil)
+            try #require(CGImageDestinationFinalize(output))
+        }
+        // HEIC 解码同步等待 ImageIO 工作线程，在工具优先级执行以避免优先级反转警告。
+        let thumbnail = try #require(
+            await Task.detached(priority: .utility) {
+                await ThumbnailRequest(url: url, scale: 2).localPhotoThumbnail()
+            }.value)
+        #expect(thumbnail.width == 64 && thumbnail.height == 32)
+    }
+}
+
+private func encodeHEICFixture(_ encode: @escaping @Sendable () throws -> Void) async throws {
+    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+        DispatchQueue.global(qos: .utility).async(qos: .utility, flags: .enforceQoS) {
+            continuation.resume(with: Result { try encode() })
+        }
+    }
+}
