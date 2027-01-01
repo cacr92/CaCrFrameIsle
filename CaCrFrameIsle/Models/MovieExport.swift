@@ -6,7 +6,6 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// 截帧只导出到应用容器的 Exports 目录，不向用户目录或原文件位置写文件。
-@MainActor
 enum MovieFrameExporter {
     static let maxPixelLimit = 8192
 
@@ -17,9 +16,11 @@ enum MovieFrameExporter {
         return base.appending(path: "CaCrFrameIsle/Exports", directoryHint: .isDirectory)
     }
 
-    static func export(
+    // 取帧、缩放、PNG 编码和文件操作均不依赖界面状态，沿用调用任务的取消信号。
+    @concurrent static func export(
         source: MovieSource? = nil, fileURL: URL? = nil, time: Double, preferNative: Bool = false,
-        maxPixel: Int = 7680, directory: URL? = nil
+        maxPixel: Int = 7680, directory: URL? = nil,
+        finalize: @Sendable (CGImageDestination) -> Bool = { CGImageDestinationFinalize($0) }
     ) async -> URL? {
         guard !Task.isCancelled, let url = source?.file.url ?? fileURL, url.isFileURL,
             time.isFinite, time >= 0, maxPixel > 0
@@ -34,25 +35,42 @@ enum MovieFrameExporter {
         }
         guard let image, !Task.isCancelled, source?.stillCurrent ?? true else { return nil }
         let folder = directory ?? defaultDirectory()
+        let manager = FileManager.default
+        let staging = folder.appending(path: ".\(UUID().uuidString)", directoryHint: .isDirectory)
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+            try manager.createDirectory(at: staging, withIntermediateDirectories: false)
         } catch {
             return nil
         }
+        // 未完成的 ImageIO 目标可能留下临时文件，提交前只在本次导出的目录里写入。
+        defer { try? manager.removeItem(at: staging) }
+        let temporary = staging.appending(path: "frame.png")
+        guard writePNG(image, to: temporary, finalize: finalize), !Task.isCancelled,
+            source?.stillCurrent ?? true
+        else { return nil }
         let stem = url.deletingPathExtension().lastPathComponent
             .replacingOccurrences(of: "/", with: "_").prefix(40)
         let name = "\(stem)-\(Int((time * 1000).rounded()))-\(UUID().uuidString.prefix(8)).png"
         let output = folder.appending(path: name)
-        guard
-            let destination = CGImageDestinationCreateWithURL(
-                output as CFURL, UTType.png.identifier as CFString, 1, nil)
-        else { return nil }
-        CGImageDestinationAddImage(destination, image, nil)
-        guard CGImageDestinationFinalize(destination) else {
-            try? FileManager.default.removeItem(at: output)
+        do {
+            try manager.moveItem(at: temporary, to: output)
+            return output
+        } catch {
             return nil
         }
-        return output
+    }
+
+    private static func writePNG(
+        _ image: CGImage, to url: URL, finalize: (CGImageDestination) -> Bool
+    ) -> Bool {
+        guard
+            !Task.isCancelled,
+            let destination = CGImageDestinationCreateWithURL(
+                url as CFURL, UTType.png.identifier as CFString, 1, nil)
+        else { return false }
+        CGImageDestinationAddImage(destination, image, nil)
+        return !Task.isCancelled && finalize(destination)
     }
 
     private static func nativeImage(asset: AVAsset, time: Double, maxPixel: Int) async -> CGImage? {
