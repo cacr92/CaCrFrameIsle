@@ -1,4 +1,5 @@
 import AVFoundation
+import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -8,6 +9,97 @@ import UniformTypeIdentifiers
 @testable import CaCrFrameIsle
 
 struct MovieExportTests {
+    @MainActor @Test func exportUsesSteppedFrameBeforeNextProgressTick() async throws {
+        let viewer = ViewerTests()
+        let url = try viewer.filmURL("UHD", "mp4")
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let movie = MoviePlayback()
+        movie.prepare(AVURLAsset(url: url), source: MediaFile(url), folder: nil)
+        defer { movie.stop() }
+        let player = try #require(movie.player)
+        try await viewer.waitForMovie { movie.ready }
+        movie.seek(to: 1)
+        try await viewer.waitForMovie { !movie.seeking && abs(player.currentTime().seconds - 1) < 0.01 }
+
+        // 不挂载进度视图，确定性地停在下一次周期回调之前。移动色块可以区分相邻两帧。
+        let previous = player.currentTime()
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let last = try await generator.image(at: previous)
+        movie.step(forward: true)
+        try await viewer.waitForMovie { player.currentTime().seconds > previous.seconds + 0.02 }
+        let displayed = player.currentTime()
+        try #require(movie.position == 1 && !movie.playing)
+        let next = try await generator.image(at: displayed)
+        try await checkExport(movie, at: displayed, previous: last.image, reference: next.image, in: directory)
+
+        movie.advance(displayed.seconds)
+        movie.step(forward: false)
+        try await viewer.waitForMovie { player.currentTime().seconds < displayed.seconds - 0.02 }
+        let backward = player.currentTime()
+        let earlier = try await generator.image(at: backward)
+        try await checkExport(movie, at: backward, previous: next.image, reference: earlier.image, in: directory)
+    }
+
+    @MainActor private func checkExport(
+        _ movie: MoviePlayback, at displayed: CMTime, previous: CGImage, reference: CGImage, in directory: URL
+    ) async throws {
+        movie.exportFrame(directory: directory)
+        await movie.exportTask?.value
+        let exported = try #require(movie.exportedFrame)
+        let source = try #require(CGImageSourceCreateWithURL(exported as CFURL, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let expected = try tealEdge(reference)
+        let previousEdge = try tealEdge(previous)
+        try #require(previousEdge != expected)
+        let edge = try tealEdge(image)
+        #expect(edge == expected)
+        let milliseconds = Int((displayed.seconds * 1000).rounded())
+        #expect(exported.lastPathComponent.hasPrefix("UHD-\(milliseconds)-"))
+        #expect(!movie.exportingFrame && !movie.playing)
+    }
+
+    @MainActor @Test func exportKeepsLatestSeekAndCancelsWhenMovieChanges() async throws {
+        let viewer = ViewerTests()
+        let url = try viewer.filmURL("Tracks", "mp4")
+        let other = try viewer.filmURL("UHD", "mp4")
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let movie = MoviePlayback()
+        movie.prepare(AVURLAsset(url: url), source: MediaFile(url), folder: nil)
+        defer { movie.stop() }
+        try await viewer.waitForMovie { movie.ready }
+        movie.seek(to: 1)
+        movie.seek(to: 6)
+        try #require(movie.seeking && movie.target == 6)
+        movie.exportFrame(directory: directory)
+        movie.seek(to: 9)
+        await movie.exportTask?.value
+        let file = try #require(movie.exportedFrame)
+        #expect(file.lastPathComponent.hasPrefix("Tracks-6000-"))
+        try await viewer.waitForMovie { !movie.seeking && abs(movie.mediaTime - 9) < 0.01 }
+
+        movie.exportFrame(directory: directory)
+        let pending = try #require(movie.exportTask)
+        movie.prepare(AVURLAsset(url: other), source: MediaFile(other), folder: nil)
+        await pending.value
+        #expect(pending.isCancelled && movie.exportedFrame == nil && !movie.exportingFrame)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == [file.lastPathComponent])
+    }
+
+    private func tealEdge(_ image: CGImage) throws -> Int {
+        let row = try #require(
+            image.cropping(to: CGRect(x: 0, y: image.height / 2, width: image.width, height: 1)))
+        let pixels = NSBitmapImageRep(cgImage: row)
+        return try #require(
+            (0..<pixels.pixelsWide).first { index in
+                guard let color = pixels.colorAt(x: index, y: 0)?.usingColorSpace(.sRGB) else { return false }
+                return color.redComponent < 0.55 && color.greenComponent > 0.55 && color.blueComponent > 0.55
+            })
+    }
+
     @MainActor @Test func exportEncodesPNGOffMainAndKeepsTheRequestedResolution() async throws {
         let url = try ViewerTests().filmURL("UHD", "mp4")
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

@@ -1,15 +1,16 @@
 import Foundation
 
 extension MoviePlayback {
-    func exportFrame() {
+    func exportFrame(directory: URL? = nil) {
         guard !exportingFrame, let input else { return }
         exportingFrame = true
-        let time = position
+        // 进度条按周期更新。点击时立即固定最新定位目标或播放器时间，避免导出上一帧。
+        let time = mediaTime
         let preferNative = player != nil
         exportTask?.cancel()
         exportTask = Task { [weak self, input] in
             let url = await MovieFrameExporter.export(
-                source: input, time: time, preferNative: preferNative)
+                source: input, time: time, preferNative: preferNative, directory: directory)
             guard let self, !Task.isCancelled else { return }
             self.exportingFrame = false
             self.exportedFrame = url
