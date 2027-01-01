@@ -41,28 +41,58 @@ extension PhotoScrollView {
         guard clipping || peaking else {
             analysisOverlay?.removeFromSuperview()
             analysisOverlay = nil
+            analysisMask = nil
             return
         }
-        let mask = PhotoAnalysis.mask(source, clipping: clipping, peaking: peaking)
-        let overlay: NSImageView
-        if let existing = analysisOverlay {
-            overlay = existing
-        } else {
-            overlay = NSImageView()
+        analysisMask = PhotoAnalysis.mask(source, clipping: clipping, peaking: peaking)
+        if analysisOverlay == nil {
+            let overlay = NSImageView()
             overlay.imageScaling = .scaleAxesIndependently
             overlay.autoresizingMask = [.width, .height]
-            overlay.frame = photo.bounds
             overlay.isEditable = false
             photo.addSubview(overlay)
             analysisOverlay = overlay
         }
-        overlay.image = mask.map { NSImage(cgImage: $0, size: displaySizeForPaint()) }
-        overlay.frame = photo.bounds
-        analysisOverlay?.isHidden = mask == nil
+        positionAnalysis()
     }
 
-    private func displaySizeForPaint() -> CGSize {
-        let frame = photo.frame.size
-        return frame.width > 0 && frame.height > 0 ? frame : canvas
+    // 用户旋转只更新绘制变换，沿用已计算的遮罩。
+    func positionAnalysis() {
+        guard let overlay = analysisOverlay else { return }
+        let drawing = PhotoCanvas(original: canvas, turns: turns)
+        overlay.image = analysisMask.map { drawing.image($0) }
+        overlay.frame = photo.bounds
+        overlay.isHidden = analysisMask == nil
+    }
+}
+
+/// 原图、分析遮罩与瓦片使用相同的显示方向。源像素已由解码器按 EXIF 转正。
+struct PhotoCanvas {
+    let original: CGSize
+    let size: CGSize
+    let transform: CGAffineTransform
+
+    init(original: CGSize, turns: Int, display: CGSize? = nil) {
+        self.original = original
+        let rotated = CGSize(width: original.height, height: original.width)
+        size = display ?? (turns.isMultiple(of: 2) ? original : rotated)
+        transform = CGAffineTransform(translationX: size.width / 2, y: size.height / 2)
+            .rotated(by: -CGFloat(turns) * .pi / 2)
+            .translatedBy(x: -original.width / 2, y: -original.height / 2)
+    }
+
+    func image(_ source: CGImage, checkerboard: CGImage? = nil) -> NSImage {
+        NSImage(size: size, flipped: false) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.saveGState()
+            defer { context.restoreGState() }
+            if let checkerboard {
+                context.clip(to: CGRect(origin: .zero, size: size))
+                context.draw(checkerboard, in: CGRect(x: 0, y: 0, width: 16, height: 16), byTiling: true)
+            }
+            context.concatenate(transform)
+            context.draw(source, in: CGRect(origin: .zero, size: original))
+            return true
+        }
     }
 }

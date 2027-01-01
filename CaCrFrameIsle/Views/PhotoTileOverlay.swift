@@ -57,13 +57,7 @@ final class PhotoTileOverlay: NSView {
             imageSize.width > 0, imageSize.height > 0,
             !visible.isNull, !visible.isEmpty
         else { return .null }
-        let angle = -CGFloat(turns) * .pi / 2
-        let transform =
-            CGAffineTransform(
-                translationX: displaySize.width / 2, y: displaySize.height / 2
-            )
-            .rotated(by: angle)
-            .translatedBy(x: -imageSize.width / 2, y: -imageSize.height / 2)
+        let transform = PhotoCanvas(original: imageSize, turns: turns, display: displaySize).transform
         let rect = visible.applying(transform.inverted()).intersection(
             CGRect(origin: .zero, size: imageSize))
         return rect.isNull || rect.isEmpty ? .null : rect
@@ -151,12 +145,10 @@ final class PhotoTileOverlay: NSView {
         }
         let display = bounds.size
         let imageSize = source.pixelSize
-        let angle = -CGFloat(owner.turns) * .pi / 2
+        let drawing = PhotoCanvas(original: imageSize, turns: owner.turns, display: display)
         let tile = CGFloat(PhotoTileSource.tileSize)
         context.saveGState()
-        context.translateBy(x: display.width / 2, y: display.height / 2)
-        context.rotate(by: angle)
-        context.translateBy(x: -imageSize.width / 2, y: -imageSize.height / 2)
+        context.concatenate(drawing.transform)
         for (key, pixels) in tiles {
             let originX = CGFloat(key.column) * tile
             let top = CGFloat(key.row) * tile
@@ -190,7 +182,8 @@ extension PhotoScrollView {
         guard let tiles, let document = documentView else { return }
         let overlay = PhotoTileOverlay(owner: self, source: tiles)
         overlay.frame = document.bounds
-        document.addSubview(overlay, positioned: .above, relativeTo: nil)
+        document.addSubview(
+            overlay, positioned: analysisOverlay == nil ? .above : .below, relativeTo: analysisOverlay)
         tileOverlay = overlay
         overlay.refresh()
     }

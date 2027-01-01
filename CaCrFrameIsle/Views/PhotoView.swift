@@ -45,6 +45,7 @@ final class PhotoScrollView: NSScrollView {
     private var requested = 0
     private var reportedScale: CGFloat = 0
     var analysisOverlay: NSImageView?
+    var analysisMask: CGImage?
     var showCheckerboard = false {
         didSet {
             if oldValue != showCheckerboard { updateImage(reset: false) }
@@ -88,34 +89,15 @@ final class PhotoScrollView: NSScrollView {
 
     func updateImage(reset: Bool = true) {
         guard let source else { return }
-        let original = canvas
-        let size = turns.isMultiple(of: 2) ? original : CGSize(width: original.height, height: original.width)
-        let angle = -CGFloat(turns) * .pi / 2
-        let tile = showCheckerboard ? Self.checkerboard : nil
-        // Draw from the original decoded preview on every turn, without resampling or writing to disk.
-        photo.image = NSImage(size: size, flipped: false) { _ in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            context.saveGState()
-            if let tile {
-                context.clip(to: CGRect(origin: .zero, size: size))
-                context.draw(tile, in: CGRect(x: 0, y: 0, width: 16, height: 16), byTiling: true)
-            }
-            context.translateBy(x: size.width / 2, y: size.height / 2)
-            context.rotate(by: angle)
-            context.draw(
-                source,
-                in: CGRect(
-                    x: -original.width / 2, y: -original.height / 2,
-                    width: original.width, height: original.height))
-            context.restoreGState()
-            return true
-        }
+        let drawing = PhotoCanvas(original: canvas, turns: turns)
+        photo.image = drawing.image(source, checkerboard: showCheckerboard ? Self.checkerboard : nil)
         guard reset else {
             tileOverlay?.refresh()
             setAnalysis()
             return
         }
-        photo.frame = CGRect(origin: .zero, size: size)
+        photo.frame = CGRect(origin: .zero, size: drawing.size)
+        positionAnalysis()
         if sizing == .manual { sizing = .automatic }
         resizePhoto()
     }
@@ -304,6 +286,7 @@ extension PhotoScrollView {
         documentView = photo
         updateImage()
         attachTiles(tiles)
+        setAnalysis()
     }
 }
 
