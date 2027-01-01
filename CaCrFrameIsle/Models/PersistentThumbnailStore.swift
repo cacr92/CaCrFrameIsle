@@ -16,6 +16,12 @@ actor PersistentThumbnailStore {
     private var storedBytes = 0
     private var loaded = false
 
+    #if DEBUG
+        private(set) var hits = 0
+        private(set) var encodes = 0
+        private(set) var writes = 0
+    #endif
+
     var bytes: Int {
         loadIfNeeded()
         return storedBytes
@@ -45,22 +51,45 @@ actor PersistentThumbnailStore {
     }
 
     private func key(_ request: ThumbnailRequest) -> String? {
-        guard let version = request.version else { return nil }
-        var parts: [String] = []
-        parts.append(request.url.absoluteString)
-        parts.append(String(format: "%.3f", request.scale))
-        parts.append(String(format: "%.1f", request.size.width))
-        parts.append(String(format: "%.1f", request.size.height))
-        parts.append(String(version.size ?? -1))
-        parts.append(String(format: "%.3f", version.modified?.timeIntervalSince1970 ?? -1))
-        let input = parts.joined(separator: "|")
+        guard !Task.isCancelled, let version = request.version, version.url == request.url,
+            version.cloud == .local, let size = version.size, size > 0, let modified = version.modified,
+            let identifier = version.identifier, cacheable(request.url)
+        else { return nil }
+        let identity: String
+        switch identifier {
+        case .resource(let data): identity = "resource:" + data.base64EncodedString()
+        case .inode(let volume, let number): identity = "inode:\(volume):\(number)"
+        }
+        let parts = [
+            "thumbnail-v2", request.kind.rawValue, request.url.absoluteString, identity,
+            String(size), String(modified.timeIntervalSinceReferenceDate.bitPattern),
+            version.created.map { String($0.timeIntervalSinceReferenceDate.bitPattern) } ?? "-",
+            version.revision?.uuidString ?? "-", String(Double(request.scale).bitPattern),
+            String(Double(request.size.width).bitPattern), String(Double(request.size.height).bitPattern),
+        ]
+        let input = parts.joined(separator: "\0")
         return SHA256.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
+    // 已有缓存不代表仍有读取权。只在真正命中或即将写入时重新读取源文件属性。
+    private func isCurrent(_ request: ThumbnailRequest) -> Bool {
+        guard !Task.isCancelled, let version = request.version,
+            let bytes = try? MediaFile.localSize(request.url), Int(exactly: bytes) == version.size,
+            let fresh = try? MediaFile.freshResourceValues(
+                of: request.url,
+                forKeys: MediaItem.PreviewID.keys.union(CloudState.keys).union([.isReadableKey])),
+            fresh.values.isReadable == true, fresh.values.isUbiquitousItem != true,
+            fresh.values.ubiquitousItemDownloadingStatus == nil
+        else { return false }
+        let current = MediaItem.PreviewID(
+            url: fresh.url, values: fresh.values, cloud: .local, revision: version.revision)
+        return current == version && !Task.isCancelled
+    }
+
     func cached(for request: ThumbnailRequest) -> CGImage? {
-        guard request.version != nil, cacheable(request.url), let key = key(request) else { return nil }
+        guard let key = key(request) else { return nil }
         loadIfNeeded()
-        guard entries[key] != nil else { return nil }
+        guard entries[key] != nil, isCurrent(request) else { return nil }
         let file = directory.appending(path: key + ".png")
         guard let data = try? Data(contentsOf: file), data.count == entries[key],
             data.count <= byteLimit,
@@ -70,24 +99,35 @@ actor PersistentThumbnailStore {
             remove(key)
             return nil
         }
+        #if DEBUG
+            hits += 1
+        #endif
         touch(key, at: file)
         return image
     }
 
     func store(_ image: CGImage, for request: ThumbnailRequest) {
-        guard let key = key(request), cacheable(request.url) else { return }
+        guard let key = key(request), isCurrent(request) else { return }
         let output = NSMutableData()
         guard
             let destination = CGImageDestinationCreateWithData(
                 output, UTType.png.identifier as CFString, 1, nil)
         else { return }
+        #if DEBUG
+            encodes += 1
+        #endif
         CGImageDestinationAddImage(destination, image, nil)
-        guard CGImageDestinationFinalize(destination), output.length <= byteLimit else { return }
+        guard CGImageDestinationFinalize(destination), output.length <= byteLimit, !Task.isCancelled else {
+            return
+        }
         loadIfNeeded()
         let file = directory.appending(path: key + ".png")
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try (output as Data).write(to: file, options: .atomic)
+            #if DEBUG
+                writes += 1
+            #endif
         } catch {
             return
         }

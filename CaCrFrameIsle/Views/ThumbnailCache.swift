@@ -12,6 +12,7 @@ final class ThumbnailCache {
     let prefetch: PhotoPrefetch
     let comparison = PhotoComparison()
     let memory: DecodeMemory
+    private let disk: PersistentThumbnailStore
 
     func prefer(_ version: MediaItem.PreviewID?) async {
         for queue in [quickLook, photos, videos] { await queue.prefer(version) }
@@ -89,7 +90,10 @@ final class ThumbnailCache {
         }
     }
 
-    init(byteLimit: Int = 8 * 1024 * 1024, memory: DecodeMemory? = nil) {
+    init(
+        byteLimit: Int = 8 * 1024 * 1024, memory: DecodeMemory? = nil, disk: PersistentThumbnailStore = .shared
+    ) {
+        self.disk = disk
         self.byteLimit = byteLimit
         let memory = memory ?? .shared
         self.memory = memory
@@ -131,9 +135,11 @@ final class ThumbnailCache {
                     return
                 }
                 let ticket = canStore ? generation : nil
-                let task = Task { [weak self] in
+                let task = Task { [weak self, disk] in
                     guard !Task.isCancelled else { return }
-                    let result = await produceThumbnail(request, generate: generate)
+                    let access = item.folderAccess ?? MediaFile(request.url)
+                    defer { withExtendedLifetime(access) {} }
+                    let result = await produceThumbnail(request, disk: disk, generate: generate)
                     // 最后一位请求者取消后，迟到的回调不能结束同键的新请求。
                     guard let self, self.pending[key]?.id == client,
                         let flight = pending.removeValue(forKey: key)
@@ -235,10 +241,10 @@ extension ThumbnailRequest {
 }
 
 @MainActor private func produceThumbnail(
-    _ request: ThumbnailRequest, generate: @MainActor () async -> CGImage?
+    _ request: ThumbnailRequest, disk: PersistentThumbnailStore, generate: @MainActor () async -> CGImage?
 ) async -> CGImage? {
-    var result = await PersistentThumbnailStore.shared.cached(for: request)
-    if result == nil { result = await generate() }
-    if let result { await PersistentThumbnailStore.shared.store(result, for: request) }
+    if let cached = await disk.cached(for: request) { return cached }
+    guard !Task.isCancelled, let result = await generate(), !Task.isCancelled else { return nil }
+    await disk.store(result, for: request)
     return result
 }
