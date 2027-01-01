@@ -26,15 +26,9 @@ extension BrowserModel {
     func setMark(_ mark: ReviewMark) {
         guard let selected else { return }
         review.set(mark, for: selected.url)
-        reviewDidChange()
     }
 
     func undoMark() {
-        guard review.undo() else { return }
-        reviewDidChange()
-    }
-
-    func reviewDidChange() {
-        if hasMarkFilter { refilter() }
+        review.undo()
     }
 }

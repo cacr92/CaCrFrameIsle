@@ -23,6 +23,7 @@ final class BrowserModel {
         self.history = history
         self.folders = folders
         self.review = review ?? .shared
+        self.review.observe(self)
     }
 
     private(set) var library: MediaLibrary?

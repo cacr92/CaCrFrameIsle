@@ -85,6 +85,28 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let store = ReviewMarksStore.shared
+        guard store.hasUnsavedChanges else { return .terminateNow }
+        Task {
+            let mayQuit = await store.finishSaving { count in
+                let alert = NSAlert()
+                alert.messageText = "有 \(count) 项选片标记尚未保存"
+                alert.informativeText = "不保存就退出会丢失这些修改。原始媒体文件不会改变。"
+                alert.addButton(withTitle: "重新保存")
+                alert.addButton(withTitle: "取消退出")
+                alert.addButton(withTitle: "不保存并退出").hasDestructiveAction = true
+                switch alert.runModal() {
+                case .alertFirstButtonReturn: return .retry
+                case .alertThirdButtonReturn: return .discard
+                default: return .cancel
+                }
+            }
+            sender.reply(toApplicationShouldTerminate: mayQuit)
+        }
+        return .terminateLater
+    }
 }
 
 private struct ViewerWindow: View {

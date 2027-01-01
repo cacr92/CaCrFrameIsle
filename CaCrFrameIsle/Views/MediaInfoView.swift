@@ -47,7 +47,6 @@ struct MediaInfoView: View {
     var preview: CGImage?
     var rawSource: MediaFile?
     var review: ReviewMarksStore?
-    var onReviewChange: (() -> Void)?
     @State var histogram = PreviewHistogram()
     var openCompanion: (() -> Void)?
 
@@ -140,12 +139,13 @@ struct MediaInfoView: View {
 
     @ViewBuilder private func reviewControls(_ review: ReviewMarksStore) -> some View {
         let mark = review.mark(for: item.url)
-        reviewRatingRow(review, mark)
-        reviewLabelRow(review, mark)
-        reviewPickRow(review, mark)
-        Text("标记保存在应用容器的 XMP 边车中，不改动原图。")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+        Group {
+            reviewRatingRow(review, mark)
+            reviewLabelRow(review, mark)
+            reviewPickRow(review, mark)
+        }
+        .disabled(review.isLoading)
+        ReviewSaveStatus(review: review, url: item.url)
     }
 
     private func reviewRatingRow(_ review: ReviewMarksStore, _ mark: ReviewMark) -> some View {
@@ -156,7 +156,6 @@ struct MediaInfoView: View {
                         ReviewMark(
                             rating: mark.rating == star ? 0 : star, label: mark.label, pick: mark.pick),
                         for: item.url)
-                    onReviewChange?()
                 } label: {
                     Image(systemName: star <= mark.rating ? "star.fill" : "star")
                         .foregroundStyle(.yellow)
@@ -167,7 +166,6 @@ struct MediaInfoView: View {
             Spacer(minLength: 0)
             Button("撤销", systemImage: "arrow.uturn.backward") {
                 review.undo()
-                onReviewChange?()
             }
             .disabled(!review.canUndo)
             .accessibilityIdentifier("reviewUndo")
@@ -182,7 +180,6 @@ struct MediaInfoView: View {
                     Button(label.title) {
                         review.set(
                             ReviewMark(rating: mark.rating, label: label, pick: mark.pick), for: item.url)
-                        onReviewChange?()
                     }
                 }
             } label: {
@@ -200,7 +197,6 @@ struct MediaInfoView: View {
                     ReviewMark(
                         rating: mark.rating, label: mark.label, pick: mark.pick == .keep ? .none : .keep),
                     for: item.url)
-                onReviewChange?()
             }
             .buttonStyle(.borderless)
             .accessibilityIdentifier("reviewKeep")
@@ -210,7 +206,6 @@ struct MediaInfoView: View {
                         rating: mark.rating, label: mark.label,
                         pick: mark.pick == .reject ? .none : .reject),
                     for: item.url)
-                onReviewChange?()
             }
             .buttonStyle(.borderless)
             .accessibilityIdentifier("reviewReject")
@@ -309,5 +304,28 @@ extension MediaFile.Details {
 
     fileprivate var hasColorInfo: Bool {
         bitDepth != nil || colorModel != nil || profile != nil || hasAlpha != nil
+    }
+}
+
+private struct ReviewSaveStatus: View {
+    let review: ReviewMarksStore
+    let url: URL
+
+    var body: some View {
+        if let reason = review.failures[url] ?? review.failures.values.first {
+            VStack(alignment: .leading, spacing: 5) {
+                Label("有 \(review.failures.count) 项选片标记尚未保存", systemImage: "exclamationmark.triangle")
+                    .font(.callout.weight(.medium))
+                Text(reason).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("重新保存", action: review.retry)
+                    .accessibilityIdentifier("reviewRetry")
+            }
+        } else {
+            let message = review.isSaving ? "正在保存选片标记…" : "标记保存在应用容器的 XMP 边车中，不改动原图。"
+            Text(review.isLoading ? "正在读取选片标记…" : message)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 }
