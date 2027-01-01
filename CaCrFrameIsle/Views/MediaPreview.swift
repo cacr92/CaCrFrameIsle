@@ -89,6 +89,10 @@ struct MediaPreview: View {
     @State private var loadedLimit = 0
     @Environment(\.displayScale) private var displayScale
 
+    private var decodeOwner: ObjectIdentifier {
+        browser.map(ObjectIdentifier.init) ?? ObjectIdentifier(controls)
+    }
+
     private var originalSize: CGSize? {
         guard let width = details?.width, let height = details?.height else { return nil }
         return CGSize(width: width, height: height)
@@ -305,8 +309,8 @@ extension MediaPreview {
         do {
             try await Task.sleep(for: PhotoDecoder.settlingTime)
             let result = try await file.loadPreview(
-                decoder: decoder, maxPixel: limit, cloud: item.cloud, expected: version, probe: probe,
-                rawUpgrade: true)
+                decoder: decoder, maxPixel: limit, owner: decodeOwner, cloud: item.cloud,
+                expected: version, probe: probe, rawUpgrade: true)
             try Task.checkCancellation()
             guard controls.pixelLimit == limit, self.file === file,
                 result.details.width == details?.width, result.details.height == details?.height,
@@ -339,8 +343,8 @@ extension MediaPreview {
                 result = cached
             } else {
                 result = try await source.loadPreview(
-                    decoder: decoder, maxPixel: limit, viewportPixels: viewportPixels, cloud: item.cloud,
-                    probe: probe)
+                    decoder: decoder, maxPixel: limit, viewportPixels: viewportPixels, owner: decodeOwner,
+                    cloud: item.cloud, probe: probe)
             }
             try Task.checkCancellation()
             details = result.details

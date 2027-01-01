@@ -1,6 +1,7 @@
 import Foundation
 import ImageIO
 import os
+import SwiftUI
 import UniformTypeIdentifiers
 import Testing
 @testable import CaCrFrameIsle
@@ -25,6 +26,48 @@ private actor DecodeGate {
     nonisolated func release() { signal.continuation.finish() }
 }
 
+extension ViewerTests {
+    @Test func busyDecoderDisplaysTheFirstPhotoInBothWindows() async throws {
+        let decoder = PhotoDecoder()
+        let gate = DecodeGate()
+        defer { gate.release() }
+        let blocker = Task { try await decoder.run { await gate.hold($0) } }
+        try await gate.waitForEntry()
+        let first = try ViewerFixtures.file("01-photo.png")
+        let second = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).jpg")
+        defer { try? FileManager.default.removeItem(at: second) }
+        try writeJPEG(to: second, width: 256)
+        func preview(_ url: URL) -> MediaPreview {
+            MediaPreview(
+                item: MediaItem(url: url, kind: .photo, folderAccess: nil), decoder: decoder,
+                showInfo: .constant(false), browser: BrowserModel())
+        }
+        func waitForWindows(_ count: Int) async throws {
+            let deadline = ContinuousClock.now + .seconds(4)
+            while await decoder.waitingCount < count && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(await decoder.waitingCount == count)
+        }
+        let size = NSSize(width: 640, height: 410)
+        try await withHostedWindow(preview(first), size: size) { leftWindow, leftHost in
+            leftHost.layoutSubtreeIfNeeded()
+            try await waitForWindows(1)
+            try await withHostedWindow(preview(second), size: size) { rightWindow, rightHost in
+                rightHost.layoutSubtreeIfNeeded()
+                try await waitForWindows(2)
+                gate.release()
+                _ = try await blocker.value
+                let right = try await renderedPhoto(in: rightHost, window: rightWindow)
+                #expect(right.source?.width == 256)
+                let left = try await renderedPhoto(in: leftHost, window: leftWindow)
+                #expect(left.source?.width == 128)
+            }
+        }
+        #expect(await decoder.idle)
+    }
+}
+
 extension PreviewTests {
     @Test func cancelledDecoderAllowsOnlyOneBoundedFirstPass() async throws {
         let decoder = PhotoDecoder()
@@ -36,23 +79,28 @@ extension PreviewTests {
         }
         let first = Task { try await decoder.run { await old.hold($0) } }
         try await old.waitForEntry()
-        let second = Task { try await decoder.run(firstPass: true) { await next.hold($0) } }
+        // 另一个窗口先排队的高清升级必须等重型解码结束，也不能堵住受限首图。
+        let other = Task { try await decoder.run(owner: ObjectIdentifier(old)) { $0 } }
         try await waitForRequest(decoder)
+        let second = Task { try await decoder.run(firstPass: true) { await next.hold($0) } }
+        try await waitForRequest(decoder, count: 2)
         first.cancel()
         try await next.waitForEntry()
+        #expect(await decoder.waitingCount == 1)
         second.cancel()
         let newest = DecodeGate()
         defer { newest.release() }
         let third = Task { try await decoder.run(firstPass: true) { await newest.hold($0) } }
-        try await waitForRequest(decoder)
+        try await waitForRequest(decoder, count: 2)
         next.release()
         try await newest.waitForEntry()
         newest.release()
         let ceiling = try await third.value
         #expect(ceiling == MediaFile.minimumPreviewLimit)
         let upgrade = Task { try await decoder.run { $0 } }
-        try await waitForRequest(decoder)
+        try await waitForRequest(decoder, count: 2)
         old.release()
+        #expect(try await other.value == MediaFile.previewLimit)
         #expect(try await upgrade.value == MediaFile.previewLimit)
         await #expect(throws: CancellationError.self) { try await first.value }
         await #expect(throws: CancellationError.self) { try await second.value }
@@ -70,15 +118,31 @@ extension PreviewTests {
         queued.cancel()
         await #expect(throws: CancellationError.self) { try await queued.value }
         #expect(await !decoder.hasWaiter)
+
+        // 同窗换图再取消，另一窗口仍应保有先前排队的许可。
+        let left = ObjectIdentifier(gate)
+        let right = ObjectIdentifier(decoder)
+        let obsolete = Task { try await decoder.run(firstPass: true, owner: left) { $0 } }
+        try await waitForRequest(decoder)
+        let other = Task { try await decoder.run(firstPass: true, owner: right) { $0 } }
+        try await waitForRequest(decoder, count: 2)
+        let replacement = Task { try await decoder.run(owner: left) { $0 } }
+        await #expect(throws: CancellationError.self) { try await obsolete.value }
+        #expect(await decoder.waitingCount == 2)
+        replacement.cancel()
+        await #expect(throws: CancellationError.self) { try await replacement.value }
+        #expect(await decoder.waitingCount == 1)
         gate.release()
         #expect(try await first.value == MediaFile.previewLimit)
+        #expect(try await other.value == MediaFile.previewLimit)
+        #expect(await decoder.idle)
         #expect(try await decoder.run(firstPass: true) { $0 } == MediaFile.previewLimit)
     }
 
-    private func waitForRequest(_ decoder: PhotoDecoder) async throws {
+    private func waitForRequest(_ decoder: PhotoDecoder, count: Int = 1) async throws {
         let deadline = ContinuousClock.now + .seconds(4)
-        while await !decoder.hasWaiter && ContinuousClock.now < deadline { await Task.yield() }
-        try #require(await decoder.hasWaiter)
+        while await decoder.waitingCount < count && ContinuousClock.now < deadline { await Task.yield() }
+        try #require(await decoder.waitingCount == count)
     }
 }
 

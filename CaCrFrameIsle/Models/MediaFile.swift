@@ -13,14 +13,16 @@ actor PhotoDecoder {
     private var cancelled: Set<UUID> = []
     private struct Request {
         let id: UUID
+        let owner: ObjectIdentifier?
         let firstPass: Bool
         let permit: CheckedContinuation<Int, Error>
     }
-    private var waiting: Request?
-    var idle: Bool { active.isEmpty && waiting == nil }
+    private var waiting: [Request] = []
+    var idle: Bool { active.isEmpty && waiting.isEmpty }
 
     #if DEBUG
-        var hasWaiter: Bool { waiting != nil }
+        var hasWaiter: Bool { !waiting.isEmpty }
+        var waitingCount: Int { waiting.count }
     #endif
 
     func firstPassLimit(for url: URL, at now: ContinuousClock.Instant = .now) -> Int {
@@ -33,14 +35,21 @@ actor PhotoDecoder {
     }
 
     func run<Value: Sendable>(
-        firstPass: Bool = false, _ decode: @Sendable (Int) async throws -> Value
+        firstPass: Bool = false, owner: ObjectIdentifier? = nil,
+        _ decode: @Sendable (Int) async throws -> Value
     ) async throws -> Value {
         let id = UUID()
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             let limit: Int = try await withCheckedThrowingContinuation { permit in
-                waiting?.permit.resume(throwing: CancellationError())
-                waiting = Request(id: id, firstPass: firstPass, permit: permit)
+                let request = Request(id: id, owner: owner, firstPass: firstPass, permit: permit)
+                // 同一窗口只保留最新请求，不占用或取消其他窗口的排队位置。
+                if let index = waiting.firstIndex(where: { $0.owner == owner }) {
+                    waiting[index].permit.resume(throwing: CancellationError())
+                    waiting[index] = request
+                } else {
+                    waiting.append(request)
+                }
                 grantIfAvailable()
             }
             defer {
@@ -58,18 +67,18 @@ actor PhotoDecoder {
     }
 
     private func grantIfAvailable() {
-        guard let request = waiting else { return }
         let limited = !active.isEmpty
-        guard !limited || (request.firstPass && active.count == 1 && active == cancelled) else { return }
-        waiting = nil
+        guard !limited || (active.count == 1 && active == cancelled),
+            let index = waiting.firstIndex(where: { !limited || $0.firstPass })
+        else { return }
+        let request = waiting.remove(at: index)
         active.insert(request.id)
         request.permit.resume(returning: limited ? MediaFile.minimumPreviewLimit : MediaFile.previewLimit)
     }
 
     private func cancel(_ id: UUID) {
-        if waiting?.id == id {
-            waiting?.permit.resume(throwing: CancellationError())
-            waiting = nil
+        if let index = waiting.firstIndex(where: { $0.id == id }) {
+            waiting.remove(at: index).permit.resume(throwing: CancellationError())
         } else if active.contains(id) {
             cancelled.insert(id)
             grantIfAvailable()
@@ -331,7 +340,7 @@ extension MediaFile {
 
     func loadPreview(
         decoder: PhotoDecoder = PhotoDecoder(), maxPixel: Int = MediaFile.previewLimit,
-        viewportPixels: CGSize? = nil, cloud: CloudState = .local,
+        viewportPixels: CGSize? = nil, owner: ObjectIdentifier? = nil, cloud: CloudState = .local,
         expected: MediaItem.PreviewID? = nil, probe: @escaping Probe = MediaFile.localSize,
         rawUpgrade: Bool = false,
         recheck: @Sendable (URL) -> CloudState = CloudState.readStatus
@@ -362,7 +371,7 @@ extension MediaFile {
         // 首张预览可能晚于目录扫描。后续升级只能继续解码这次实际打开的版本。
         details.photoVersion = version
         let metadata = details
-        return try await decoder.run(firstPass: viewportPixels != nil) { ceiling in
+        return try await decoder.run(firstPass: viewportPixels != nil, owner: owner) { ceiling in
             // 等待解码期间，文件提供商可能已移除本机副本。
             let verify = (expected ?? version).checking(probe)
             _ = try verify(self.url)
