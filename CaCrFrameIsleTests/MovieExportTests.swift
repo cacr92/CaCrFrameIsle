@@ -200,7 +200,7 @@ struct MovieExportTests {
     }
 
     @MainActor @Test func exportFrameWritesContainerPNGAndKeepsSourceUntouched() async throws {
-        let sourceURL = try ViewerTests().filmURL("Tracks", "mp4")
+        let sourceURL = try ViewerTests().filmURL("UHD", "mp4")
         let original = try Data(contentsOf: sourceURL)
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let output = root.appending(path: "Exports")
@@ -214,9 +214,34 @@ struct MovieExportTests {
         let source = try #require(CGImageSourceCreateWithURL(exported as CFURL, nil))
         let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
         #expect(max(image.width, image.height) == 512)
+        #expect(image.width == 512 && image.height == 288)
         #expect(try Data(contentsOf: sourceURL) == original)
         #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["Exports"])
         #expect(try FileManager.default.contentsOfDirectory(atPath: output.path).count == 1)
+    }
+
+    @MainActor @Test func exportKeepsSmallSourcePixelsWithoutChangingCoverSize() async throws {
+        let url = try ViewerTests().filmURL("Tracks", "mp4")
+        let original = try Data(contentsOf: url)
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let movie = MovieSource(
+            asset: AVURLAsset(url: url), file: MediaFile(url), folder: nil, native: true, length: 12)
+        let native = await MovieFrameExporter.export(
+            source: movie, time: 1, preferNative: true, directory: directory)
+        let capped = await MovieFrameExporter.export(
+            source: movie, time: 1, maxPixel: 512, directory: directory)
+        let standard = await MovieFrameExporter.export(source: movie, time: 1, directory: directory)
+        for output in [native, capped, standard] {
+            let file = try #require(output)
+            let source = try #require(CGImageSourceCreateWithURL(file as CFURL, nil))
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            #expect(image.width == 160)
+            #expect(image.height == 90)
+        }
+        let cover = try #require(await MovieStills.shared.sample(url, version: nil)?.image)
+        #expect(cover.width == 256 && cover.height == 144)
+        #expect(try Data(contentsOf: url) == original)
     }
 
     @MainActor @Test func exportRejectsInvalidRequestsAndCancellation() async throws {

@@ -30,12 +30,15 @@ static CGImageRef FICopyPixels(mpv_node result, int maxPixel) CF_RETURNS_RETAINE
     return image;
 }
 
-static BOOL FIPrepareProbe(mpv_handle *handle, double seconds, int maxPixel) {
+static BOOL FIPrepareProbe(mpv_handle *handle, double seconds, int maxPixel, BOOL exporting) {
     if (!FIConfigureLocal(handle)) return NO;
+    // 封面和时间轴小图仍填满预览档位。导出时只缩小超过上限的源帧。
+    char bounds[64] = {0};
+    snprintf(bounds, sizeof(bounds), exporting ? "w='min(iw,%d)':h='min(ih,%d)'" : "w=%d:h=%d",
+        maxPixel, maxPixel);
     char filter[160] = {0};
     snprintf(filter, sizeof(filter),
-        "lavfi=[scale=w=%d:h=%d:force_original_aspect_ratio=decrease:force_divisible_by=2]",
-        maxPixel, maxPixel);
+        "lavfi=[scale=%s:force_original_aspect_ratio=decrease:force_divisible_by=2]", bounds);
     const char *settings[][2] = {
         {"vo","null"}, {"ao","null"}, {"audio","no"}, {"sub","no"}, {"hwdec","no"},
         {"vd-lavc-threads","1"}, {"demuxer-max-bytes","2MiB"}, {"demuxer-max-back-bytes","0"},
@@ -49,7 +52,7 @@ static BOOL FIPrepareProbe(mpv_handle *handle, double seconds, int maxPixel) {
     return fi.set_option_string(handle, "start", start) >= 0 && fi.initialize(handle) >= 0;
 }
 
-static CGImageRef FICopyMovieFrameLimited(NSURL *url, double seconds, int maxPixel,
+static CGImageRef FICopyMovieFrameLimited(NSURL *url, double seconds, int maxPixel, BOOL exporting,
     NSProgress *cancel, double *duration) CF_RETURNS_RETAINED {
     if (!url.isFileURL || !isfinite(seconds) || maxPixel < 1 || cancel.cancelled || !FIOpenLibrary()) return NULL;
     mpv_handle *handle = fi.create();
@@ -57,7 +60,7 @@ static CGImageRef FICopyMovieFrameLimited(NSURL *url, double seconds, int maxPix
     CGImageRef image = NULL;
     const char *load[] = {"loadfile", url.path.UTF8String, NULL};
     CFTimeInterval deadline = CACurrentMediaTime() + 3;
-    if (FIPrepareProbe(handle, seconds, maxPixel) && fi.command_async(handle, 0, load) >= 0) {
+    if (FIPrepareProbe(handle, seconds, maxPixel, exporting) && fi.command_async(handle, 0, load) >= 0) {
         while (!cancel.cancelled && CACurrentMediaTime() < deadline) {
             mpv_event *event = fi.wait_event(handle, 0.05);
             if (event->event_id == MPV_EVENT_END_FILE || event->event_id == MPV_EVENT_SHUTDOWN) break;
@@ -77,10 +80,10 @@ static CGImageRef FICopyMovieFrameLimited(NSURL *url, double seconds, int maxPix
 }
 
 CGImageRef FICopyMovieFrame(NSURL *url, double seconds, NSProgress *cancel, double *duration) {
-    return FICopyMovieFrameLimited(url, seconds, 256, cancel, duration);
+    return FICopyMovieFrameLimited(url, seconds, 256, NO, cancel, duration);
 }
 
 CGImageRef FICopyMovieExportFrame(NSURL *url, double seconds, int maxPixel, NSProgress *cancel, double *duration) {
     if (maxPixel > 8192) maxPixel = 8192;
-    return FICopyMovieFrameLimited(url, seconds, maxPixel, cancel, duration);
+    return FICopyMovieFrameLimited(url, seconds, maxPixel, YES, cancel, duration);
 }
