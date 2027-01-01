@@ -290,6 +290,28 @@ extension MovieQueueTests {
         #expect(result.items.first?.kind == .movie)
     }
 
+    @Test func transportStreamProbeChecksOnlyAvailableSyncBytes() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(
+            path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var packets = Data(count: 564)
+        for offset in [0, 188, 376] { packets[offset] = 0x47 }
+        for length in [0, 187, 188, 189, 375, 376, 377, 564] {
+            let url = folder.appending(path: "\(length).ts")
+            try packets.prefix(length).write(to: url)
+            let expected: MediaKind? = length > 188 ? .movie : nil
+            #expect(MediaLibrary.inspect(url, folder: nil)?.kind == expected, "读取 \(length) 字节")
+        }
+        for offset in [0, 188, 376] {
+            var invalid = packets
+            invalid[offset] = 0
+            try invalid.write(to: folder.appending(path: "bad-\(offset).ts"))
+        }
+        let library = try await MediaLibrary.read([folder])
+        #expect(library.items.map(\.name) == ["189.ts", "375.ts", "376.ts", "377.ts", "564.ts"])
+    }
+
     @Test func automaticRoutingEffectsAndSubtitleInputValidation() async throws {
         let root = FileManager.default.temporaryDirectory
         for ext in MovieEngine.extraTypes {

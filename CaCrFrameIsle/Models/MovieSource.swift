@@ -18,12 +18,16 @@ enum MovieEngine: String, CaseIterable {
 
     // 系统把 .ts 统一映射为 MPEG-TS，文本源码需要按同步字节确认，避免误收 TypeScript 文件。
     private static func isTransportStream(_ url: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        let packetSize = 188
+        guard (try? MediaFile.localSize(url)) != nil,
+            let handle = try? FileHandle(forReadingFrom: url)
+        else { return false }
         defer { try? handle.close() }
-        guard let data = try? handle.read(upToCount: 377), data.count >= 188 else { return false }
-        let bytes = [UInt8](data)
-        guard bytes[0] == 0x47, bytes[188] == 0x47 else { return false }
-        return bytes.count < 376 || bytes[376] == 0x47
+        // 至少读到第二个同步字节。写入中或短读时，仅检查实际返回的包头。
+        guard let data = try? handle.read(upToCount: 2 * packetSize + 1), data.count > packetSize else {
+            return false
+        }
+        return stride(from: data.startIndex, to: data.endIndex, by: packetSize).allSatisfy { data[$0] == 0x47 }
     }
 
     static func prefersMPV(_ url: URL) -> Bool {
