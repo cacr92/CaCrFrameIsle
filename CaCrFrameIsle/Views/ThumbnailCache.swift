@@ -45,14 +45,14 @@ final class ThumbnailCache {
     }
 
     private var pending: [Key: Flight] = [:]
-    private var images: [Key: CGImage] = [:]
+    private var images: [Key: CachedPixels] = [:]
     private var order: [Key] = []
     private var bytes = 0
     private let byteLimit: Int
     private var generation: UInt = 0
     private var canStore = true
     private var observer: PressureObserver?
-    private var budgetToken: UUID?
+    private var subscription: DecodeMemory.Subscription?
 
     #if DEBUG
         var subscriberCount: Int { pending.values.reduce(0) { $0 + $1.clients.count } }
@@ -94,27 +94,19 @@ final class ThumbnailCache {
         let memory = memory ?? .shared
         self.memory = memory
         prefetch = PhotoPrefetch(memory: memory)
-        budgetToken = memory.observe { [weak self] in self?.clearForBudget() }
-    }
-
-    deinit {
-        guard let token = budgetToken else { return }
-        let memory = self.memory
-        Task { @MainActor in memory.unregister(token) }
+        subscription = DecodeMemory.Subscription(memory) { [weak self] in self?.clearForBudget() }
     }
 
     private func clearForBudget() {
-        let released = bytes
         images.removeAll()
         order.removeAll()
         bytes = 0
-        memory.release(released)
     }
 
     /// 预览只借用已有小图，不改变淘汰顺序，不触发生成或访问云端文件。
     func cachedPhoto(for item: MediaItem, scale: CGFloat) -> CGImage? {
         guard item.kind == .photo, item.cloud == .local else { return nil }
-        return images[Key(item, ThumbnailRequest(url: item.url, scale: scale))]
+        return images[Key(item, ThumbnailRequest(url: item.url, scale: scale))]?.image
     }
 
     func image(
@@ -126,7 +118,7 @@ final class ThumbnailCache {
         guard item.cloud == .local else { return await generate() }
         if observer == nil { observer = PressureObserver(cache: self) }
         let key = Key(item, request)
-        if let image = images[key] {
+        if let image = images[key]?.image {
             order.removeAll { $0 == key }
             order.append(key)
             return image
@@ -168,18 +160,13 @@ final class ThumbnailCache {
     private func store(_ image: CGImage, for key: Key, ticket: UInt?) {
         // 压力发生前和压力期间的请求仍交付给订阅者，恢复正常后也不能回填。
         guard ticket == generation else { return }
-        let (cost, overflow) = image.bytesPerRow.multipliedReportingOverflow(by: image.height)
-        guard !overflow, cost > 0, cost <= byteLimit, memory.reserve(cost) else { return }
-        while bytes > byteLimit - cost || order.count >= 96 {
-            if let old = images.removeValue(forKey: order.removeFirst()) {
-                let oldCost = old.bytesPerRow * old.height
-                bytes -= oldCost
-                memory.release(oldCost)
-            }
+        guard let pixels = CachedPixels(image, limit: byteLimit, memory: memory) else { return }
+        while bytes > byteLimit - pixels.cost || order.count >= 96 {
+            if let old = images.removeValue(forKey: order.removeFirst()) { bytes -= old.cost }
         }
-        images[key] = image
+        images[key] = pixels
         order.append(key)
-        bytes += cost
+        bytes += pixels.cost
     }
 }
 

@@ -12,11 +12,6 @@ actor PhotoTileSource {
         let row: Int
     }
 
-    private struct Entry {
-        let image: CGImage
-        let cost: Int
-    }
-
     nonisolated let pixelSize: CGSize
     private let file: MediaFile
     private let expected: MediaItem.PreviewID?
@@ -27,20 +22,31 @@ actor PhotoTileSource {
     private let pixelHeight: Int
     private var image: CIImage?
     private var failed = false
-    private var cache: [Key: Entry] = [:]
+    private var cache: [Key: CachedPixels] = [:]
+    private var pending: [Key: Task<CachedPixels?, Never>] = [:]
+    private var generation: UInt = 0
     private var order: [Key] = []
     private var bytes = 0
-    private let budgetToken = UUID()
-    private var registered = false
+    private let memory: DecodeMemory?
+    private var subscription: DecodeMemory.Subscription?
 
     #if DEBUG
         private(set) var renderedTileCount = 0
         private(set) var cacheHitCount = 0
         var cachedTileCount: Int { cache.count }
         var cachedBytes: Int { bytes }
+        var pendingCount: Int { pending.count }
+
+        func tile(column: Int, row: Int) async -> CGImage? {
+            await displayTile(column: column, row: row)?.image
+        }
     #endif
 
-    init(file: MediaFile, expected: MediaItem.PreviewID?, pixelSize: CGSize, orientation: Int = 1) {
+    init(
+        file: MediaFile, expected: MediaItem.PreviewID?, pixelSize: CGSize, orientation: Int = 1,
+        memory: DecodeMemory? = nil
+    ) {
+        self.memory = memory
         self.file = file
         self.expected = expected
         self.orientation = orientation
@@ -64,10 +70,20 @@ actor PhotoTileSource {
             orientation: details.orientation)
     }
 
-    /// 返回按显示方向转正后的原始像素瓦片。出界、文件变化或解码失败时返回 nil，由调用方保留预览。
-    func tile(column: Int, row: Int) async -> CGImage? {
-        guard !Task.isCancelled, pixelWidth > 0, pixelHeight > 0, column >= 0, row >= 0 else { return nil }
-        await registerBudget()
+    /// 视口与缓存持有同一份像素，避免驱逐缓存时提前归还正在显示的额度。
+    func displayTile(column: Int, row: Int) async -> CachedPixels? {
+        guard !Task.isCancelled, column >= 0, row >= 0,
+            pixelWidth > 0, pixelHeight > 0,
+            column <= (pixelWidth - 1) / Self.tileSize, row <= (pixelHeight - 1) / Self.tileSize
+        else { return nil }
+        let ticket = generation
+        if subscription == nil {
+            let token = await DecodeMemory.Subscription(memory) { [weak self] in
+                Task { await self?.clearCache() }
+            }
+            if subscription == nil { subscription = token }
+        }
+        guard !Task.isCancelled, generation == ticket else { return nil }
         let key = Key(column: column, row: row)
         if let hit = cache[key] {
             order.removeAll { $0 == key }
@@ -75,33 +91,39 @@ actor PhotoTileSource {
             #if DEBUG
                 cacheHitCount += 1
             #endif
-            return hit.image
+            return hit
         }
+        guard let request = tileRequest(for: key) else { return nil }
+        let result = await request.value
+        guard generation == ticket else { return nil }
+        if pending[key] == request { pending[key] = nil }
+        guard !Task.isCancelled, let result else { return nil }
+        if let hit = cache[key] { return hit }
+        store(result, for: key)
+        return result
+    }
+
+    private func tileRequest(for key: Key) -> Task<CachedPixels?, Never>? {
+        if let existing = pending[key] { return existing }
         guard let tile = render(key) else { return nil }
-        await store(tile, for: key)
         #if DEBUG
             renderedTileCount += 1
         #endif
-        return tile
-    }
-
-    private func registerBudget() async {
-        guard !registered else { return }
-        registered = true
-        let token = budgetToken
-        await DecodeMemory.shared.observe(token: token) { [weak self] in
-            guard let self else { return }
-            Task { await self.clearCache() }
+        let request = Task<CachedPixels?, Never> { @MainActor [memory] in
+            guard !Task.isCancelled else { return nil }
+            return CachedPixels(tile, limit: Self.byteLimit, memory: memory)
         }
+        pending[key] = request
+        return request
     }
 
-    func clearCache() async {
-        let released = bytes
-        guard released > 0 || !cache.isEmpty else { return }
+    func clearCache() {
+        generation &+= 1
+        for request in pending.values { request.cancel() }
+        pending.removeAll()
         cache.removeAll()
         order.removeAll()
         bytes = 0
-        await DecodeMemory.shared.release(released)
     }
 
     private func prepare() -> CIImage? {
@@ -156,20 +178,16 @@ actor PhotoTileSource {
             image, from: clipped, colorSpace: displaySpace, extended: extendedOutput)
     }
 
-    private func store(_ image: CGImage, for key: Key) async {
-        let (cost, overflow) = image.bytesPerRow.multipliedReportingOverflow(by: image.height)
-        guard !overflow, cost > 0, cost <= Self.byteLimit,
-            await DecodeMemory.shared.reserve(cost)
-        else { return }
+    private func store(_ pixels: CachedPixels, for key: Key) {
+        let cost = pixels.cost
         while bytes > Self.byteLimit - cost || order.count >= 128 {
             guard !order.isEmpty else { break }
             let old = order.removeFirst()
             if let entry = cache.removeValue(forKey: old) {
                 bytes -= entry.cost
-                await DecodeMemory.shared.release(entry.cost)
             }
         }
-        cache[key] = Entry(image: image, cost: cost)
+        cache[key] = pixels
         order.append(key)
         bytes += cost
     }

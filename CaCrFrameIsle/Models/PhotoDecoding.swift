@@ -2,13 +2,13 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// 窗口只保留一张相邻 JPEG 的首屏预览。准备期间不排入前台解码队列，也不持有完成后的目录授权。
+/// 窗口保留相邻 JPEG 的首屏预览。准备期间不排入前台解码队列，也不持有完成后的目录授权。
 @MainActor
 final class PhotoPrefetch {
     private(set) var target: MediaItem.PreviewID?
     private var targets: Set<MediaItem.PreviewID> = []
-    private var ready: [MediaItem.PreviewID: MediaFile.Loaded] = [:]
-    private var charged: [MediaItem.PreviewID: Int] = [:]
+    private var ready: [MediaItem.PreviewID: (loaded: MediaFile.Loaded, pixels: CachedPixels)] = [:]
+    private var subscription: DecodeMemory.Subscription?
     private var generation: UInt = 0
     private var busy = false
     private let memory: DecodeMemory
@@ -17,18 +17,14 @@ final class PhotoPrefetch {
 
     init(memory: DecodeMemory? = nil) {
         self.memory = memory ?? .shared
+        subscription = DecodeMemory.Subscription(memory) { [weak self] in self?.ready.removeAll() }
     }
 
     func reset() {
         generation &+= 1
         target = nil
         targets.removeAll()
-        for key in Array(ready.keys) { release(key) }
-    }
-
-    private func release(_ key: MediaItem.PreviewID) {
-        ready.removeValue(forKey: key)
-        if let cost = charged.removeValue(forKey: key) { memory.release(cost) }
+        ready.removeAll()
     }
 
     private func eligible(_ item: MediaItem) -> Bool {
@@ -57,7 +53,7 @@ final class PhotoPrefetch {
         }
         setNeighbors(around: next, in: items)
         let keep = targets.union([items[next].previewID])
-        for key in Array(ready.keys) where !keep.contains(key) { release(key) }
+        for key in Array(ready.keys) where !keep.contains(key) { ready[key] = nil }
         guard let previous, items.indices.contains(previous), abs(previous - next) == 1,
             items[previous].kind == .photo, items[next].kind == .photo, items[next].cloud == .local
         else { return }
@@ -82,15 +78,15 @@ final class PhotoPrefetch {
             max(image.width, image.height) <= MediaFile.minimumPreviewLimit,
             image.height > 0, image.bytesPerRow <= 4 * 1024 * 1024 / image.height
         else { return }
-        let (cost, overflow) = image.bytesPerRow.multipliedReportingOverflow(by: image.height)
-        guard !overflow, cost > 0, memory.reserve(cost) else { return }
-        ready[item.previewID] = loaded
-        charged[item.previewID] = cost
+        guard let pixels = CachedPixels(image, limit: 4 * 1024 * 1024, memory: memory) else { return }
+        ready[item.previewID] = (loaded, pixels)
     }
 
     func take(_ item: MediaItem, probe: @escaping MediaFile.Probe) async -> MediaFile.Loaded? {
-        guard let result = ready[item.previewID], result.details.photoVersion == item.previewID else { return nil }
-        release(item.previewID)
+        guard let result = ready[item.previewID]?.loaded, result.details.photoVersion == item.previewID else {
+            return nil
+        }
+        ready[item.previewID] = nil
         let ticket = generation
         guard await MediaFile.stillLocal(item, probe: probe), !Task.isCancelled, ticket == generation else {
             return nil

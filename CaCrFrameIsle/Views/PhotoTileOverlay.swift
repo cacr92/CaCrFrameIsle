@@ -13,7 +13,7 @@ final class PhotoTileOverlay: NSView {
     private weak var owner: PhotoScrollView?
     private let source: PhotoTileSource
     private let sourceID: ObjectIdentifier
-    private var tiles: [Key: CGImage] = [:]
+    private var tiles: [Key: CachedPixels] = [:]
     private var pending: Set<Key> = []
     private var tasks: [Key: Task<Void, Never>] = [:]
     private var generation = UUID()
@@ -106,7 +106,7 @@ final class PhotoTileOverlay: NSView {
         for key in desired where tiles[key] == nil && !pending.contains(key) {
             pending.insert(key)
             let task = Task { @MainActor [weak self] in
-                let image = await tileSource.tile(column: key.column, row: key.row)
+                let image = await tileSource.displayTile(column: key.column, row: key.row)
                 guard let self, self.generation == token, self.sourceID == tileSourceID,
                     !Task.isCancelled
                 else { return }
@@ -157,7 +157,7 @@ final class PhotoTileOverlay: NSView {
         context.translateBy(x: display.width / 2, y: display.height / 2)
         context.rotate(by: angle)
         context.translateBy(x: -imageSize.width / 2, y: -imageSize.height / 2)
-        for (key, image) in tiles {
+        for (key, pixels) in tiles {
             let originX = CGFloat(key.column) * tile
             let top = CGFloat(key.row) * tile
             let width = min(tile, imageSize.width - originX)
@@ -165,7 +165,7 @@ final class PhotoTileOverlay: NSView {
             guard width > 0, height > 0 else { continue }
             let rect = CGRect(
                 x: originX, y: imageSize.height - top - height, width: width, height: height)
-            context.draw(image, in: rect)
+            context.draw(pixels.image, in: rect)
         }
         context.restoreGState()
     }
