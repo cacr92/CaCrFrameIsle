@@ -40,15 +40,3 @@ enum MediaSortOrder: String, CaseIterable, Sendable {
         return order == .orderedAscending
     }
 }
-
-extension BrowserModel {
-    var sortOrder: MediaSortOrder {
-        get { sort }
-        set {
-            guard newValue != sort else { return }
-            sort = newValue
-            sortExplicit = true
-            if library != nil { refilter(remembered: selected?.url) }
-        }
-    }
-}

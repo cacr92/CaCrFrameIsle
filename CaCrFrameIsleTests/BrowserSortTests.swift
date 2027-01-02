@@ -1,9 +1,61 @@
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import CaCrFrameIsle
 
 struct BrowserSortTests {
+    @MainActor @Test func firstNameSortCombinesFoldersAndSurvivesRefresh() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try ViewerFixtures.file("01-photo.png")
+        let paths = ["景10.png", "A/景2.png", "B/景2.png"]
+        let files = paths.map { root.appending(path: $0) }
+        for url in files {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: source, to: url)
+        }
+        let snapshot = try await MediaLibrary.read([root])
+        let browser = BrowserModel()
+        let other = BrowserModel()
+        browser.display(snapshot, selecting: files[2])
+        other.display(snapshot)
+        try #require(browser.visible.map(\.url) == files && browser.selected?.url == files[2])
+        #expect(browser.sortOrder == nil)
+        browser.sortOrder = .name
+        #expect(browser.visible.map(\.url) == [files[1], files[2], files[0]])
+        #expect(browser.selected?.url == files[2] && browser.index == 1)
+        #expect(other.visible.map(\.url) == files)
+        browser.query = "景2"
+        #expect(browser.visible.map(\.url) == [files[1], files[2]])
+        browser.clearFilters()
+        #expect(browser.visible.map(\.url) == [files[1], files[2], files[0]])
+        let first = root.appending(path: "B/景1.png")
+        try FileManager.default.copyItem(at: source, to: first)
+        browser.display(try await MediaLibrary.read([root], refreshing: snapshot))
+        #expect(browser.visible.map(\.url) == [first, files[1], files[2], files[0]])
+        #expect(browser.selected?.url == files[2])
+        browser.sortOrder = nil
+        #expect(browser.visible.map(\.url) == [files[0], files[1], first, files[2]])
+        #expect(browser.selected?.url == files[2] && browser.index == 3)
+    }
+
+    @MainActor @Test func choosingNameBeforeOpeningAndClearingWithNoMatches() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let urls = ["10.png", "1.png"].map { root.appending(path: $0) }
+        let items = urls.map { MediaItem(url: $0, kind: .photo, folderAccess: nil) }
+        let browser = BrowserModel()
+        browser.sortOrder = .name
+        browser.display(MediaLibrary(id: UUID(), items: items, folder: nil))
+        #expect(browser.visible.map(\.url) == Array(urls.reversed()))
+        browser.query = "没有匹配"
+        browser.sortOrder = nil
+        #expect(browser.visible.isEmpty && browser.selected == nil)
+        browser.clearFilters()
+        #expect(browser.visible.map(\.url) == urls && browser.selected?.url == urls[0])
+    }
+
     @MainActor @Test func sortOrdersReorderVisibleAndPreserveSelection() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -52,5 +104,30 @@ struct BrowserSortTests {
     @Test func sortOrderValuesAreStable() {
         #expect(
             MediaSortOrder.allCases.map(\.rawValue) == ["名称", "最近修改", "最早修改", "最大文件", "最小文件"])
+    }
+}
+
+extension ViewerTests {
+    @Test func firstNameSortUpdatesFilmstripWithoutChangingSelection() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sample = try ViewerFixtures.file("01-photo.png")
+        let files = ["海岸10.png", "海岸2.png", "海岸1.png"].map { root.appending(path: $0) }
+        for url in files { try FileManager.default.copyItem(at: sample, to: url) }
+        let browser = BrowserModel()
+        browser.display(try await MediaLibrary.read(files))
+        try #require(browser.visible.map(\.url) == files)
+        let strip = MediaStrip(browser: browser, thumbnails: browser.thumbnails)
+        try await withHostedWindow(
+            strip, size: NSSize(width: 700, height: 160), appearance: .aqua
+        ) { _, host in
+            _ = try await rendered(NSSearchField.self, in: host)
+            browser.sortOrder = .name
+            try await Task.sleep(for: .milliseconds(450))
+            try recordLayout(host, name: "FirstNameSort.png")
+            #expect(browser.visible.map(\.url) == Array(files.reversed()))
+            #expect(browser.index == 2 && browser.selected?.url == files[0])
+        }
     }
 }

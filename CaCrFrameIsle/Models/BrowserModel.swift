@@ -13,8 +13,13 @@ final class BrowserModel {
     let review: ReviewMarksStore
     var stripLayout = BrowserLayoutMode.filmstrip
     var stripHeight: CGFloat = 96
-    @ObservationIgnored var sort = MediaSortOrder.name
-    @ObservationIgnored var sortExplicit = false
+    // 未指定排序时沿用目录遍历顺序，单独打开多个文件则保留传入顺序。
+    var sortOrder: MediaSortOrder? {
+        didSet {
+            guard sortOrder != oldValue, library != nil else { return }
+            refilter(remembered: selected?.url)
+        }
+    }
 
     init(
         folders: FolderCatalog = FolderCatalog(), history: MovieHistory = MovieHistory(),
@@ -259,7 +264,7 @@ final class BrowserModel {
             library = result
             movies.cancelAutoplay()
             let source = branch.map { Array(result.items[$0.range]) } ?? result.items
-            visible = sortExplicit ? sort.sorted(source) : source
+            visible = sortOrder?.sorted(source) ?? source
             index = url.flatMap { url in visible.firstIndex { $0.url == url } } ?? visible.indices.first
         }
     }
@@ -364,7 +369,7 @@ extension BrowserModel {
             if changed { paging.reset() }
             if previous == nil || changed { movies.cancelAutoplay() }
         }
-        visible = sortExplicit ? sort.sorted(matches) : matches
+        visible = sortOrder?.sorted(matches) ?? matches
         if let match = visible.firstIndex(where: { $0.id == selection?.id }) {
             index = match
         } else if let remembered, let position = visible.firstIndex(where: { $0.url == remembered }) {

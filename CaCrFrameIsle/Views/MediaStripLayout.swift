@@ -17,17 +17,10 @@ extension MediaStrip {
                     }
                 }
             }
-            Menu("排序：\(browser.sortOrder.rawValue)") {
+            Menu("排序：\(browser.sortOrder?.rawValue ?? "原始顺序")") {
+                sortButton(nil)
                 ForEach(MediaSortOrder.allCases, id: \.self) { order in
-                    Button {
-                        browser.sortOrder = order
-                    } label: {
-                        if browser.sortOrder == order {
-                            Label(order.rawValue, systemImage: "checkmark")
-                        } else {
-                            Text(order.rawValue)
-                        }
-                    }
+                    sortButton(order)
                 }
             }
             Menu("评分与标记筛选") {
@@ -60,6 +53,19 @@ extension MediaStrip {
         .help("浏览布局、排序与筛选")
         .accessibilityLabel("浏览选项")
         .accessibilityIdentifier("stripOptions")
+    }
+
+    private func sortButton(_ order: MediaSortOrder?) -> some View {
+        let title = order?.rawValue ?? "原始顺序"
+        return Button {
+            browser.sortOrder = order
+        } label: {
+            if browser.sortOrder == order {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
     }
 
     var resizeHandle: some View {
