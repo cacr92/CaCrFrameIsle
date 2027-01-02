@@ -73,14 +73,16 @@ enum FolderWatch {
         return "\(time)|\(values.values.fileSize ?? -1)|\(values.values.volumeIsLocal ?? false)"
     }
 
-    static func poll(
+    private static func poll(
         _ url: URL, interval: Duration, changed: @escaping @MainActor @Sendable () -> Void
     ) async throws {
         var previous = directoryStamp(url)
+        try Task.checkCancellation()
+        await changed()
         while !Task.isCancelled {
             try await Task.sleep(for: interval)
-            guard !Task.isCancelled else { return }
             let current = directoryStamp(url)
+            try Task.checkCancellation()
             guard current != previous else { continue }
             previous = current
             await changed()
@@ -129,17 +131,22 @@ enum FolderWatch {
             throw CocoaError(.fileReadUnknown)
         }
         // 建立监听后补扫一次，覆盖从打开目录到监听生效之间的变化。
-        await changed()
         if stream != nil {
+            await changed()
             try await consume(events.stream, changed: changed)
         } else {
-            // 网络卷或不支持 FSEvents 的卷退回目录时间戳轮询。
-            try await poll(access.url, interval: pollInterval, changed: changed)
+            // 轮询负责变化检测。时间戳暂时不可读时，仍以描述符的终止事件判断根目录失效。
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask { try await consume(events.stream, changed: nil) }
+                group.addTask { try await poll(access.url, interval: pollInterval, changed: changed) }
+                defer { group.cancelAll() }
+                _ = try await group.next()
+            }
         }
     }
 
     private static func consume(
-        _ events: AsyncStream<Bool>, changed: @escaping @MainActor @Sendable () -> Void
+        _ events: AsyncStream<Bool>, changed: (@MainActor @Sendable () -> Void)?
     ) async throws {
         var debounce: Task<Void, Never>?
         defer { debounce?.cancel() }
@@ -147,6 +154,7 @@ enum FolderWatch {
         for await available in events {
             try Task.checkCancellation()
             guard available else { throw CocoaError(.fileReadNoSuchFile) }
+            guard let changed else { continue }
             let now = ContinuousClock.now
             if let last = burst.deadline, last <= now {
                 // 边界处先让已到期的回调完成，不能被下一批的事件取消。
