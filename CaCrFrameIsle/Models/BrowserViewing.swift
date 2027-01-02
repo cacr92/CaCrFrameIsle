@@ -69,8 +69,8 @@ extension BrowserModel {
     }
 
     var canReloadPhoto: Bool {
-        guard let library, library.folder == nil, !library.combined, library.sources.isEmpty else { return false }
-        return selected?.kind == .photo
+        guard let library, library.folder == nil, !library.combined, let selected else { return false }
+        return selected.kind == .photo && selected.folderAccess == nil
     }
 
     func reloadPhoto() {
@@ -116,12 +116,9 @@ extension BrowserModel {
 }
 
 extension BrowserModel {
-    // 访达可能把一批同类项目逐个交给 onOpenURL。合并尚未完成的同类打开请求。
+    // 访达可能把同一批目录和文件逐个交给 onOpenURL。只合并本窗口尚未完成的外部请求。
     func openExternal(_ url: URL) {
-        var urls = [url]
-        if let request, request.external, request.urls.first?.hasDirectoryPath == url.hasDirectoryPath {
-            urls = request.urls + urls
-        }
+        let urls = if let request, request.external { request.urls + [url] } else { [url] }
         request = OpenRequest(urls: urls, external: true)
     }
 

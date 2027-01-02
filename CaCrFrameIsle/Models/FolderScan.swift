@@ -35,9 +35,19 @@ struct FolderScan: Sendable {
             if previous.combined { return try refresh(previous, known: known, bookmarks: bookmarks) }
             return try await refreshFolder(previous, urls: request.urls, automatic: request.automatic)
         }
+        if request.external, request.urls.count > 1 {
+            return try await readExternal(request.urls, known: known, bookmarks: bookmarks)
+        }
         if request.saved == nil && !request.directories && !isDirectory(request.urls.first) {
             return try await Self(library: MediaLibrary.read(request.urls))
         }
+        return try readFolders(request, known: known, bookmarks: bookmarks)
+    }
+
+    private static func readFolders(
+        _ request: BrowserModel.OpenRequest, known: [SavedFolder], bookmarks: FolderBookmarks,
+        includeHistory: Bool = true
+    ) throws -> Self {
         let byPath = request.urls.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: known.map { ($0.path, $0) })
         var picked: [String: URL] = [:]
         var targets = request.saved ?? []
@@ -50,7 +60,7 @@ struct FolderScan: Sendable {
         }
         if picked.count == 1, let url = picked.values.first {
             if let moved = movedFolder(at: url, known: known, bookmarks: bookmarks) { targets = [moved] }
-        } else if picked.count > 1 {
+        } else if picked.count > 1 && includeHistory {
             // 合并浏览会解析全部已有书签，扫描时按实际路径合并并采用本次授权。
             let existing = Set(known.map(\.id))
             targets = known + targets.filter { !existing.contains($0.id) }
@@ -261,6 +271,41 @@ struct FolderScan: Sendable {
     }
 }
 
+extension FolderScan {
+    private static func readExternal(
+        _ urls: [URL], known: [SavedFolder], bookmarks: FolderBookmarks
+    ) async throws -> Self {
+        var folders = [URL]()
+        var files = [URL]()
+        for url in urls {
+            try Task.checkCancellation()
+            if isDirectory(url) { folders.append(url) } else { files.append(url) }
+        }
+        guard !folders.isEmpty else { return try await Self(library: MediaLibrary.read(files)) }
+        let request = BrowserModel.OpenRequest(urls: folders, directories: true)
+        let scan = try readFolders(request, known: known, bookmarks: bookmarks, includeHistory: files.isEmpty)
+        guard !files.isEmpty else { return scan }
+
+        // 混合选择只展开本批目录。独立文件不登记书签，目录项继续持有原始授权。
+        var groups = [String: [MediaItem]]()
+        for source in scan.library.sources { groups[source.entry.path] = source.contents.items }
+        let direct = try await MediaLibrary.read(files)
+        for item in direct.items { groups[item.url.standardizedFileURL.path] = [item] }
+        var items = [MediaItem]()
+        var seen = Set<String>()
+        for url in urls {
+            try Task.checkCancellation()
+            guard let group = groups.removeValue(forKey: url.standardizedFileURL.path) else { continue }
+            for item in group {
+                try Task.checkCancellation()
+                if seen.insert(item.url.standardizedFileURL.path).inserted { items.append(item) }
+            }
+        }
+        let library = MediaLibrary(id: scan.library.id, items: items, folder: nil, sources: scan.library.sources)
+        return Self(library: library, updates: scan.updates, aliases: scan.aliases)
+    }
+}
+
 extension BrowserModel {
     func reportNoResults(_ scan: FolderScan) {
         let combined = scan.selectionIssue == nil && scan.updates.count > 1
@@ -307,9 +352,9 @@ extension MediaLibrary {
 
     // 直接打开的文件只复核这一项。即使原路径变成目录，也不能转入目录扫描。
     func reloading(_ photo: MediaItem.PreviewID, revision: UUID) async -> Self? {
-        guard sources.isEmpty, folder == nil, !combined,
+        guard folder == nil, !combined,
             let index = items.firstIndex(where: { $0.previewID == photo }),
-            items[index].kind == .photo, !Task.isCancelled
+            items[index].kind == .photo, items[index].folderAccess == nil, !Task.isCancelled
         else { return nil }
         var url = photo.url
         url.removeAllCachedResourceValues()
@@ -320,6 +365,6 @@ extension MediaLibrary {
         else { return nil }
         var refreshed = items
         refreshed[index] = current
-        return Self(id: id, items: refreshed, folder: nil)
+        return Self(id: id, items: refreshed, folder: nil, sources: sources)
     }
 }

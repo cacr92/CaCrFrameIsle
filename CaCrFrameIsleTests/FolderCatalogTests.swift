@@ -102,7 +102,7 @@ struct FolderCatalogTests {
     }
 
     // 用受控书签覆盖系统难以稳定复现的失效、续期和离线分支。
-    private var bookmarks: FolderBookmarks {
+    var bookmarks: FolderBookmarks {
         FolderBookmarks(
             create: { Data($0.absoluteString.utf8) },
             resolve: { data in
@@ -163,8 +163,8 @@ struct FolderCatalogTests {
             browser.openExternal(left)
             browser.openExternal(right.appending(path: "同名.jpg", directoryHint: .notDirectory))
             try await finish(browser)
-            #expect(browser.library?.folder == nil && browser.visible.count == 1)
-            #expect(browser.folders.entries.count == 1)
+            #expect(browser.library?.folder == nil && browser.visible.count == 2)
+            #expect(browser.folders.entries.count == 2)
         }
     }
 
