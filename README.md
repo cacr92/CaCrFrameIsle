@@ -201,7 +201,7 @@ CaCrFrameIsle 在沙盒内只读访问你选择的文件和文件夹。扫描会
 
 视频依赖固定为 [IINA 1.5.2 通用发行包](https://github.com/iina/iina/releases/tag/v1.5.2) 中的 44 个动态库。构建脚本校验磁盘映像和 7-Zip 解包工具的 SHA-256，只提取动态库并逐一核对[原始摘要](Config/MPV/libraries.sha256)，构建时仅提取 ARM64 部分，嵌入应用并重新签名。已有相同版本的库目录可通过环境变量 `FRAMEISLE_MPV_LIBS` 指定。运行应用无需另装 IINA、mpv、FFmpeg 或解包工具。
 
-[播放桥接](CaCrFrameIsle/Playback)只从应用包加载 libmpv，禁用用户配置、脚本、文件引用、相邻文件自动加载和内核自己的历史记录。画面优先通过 VideoToolbox、OpenGL 和 IOSurface 输出，无法创建加速上下文时使用软件渲染。输出按窗口像素尺寸调整，GPU 长边上限 4096，软件渲染上限 1920，每个尺寸的像素缓冲池最多 5 个缓冲区。封面与时长共用串行读取，最多缓存 24 张 256 像素以内的封面。
+[播放桥接](CaCrFrameIsle/Playback)只从应用包加载 libmpv，禁用用户配置、脚本、文件引用、相邻文件自动加载和内核自己的历史记录。画面优先通过 VideoToolbox、OpenGL 和 IOSurface 输出，无法创建加速上下文时使用软件渲染。硬件加速和软件渲染都按窗口或画中画请求的像素尺寸，结合视频宽高比计算输出尺寸。宽高取整到偶数，每个像素缓冲池最多分配 5 个缓冲区。封面与时长共用串行读取，最多缓存 24 张 256 像素以内的封面。
 
 ```sh
 make setup
