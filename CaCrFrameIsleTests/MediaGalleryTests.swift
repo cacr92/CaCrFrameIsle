@@ -1,10 +1,41 @@
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import CaCrFrameIsle
 
 struct MediaGalleryTests {
+    @MainActor @Test func stripDragUsesTotalTranslationAndDiscardsCancelledPreview() {
+        let browser = BrowserModel()
+        let other = BrowserModel()
+        let offsets: [CGFloat] = [-10, -20, -30, -30, -5, 0, 5, 100, -300, 0]
+        let heights = offsets.map { browser.heightForStripDrag($0) }
+        #expect(heights == [106, 116, 126, 126, 101, 96, 91, 72, 320, 96])
+        #expect(browser.stripHeight == 96)
+        #expect(browser.heightForStripDrag(.nan) == 96)
+        #expect(browser.heightForStripDrag(.infinity) == 96)
+        browser.setStripHeight(browser.heightForStripDrag(-30))
+        #expect(browser.stripHeight == 126)
+        #expect(browser.heightForStripDrag(10) == 116)
+        #expect(browser.stripHeight == 126 && other.stripHeight == 96)
+    }
+
+    @MainActor @Test func gridAndWaterfallResizeFromTheirVisibleHeight() {
+        for layout in [BrowserLayoutMode.grid, .waterfall] {
+            let browser = BrowserModel()
+            browser.stripLayout = layout
+            #expect(browser.heightForStripDrag(0) == 200)
+            #expect(browser.heightForStripDrag(-10) == 210)
+            #expect(browser.heightForStripDrag(20) == 200)
+            browser.setStripHeight(240)
+            #expect(browser.heightForStripDrag(-100) == 320)
+            #expect(browser.heightForStripDrag(100) == 200)
+            #expect(browser.heightForStripDrag(5) == 235)
+            #expect(browser.stripHeight == 240)
+        }
+    }
+
     @Test func filmstripWheelStepsAndResetsAccumulation() {
         var stepper = FilmstripWheelStepper()
         #expect(stepper.step(delta: 0, precise: false, phase: []) == 0)
@@ -49,5 +80,26 @@ struct MediaGalleryTests {
         browser.stripLayout = .filmstrip
         #expect(browser.stripLayout.symbol == "rectangle.bottomthird.inset.filled")
         #expect(BrowserLayoutMode.allCases.map(\.rawValue) == ["胶片条", "网格", "瀑布流"])
+    }
+}
+
+extension ViewerTests {
+    @Test func stripDragKeepsSelectedPhotoAndMovesByTotalDistance() async throws {
+        let browser = BrowserModel()
+        let sample = try ViewerFixtures.file("01-photo.png")
+        browser.display(try await MediaLibrary.read([sample]))
+        let strip = MediaStrip(browser: browser, thumbnails: browser.thumbnails)
+        let view = strip.frame(width: 700, height: 300, alignment: .bottom)
+            .background(Color(nsColor: .windowBackgroundColor))
+        try await withHostedWindow(view, appearance: .aqua) { _, host in
+            _ = try await rendered(NSSearchField.self, in: host)
+            let offsets: [CGFloat] = [-10, -20, -30]
+            let heights = offsets.map { browser.heightForStripDrag($0) }
+            browser.setStripHeight(try #require(heights.last))
+            try await Task.sleep(for: .milliseconds(450))
+            try recordLayout(host, name: "StripDrag.png")
+            #expect(heights == [106, 116, 126])
+            #expect(browser.stripHeight == 126 && browser.selected?.url == sample)
+        }
     }
 }

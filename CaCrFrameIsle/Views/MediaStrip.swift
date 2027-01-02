@@ -6,6 +6,7 @@ struct MediaStrip: View {
     let thumbnails: ThumbnailCache
     private var videos: ThumbnailQueue { thumbnails.videos }
     @State private var expanded = true
+    @GestureState var resizeTranslation: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {

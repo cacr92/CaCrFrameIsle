@@ -76,9 +76,12 @@ extension MediaStrip {
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 1)
-                    .onChanged { value in
-                        browser.setStripHeight(browser.stripHeight - value.translation.height)
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .updating($resizeTranslation) { value, translation, _ in
+                        translation = value.translation.height
+                    }
+                    .onEnded { value in
+                        browser.setStripHeight(browser.heightForStripDrag(value.translation.height))
                     }
             )
             .accessibilityLabel("调整缩略图栏高度")
@@ -86,7 +89,7 @@ extension MediaStrip {
     }
 
     var panelHeight: CGFloat {
-        let base = browser.stripLayout == .filmstrip ? browser.stripHeight : max(200, browser.stripHeight)
+        let base = browser.heightForStripDrag(resizeTranslation)
         return base + (browser.library?.showsOrigins == true ? 16 : 0)
     }
 

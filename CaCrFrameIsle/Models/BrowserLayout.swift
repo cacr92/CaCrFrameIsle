@@ -36,8 +36,19 @@ struct FilmstripWheelStepper {
 }
 
 extension BrowserModel {
+    private func clampedStripHeight(_ height: CGFloat) -> CGFloat {
+        let minimum: CGFloat = stripLayout == .filmstrip ? 72 : 200
+        return min(320, max(minimum, height))
+    }
+
+    // 手势给出从起点开始的累计位移。预览时不改动已保存的高度，取消后即可恢复。
+    func heightForStripDrag(_ translation: CGFloat) -> CGFloat {
+        let start = clampedStripHeight(stripHeight)
+        return translation.isFinite ? clampedStripHeight(start - translation) : start
+    }
+
     func setStripHeight(_ height: CGFloat) {
         guard height.isFinite else { return }
-        stripHeight = min(320, max(72, height))
+        stripHeight = clampedStripHeight(height)
     }
 }
