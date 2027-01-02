@@ -121,8 +121,9 @@ struct MediaPreview: View {
                     PhotoView(
                         image: image, controls: controls, originalSize: originalSize,
                         paging: paging, version: item.previewID, orientation: details?.orientation ?? 1,
+                        initialTurns: browser?.comparison.reference?.turns ?? 0,
                         showCheckerboard: showCheckerboard && details?.hasAlpha == true,
-                        fullScreen: fullScreen, tiles: tiles
+                        fullScreen: fullScreen, tiles: tiles, sync: browser?.comparison.activeSync
                     )
                     .accessibilityLabel(item.name)
                     .accessibilityHint(fullScreen ? "双击或按 F 退出全屏" : "双击或按 F 全屏查看")

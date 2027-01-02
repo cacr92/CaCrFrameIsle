@@ -25,7 +25,8 @@ final class PhotoScrollView: NSScrollView {
     weak var sync: PhotoViewportSync? {
         didSet {
             guard sync !== oldValue else { return }
-            if let sync { sync.register(self) }
+            oldValue?.unregister(self)
+            sync?.register(self)
         }
     }
     enum Sizing { case automatic, fit, manual }
@@ -105,6 +106,7 @@ final class PhotoScrollView: NSScrollView {
     override func layout() {
         super.layout()
         if sizing != .manual && fittedSize != bounds.size { resizePhoto() }
+        sync?.alignIfReady(self)
         restorePositionIfReady()
         requestDetail()
         tileOverlay?.refresh()
@@ -156,7 +158,7 @@ final class PhotoScrollView: NSScrollView {
         tileOverlay?.refresh()
     }
 
-    private func requestDetail() {
+    func requestDetail() {
         guard controls != nil, bounds.width > 0, bounds.height > 0 else { return }
         let length = max(canvas.width, canvas.height) * magnification
         let limit = MediaFile.pixelLimit(for: length, scale: backingScale)
@@ -199,6 +201,7 @@ final class PhotoScrollView: NSScrollView {
         } else if sizing == .fit && magnification > nativeScale {
             sizing = .automatic
             resizePhoto()
+            sync?.propagate(from: self)
         } else if sizing == .automatic && fitExceedsNative {
             fit()
         } else {
@@ -223,7 +226,8 @@ final class PhotoScrollView: NSScrollView {
     override func reflectScrolledClipView(_ cView: NSClipView) {
         super.reflectScrolledClipView(cView)
         tileOverlay?.refresh()
-        sync?.propagate(from: self)
+        // 翻页和挂窗时的自动适应并非用户平移，不能覆盖其他格已选的视口。
+        if sizing == .manual { sync?.propagate(from: self, layout: false) }
     }
 
     override func scrollWheel(with event: NSEvent) {

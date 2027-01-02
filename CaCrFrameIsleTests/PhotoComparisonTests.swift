@@ -74,11 +74,14 @@ extension ViewerTests {
 }
 
 extension ViewerTests {
-    @Test func comparisonKeepsItsOwnViewportAcrossPageChanges() async throws {
+    @Test(arguments: [2, 4])
+    func comparisonKeepsItsOwnViewportAcrossPageChanges(_ slots: Int) async throws {
         try await withPhotoSeries { browser in
+            browser.comparison.slotCount = try #require(PhotoComparison.SlotCount(rawValue: slots))
             try await withWindow(browser) { window, host in
                 window.appearance = NSAppearance(named: .aqua)
                 let initial = try await renderedPhoto(in: host, window: window)
+                #expect(initial.sync == nil)
                 let item = try #require(browser.selected)
                 let pixels = try #require(initial.source)
                 await browser.comparison.pin(item, image: pixels, turns: initial.turns, in: browser)
@@ -87,31 +90,57 @@ extension ViewerTests {
                 let left = try await rendered(PhotoScrollView.self, in: host) {
                     $0 !== initial && $0.window === window && $0.source === reference.image
                         && $0.controls?.scroll === $0 && ($0.controls?.pixelLimit ?? 0) > 0
+                        && !$0.bounds.isEmpty && !$0.contentView.bounds.isEmpty
                 }
                 let right = try await currentPage(browser, host: host, window: window)
                 try #require(left !== right && left.controls !== right.controls)
                 try await Task.sleep(for: .milliseconds(500))
-                let fixed = left.convert(left.bounds, to: host)
-                let current = right.convert(right.bounds, to: host)
-                #expect(abs(fixed.midY - current.midY) <= 1 && abs(fixed.height - current.height) <= 1)
-                #expect(abs(fixed.width - current.width) <= 1 && fixed.maxX < current.minX)
-                try recordLayout(host, name: "Comparison.png")
-                let scale = right.magnification
-                left.zoom(by: 2)
-                #expect(left.magnification > scale && right.magnification == scale)
+                if slots == 2 {
+                    let fixed = left.convert(left.bounds, to: host)
+                    let current = right.convert(right.bounds, to: host)
+                    #expect(abs(fixed.midY - current.midY) <= 1 && abs(fixed.height - current.height) <= 1)
+                    #expect(abs(fixed.width - current.width) <= 1 && fixed.maxX < current.minX)
+                    try recordLayout(host, name: "Comparison.png")
+                }
+                #expect(left.sync === browser.comparison.sync && right.sync === left.sync)
+                try checkComparisonViewport(left, right)
                 left.rotate()
-                #expect(left.turns == 1 && right.turns == 0)
+                try await Task.sleep(for: .milliseconds(300))
+                try recordLayout(host, name: "LinkedRotation\(slots).png")
+                #expect(left.turns == 1 && right.turns == 1)
                 browser.move(by: 1)
                 let next = try await currentPage(browser, host: host, window: window)
-                #expect(next !== right && browser.index == 2 && next.turns == 0)
+                #expect(next !== right && browser.index == 2 && next.turns == 1)
                 #expect(left.window === window && left.source === reference.image && left.turns == 1)
+                #expect(next.sync === left.sync && right.sync == nil)
                 browser.comparison.close()
-                _ = try await rendered(PhotoScrollView.self, in: host) {
-                    $0 === next && $0.bounds.width > 800 && left.window == nil
+                let single = try await rendered(PhotoScrollView.self, in: host) {
+                    $0.window === window && $0.bounds.width > 800 && left.window == nil
+                        && ($0.controls?.pixelLimit ?? 0) > 0
                 }
+                if slots == 2 { #expect(single === next) }
+                #expect(single.sync == nil && left.sync == nil)
+                let turns = single.turns
+                left.rotate()
+                #expect(single.turns == turns)
                 #expect(browser.comparison.reference == nil && browser.index == 2)
             }
         }
+    }
+
+    private func checkComparisonViewport(_ fixed: PhotoScrollView, _ current: PhotoScrollView) throws {
+        fixed.zoom(toPixelScale: 2)
+        #expect(abs(fixed.magnification / fixed.nativeScale - 2) < 0.001)
+        #expect(abs(current.magnification / current.nativeScale - 2) < 0.001)
+        current.zoom(toPixelScale: 3)
+        #expect(abs(fixed.magnification / fixed.nativeScale - 3) < 0.001)
+        let center = try #require(current.viewportState).center
+        current.pan(.began, translation: .zero)
+        current.pan(.ended, translation: CGPoint(x: -40, y: -25))
+        let moved = try #require(current.viewportState).center
+        let linked = try #require(fixed.viewportState).center
+        #expect(moved != center)
+        #expect(abs(linked.x - moved.x) < 0.002 && abs(linked.y - moved.y) < 0.002)
     }
 
     private func currentPage(

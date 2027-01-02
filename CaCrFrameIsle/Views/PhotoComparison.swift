@@ -4,39 +4,6 @@ extension BrowserModel {
     var comparison: PhotoComparison { thumbnails.comparison }
 }
 
-/// 同步对比组内各画布的缩放、旋转与视口中心，避免联动更新时互相递归。
-@MainActor
-final class PhotoViewportSync {
-    private struct Entry {
-        weak var view: PhotoScrollView?
-    }
-
-    private var entries: [Entry] = []
-    private var propagating = false
-
-    func register(_ view: PhotoScrollView) {
-        entries.removeAll { $0.view == nil || $0.view === view }
-        entries.append(Entry(view: view))
-    }
-
-    func propagate(from source: PhotoScrollView) {
-        guard !propagating else { return }
-        source.layoutSubtreeIfNeeded()
-        guard let state = source.viewportState else { return }
-        propagating = true
-        defer { propagating = false }
-        for entry in entries where entry.view !== source {
-            entry.view?.applyViewportState(state)
-        }
-    }
-}
-
-struct PhotoViewportState {
-    let turns: Int
-    let pixelScale: CGFloat
-    let center: CGPoint
-}
-
 /// 只保留固定侧的像素、版本和显示方向，不持有原文件或目录的安全作用域访问。
 @MainActor @Observable
 final class PhotoComparison {
@@ -66,6 +33,7 @@ final class PhotoComparison {
         }
     }
     @ObservationIgnored let sync = PhotoViewportSync()
+    var activeSync: PhotoViewportSync? { reference == nil ? nil : sync }
     private var generation: UInt = 0
 
     var maxReferences: Int { slotCount == .four ? 3 : 1 }
@@ -73,6 +41,7 @@ final class PhotoComparison {
 
     func close() {
         generation &+= 1
+        sync.reset()
         reference = nil
         additional.removeAll()
     }

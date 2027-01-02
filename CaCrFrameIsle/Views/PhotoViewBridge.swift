@@ -32,12 +32,12 @@ struct PhotoView: NSViewRepresentable {
         scroll.controls = controls
         scroll.fullScreen = fullScreen
         scroll.showCheckerboard = showCheckerboard
-        scroll.sync = sync
         scroll.show(image, originalSize: originalSize, tiles: tiles)
         for _ in 0..<initialTurns { scroll.rotate() }
         if let version, let originalSize {
             paging?.attach(scroll, page: .init(version: version, size: originalSize, orientation: orientation))
         }
+        scroll.sync = sync
         return scroll
     }
 
@@ -47,6 +47,10 @@ struct PhotoView: NSViewRepresentable {
         scroll.sync = sync
         scroll.attachTiles(tiles)
         if scroll.source !== image { scroll.upgrade(image) }
+    }
+
+    static func dismantleNSView(_ scroll: PhotoScrollView, coordinator: ()) {
+        scroll.sync = nil
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: PhotoScrollView, context: Context) -> CGSize? {

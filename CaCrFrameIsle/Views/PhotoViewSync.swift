@@ -1,6 +1,66 @@
 import AppKit
 import CoreGraphics
 
+/// 对比操作按窗口共享。只保存最后一次操作的数值，翻页时不持有旧画布。
+@MainActor
+final class PhotoViewportSync {
+    private struct Entry {
+        weak var view: PhotoScrollView?
+        var awaitingLayout: Bool
+    }
+
+    private var entries: [Entry] = []
+    private var latest: PhotoViewportState?
+    private var propagating = false
+
+    func register(_ view: PhotoScrollView) {
+        unregister(view)
+        entries.append(Entry(view: view, awaitingLayout: latest != nil))
+        if latest != nil {
+            view.pendingPosition = nil
+            view.needsLayout = true
+        }
+    }
+
+    func unregister(_ view: PhotoScrollView) {
+        entries.removeAll { $0.view == nil || $0.view === view }
+    }
+
+    func reset() {
+        latest = nil
+        for entry in entries { entry.view?.sync = nil }
+    }
+
+    func alignIfReady(_ view: PhotoScrollView) {
+        guard !propagating, let latest,
+            let index = entries.firstIndex(where: { $0.awaitingLayout && $0.view === view }),
+            view.window != nil, !view.bounds.isEmpty, view.viewportState != nil
+        else { return }
+        entries[index].awaitingLayout = false
+        propagating = true
+        defer { propagating = false }
+        view.applyViewportState(latest)
+    }
+
+    func propagate(from source: PhotoScrollView, layout: Bool = true) {
+        guard !propagating else { return }
+        propagating = true
+        defer { propagating = false }
+        if layout { source.layoutSubtreeIfNeeded() }
+        guard let state = source.viewportState else { return }
+        latest = state
+        for entry in entries where entry.view !== source && !entry.awaitingLayout {
+            entry.view?.applyViewportState(state)
+        }
+    }
+}
+
+struct PhotoViewportState {
+    let turns: Int
+    let pixelScale: CGFloat
+    let center: CGPoint
+}
+
 extension PhotoScrollView {
     var viewportState: PhotoViewportState? {
         let rect = contentView.bounds
@@ -31,6 +91,7 @@ extension PhotoScrollView {
             contentView.scroll(to: contentView.constrainBoundsRect(rect).origin)
         }
         reflectScrolledClipView(contentView)
+        requestDetail()
         tileOverlay?.refresh()
     }
 
