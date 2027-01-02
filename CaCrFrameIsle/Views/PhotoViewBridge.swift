@@ -1,5 +1,41 @@
 import SwiftUI
 
+struct DeviationKey: PreferenceKey {
+    static let defaultValue: Int? = nil
+    static func reduce(value: inout Int?, nextValue: () -> Int?) { value = nextValue() ?? value }
+}
+
+/// 只把当前预览的百分比传给标题，切页、解码失败或退出时不保留上张图的读数。
+struct PhotoDeviation: ViewModifier {
+    let item: MediaItem
+    let image: CGImage
+    let first: PhotoComparison.Reference?
+    @State private var result: (pair: Pair, percent: Int?)?
+
+    private struct Pair: Equatable {
+        let current: MediaItem.PreviewID
+        let first: MediaItem.PreviewID
+        let preview: ObjectIdentifier
+    }
+
+    func body(content: Content) -> some View {
+        let pair = first.map { Pair(current: item.previewID, first: $0.version, preview: ObjectIdentifier(image)) }
+        content.preference(key: DeviationKey.self, value: result?.pair == pair ? result?.percent : nil)
+            .task(id: pair) {
+                guard let pair, let first else {
+                    result = nil
+                    return
+                }
+                let percent = await Self.sample(image, first.image)
+                if !Task.isCancelled { result = (pair, percent) }
+            }
+    }
+
+    @concurrent private static func sample(_ image: CGImage, _ first: CGImage) async -> Int? {
+        Task.isCancelled ? nil : PhotoComparison.deviation(image, from: first)
+    }
+}
+
 @MainActor @Observable
 final class PhotoControls {
     @ObservationIgnored weak var scroll: PhotoScrollView?

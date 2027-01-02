@@ -154,6 +154,48 @@ extension ViewerTests {
         }
     }
 
+    @Test(arguments: [2, 4])
+    func comparisonDisplaysCurrentDeviation(_ slots: Int) async throws {
+        try await withPhotoSeries { browser in
+            let comparison = browser.comparison
+            comparison.slotCount = try #require(PhotoComparison.SlotCount(rawValue: slots))
+            try await withWindow(browser) { window, host in
+                window.appearance = NSAppearance(named: .aqua)
+                let first = try #require(browser.selected)
+                let initial = try await renderedPhoto(in: host, window: window)
+                let image = try #require(initial.source)
+                await comparison.pin(first, image: image, turns: 0, in: browser)
+                let reference = try #require(comparison.reference)
+                for expected in [9, 0] {
+                    if expected == 0 { browser.select(first.id) }
+                    let page = try await currentPage(browser, host: host, window: window)
+                    let current = try #require(page.source)
+                    #expect(PhotoComparison.deviation(current, from: reference.image) == expected)
+                    try await Task.sleep(for: .milliseconds(500))
+                    try recordLayout(host, name: "Deviation\(slots)-\(expected).png") { bitmap in
+                        try checkDeviationHeader(bitmap, width: host.bounds.width, slots: slots)
+                    }
+                }
+            }
+        }
+    }
+
+    // 取当前格标题右端，避开左侧短文件名、上方分段控件和下方图像。
+    private func checkDeviationHeader(_ bitmap: NSBitmapImageRep, width: CGFloat, slots: Int) throws {
+        let scale = CGFloat(bitmap.pixelsWide) / width
+        let region = CGRect(x: width - 84, y: slots == 2 ? 11 : 46, width: 78, height: 22)
+        let crop = try #require(bitmap.cgImage?.cropping(to: region.applying(.init(scaleX: scale, y: scale))))
+        let title = NSBitmapImageRep(cgImage: crop)
+        var ink = 0
+        for row in 0..<title.pixelsHigh {
+            for column in 0..<title.pixelsWide {
+                let color = title.colorAt(x: column, y: row)?.usingColorSpace(.sRGB)
+                if let color, color.brightnessComponent < 0.85 { ink += 1 }
+            }
+        }
+        #expect(ink > 20, "当前格标题缺少可见的偏差百分比")
+    }
+
     @Test func comparisonRespectsWindowScopeMemoryAndFilters() async throws {
         try await withPhotoSeries { browser in
             let first = try #require(browser.selected)

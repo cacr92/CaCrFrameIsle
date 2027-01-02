@@ -164,6 +164,16 @@ struct ComparisonButton: View {
     }
 }
 
+private struct DeviationLabel: View {
+    let percent: Int
+
+    var body: some View {
+        Text("偏差 \(percent)%").font(.caption2.monospacedDigit())
+            .foregroundStyle(percent > 15 ? .orange : .secondary)
+            .fixedSize().accessibilityIdentifier("comparisonDeviation")
+    }
+}
+
 struct ComparisonLayout<Content: View>: View {
     let browser: BrowserModel
     let item: MediaItem
@@ -188,12 +198,14 @@ struct ComparisonLayout<Content: View>: View {
                     content
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(.top, reference != nil && !browser.immersive ? 34 : 0)
-                        .overlay(alignment: .topLeading) {
+                        .overlayPreferenceValue(DeviationKey.self, alignment: .topLeading) { deviation in
                             if reference != nil && !browser.immersive {
                                 HStack(spacing: 8) {
                                     Image(systemName: "photo").foregroundStyle(.secondary)
                                     Text(item.name).font(.callout.weight(.semibold))
                                         .lineLimit(1).truncationMode(.middle)
+                                    Spacer(minLength: 2)
+                                    if let deviation { DeviationLabel(percent: deviation) }
                                 }
                                 .padding(.horizontal, 16).frame(height: 44).allowsHitTesting(false)
                             }
@@ -300,25 +312,35 @@ private struct ComparisonGrid<Content: View>: View {
     }
 
     private func referenceCell(_ reference: PhotoComparison.Reference, index: Int) -> some View {
-        VStack(spacing: 0) {
-            cellHeader(
-                name: reference.version.url.lastPathComponent,
-                deviation: index == 0
-                    ? 0
-                    : comparison.reference.flatMap {
-                        PhotoComparison.deviation(reference.image, from: $0.image)
-                    })
-            ComparisonPane(image: reference.image, turns: reference.turns, sync: comparison.sync)
+        let image = reference.image
+        let deviation =
+            index == 0
+            ? nil
+            : comparison.reference.flatMap {
+                PhotoComparison.deviation(image, from: $0.image)
+            }
+        return VStack(spacing: 0) {
+            cellHeader(name: reference.version.url.lastPathComponent) {
+                if index == 0 {
+                    Text("参考").font(.caption2).foregroundStyle(.secondary)
+                } else if let deviation {
+                    DeviationLabel(percent: deviation)
+                }
+            }
+            ComparisonPane(image: image, turns: reference.turns, sync: comparison.sync)
         }
         .background(.quaternary.opacity(0.25))
     }
 
     private var currentCell: some View {
-        VStack(spacing: 0) {
-            cellHeader(name: item.name, deviation: nil)
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.top, 26)
+            .overlayPreferenceValue(DeviationKey.self, alignment: .top) { deviation in
+                cellHeader(name: item.name) {
+                    if let deviation { DeviationLabel(percent: deviation) }
+                }
+            }
     }
 
     private var placeholderCell: some View {
@@ -331,16 +353,11 @@ private struct ComparisonGrid<Content: View>: View {
         .background(.quaternary.opacity(0.12))
     }
 
-    private func cellHeader(name: String, deviation: Int?) -> some View {
+    private func cellHeader(name: String, @ViewBuilder badge: () -> some View) -> some View {
         HStack(spacing: 6) {
             Text(name).font(.caption.weight(.semibold)).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 2)
-            if let deviation {
-                Text(deviation == 0 ? "参考" : "偏差 \(deviation)%")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(deviation > 15 ? .orange : .secondary)
-                    .accessibilityIdentifier("comparisonDeviation")
-            }
+            badge()
         }
         .padding(.horizontal, 10).frame(height: 26)
     }

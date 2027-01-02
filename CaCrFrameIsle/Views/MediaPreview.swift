@@ -128,6 +128,7 @@ struct MediaPreview: View {
                     .accessibilityLabel(item.name)
                     .accessibilityHint(fullScreen ? "双击或按 F 退出全屏" : "双击或按 F 全屏查看")
                     .modifier(SlideTiming(browser: browser, item: item, ready: limit > 0))
+                    .modifier(PhotoDeviation(item: item, image: image, first: browser?.comparison.reference))
                     .task(id: limit) { await upgrade(to: limit) }
                     .task(id: max(limit, loadedLimit), priority: .utility) {
                         guard let browser, browser.thumbnails.prefetch.hasTarget, playback == nil else {
