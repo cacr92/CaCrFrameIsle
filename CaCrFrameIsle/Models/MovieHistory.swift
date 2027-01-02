@@ -89,8 +89,12 @@ final class MovieHistory {
         let edge = min(5, duration * 0.05)
         let time = finished || seconds >= duration - edge ? duration : seconds
         let next = time < edge ? nil : Position(time, duration: duration)
-        guard positions[key] != next else { return }
-        positions[key] = next
+        if positions[key] == next {
+            // 短片重播可能没有中途进度。只有实际播完才更新相同记录的顺序。
+            guard finished, next != nil, recent.last != key else { return }
+        } else {
+            positions[key] = next
+        }
         recent.removeAll { $0 == key }
         if next != nil { recent.append(key) }
         if recent.count > Self.capacity { positions.removeValue(forKey: recent.removeFirst()) }

@@ -85,6 +85,46 @@ struct MovieQueueTests {
         #expect(browser.selected?.kind == .photo)
     }
 
+    @Test func replayedShortMoviesMoveToTheTopOfWatchedHistory() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appending(path: UUID().uuidString)
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        let sample = try ViewerFixtures.file("02-video.mp4")
+        let urls = ["A.mp4", "B.mp4"].map { root.appending(path: $0) }
+        for url in urls { try files.copyItem(at: sample, to: url) }
+        let suite = "movie-tests-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let history = MovieHistory(defaults: defaults)
+        let browser = BrowserModel(history: history)
+        browser.display(try await MediaLibrary.read(urls))
+        browser.movies.mode = .stop
+        let keys = browser.visible.map { MovieHistory.key(for: $0.previewID) }
+        try #require(keys.count == 2 && keys[0] != keys[1])
+        for (step, index) in [0, 1, 0, 1].enumerated() {
+            browser.select(urls[index])
+            let item = try #require(browser.selected)
+            let (input, _) = try await MovieSource.probe(
+                item, source: MediaFile(item.url), checking: MediaFile.localSize)
+            let movie = MoviePlayback()
+            movie.prepare(input, version: item.previewID, browser: browser)
+            defer { movie.stop() }
+            try await ViewerTests().waitForMovie { movie.ready }
+            try #require(movie.historyKey == keys[index] && movie.duration < 15)
+            movie.setVolume(0)
+            movie.setSpeed(2)
+            movie.play()
+            try await ViewerTests().waitForMovie { movie.ended }
+            let expected = step == 0 ? [keys[0]] : [keys[index], keys[1 - index]]
+            #expect(history.recentKeys(finished: true) == expected)
+            #expect(MovieHistory(defaults: defaults).recentKeys(finished: true) == expected)
+        }
+        let completed = try #require(history.position(for: keys[0]))
+        history.record(keys[0], seconds: completed.seconds, duration: completed.duration)
+        #expect(history.recentKeys(finished: true) == [keys[1], keys[0]])
+    }
+
     @Test func historyChecksFileVersionAndLimitsStoredData() throws {
         let suite = "movie-tests-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
