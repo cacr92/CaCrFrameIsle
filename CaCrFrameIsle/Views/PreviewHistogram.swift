@@ -5,19 +5,22 @@ final class PreviewHistogram {
     var expanded = false {
         didSet { if !expanded { clear() } }
     }
-    private(set) var bins: [Int]?
-    private(set) var histogram: PhotoHistogram?
-    private(set) var sampled: ObjectIdentifier?
+    // 一次提交图片身份和完整取样，避免亮度与通道来自不同的图片。
+    private var result: (image: ObjectIdentifier, histogram: PhotoHistogram?)?
+    var histogram: PhotoHistogram? { result?.histogram }
+    var bins: [Int]? { histogram?.bins }
+    var sampled: ObjectIdentifier? { result?.image }
     @ObservationIgnored private var request: UUID?
 
     func clear() {
         request = nil
-        sampled = nil
-        bins = nil
-        histogram = nil
+        result = nil
     }
 
-    func update(_ image: CGImage, rawSource: MediaFile? = nil) async {
+    func update(
+        _ image: CGImage, rawSource: MediaFile? = nil,
+        analyze: @Sendable (CGImage) async -> PhotoHistogram? = PreviewHistogram.fullHistogram
+    ) async {
         guard expanded, !Task.isCancelled else { return }
         let id = UUID()
         request = id
@@ -27,11 +30,10 @@ final class PreviewHistogram {
         } else {
             source = image
         }
-        let result = await Self.sample(source)
         guard !Task.isCancelled, expanded, request == id else { return }
-        bins = result
-        histogram = await Self.fullHistogram(source)
-        sampled = ObjectIdentifier(image)
+        let histogram = await analyze(source)
+        guard !Task.isCancelled, expanded, request == id else { return }
+        result = (ObjectIdentifier(image), histogram)
     }
 
     @concurrent static func sampleRaw(_ access: MediaFile) async -> CGImage? {
@@ -41,37 +43,6 @@ final class PreviewHistogram {
 
     @concurrent static func fullHistogram(_ image: CGImage) async -> PhotoHistogram? {
         PhotoAnalysis.histogram(image)
-    }
-
-    /// 只统计现有预览的小尺寸 sRGB 副本。跳过完全透明像素，消除预乘透明度对亮度的影响。
-    @concurrent static func sample(_ image: CGImage) async -> [Int]? {
-        let scale = min(1, 160.0 / Double(max(image.width, image.height)))
-        let width = max(1, Int((Double(image.width) * scale).rounded()))
-        let height = max(1, Int((Double(image.height) * scale).rounded()))
-        let flags = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-        guard !Task.isCancelled, let space = CGColorSpace(name: CGColorSpace.sRGB),
-            let bitmap = CGContext(
-                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                space: space, bitmapInfo: flags),
-            let pixels = bitmap.data?.assumingMemoryBound(to: UInt8.self)
-        else { return nil }
-        defer { withExtendedLifetime(bitmap) {} }
-        bitmap.setBlendMode(.copy)
-        bitmap.interpolationQuality = scale == 1 ? .none : .medium
-        bitmap.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        var bins = [Int](repeating: 0, count: 64)
-        for row in 0..<height {
-            guard !Task.isCancelled else { return nil }
-            for column in 0..<width {
-                let point = pixels.advanced(by: row * bitmap.bytesPerRow + column * 4)
-                let alpha = Int(point[3])
-                guard alpha > 0 else { continue }
-                let weighted = 2126 * Int(point[0]) + 7152 * Int(point[1]) + 722 * Int(point[2])
-                let luma = min(255, (weighted * 255 + 5000 * alpha) / (10000 * alpha))
-                bins[luma / 4] += 1
-            }
-        }
-        return bins
     }
 }
 

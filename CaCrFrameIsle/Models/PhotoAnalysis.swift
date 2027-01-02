@@ -16,6 +16,7 @@ struct PhotoHistogram: Equatable, Sendable {
 enum PhotoAnalysis {
     /// 64 级 RGB 与亮度直方图，同时统计完全死黑与过曝像素比例。
     nonisolated static func histogram(_ image: CGImage) -> PhotoHistogram? {
+        guard !Task.isCancelled else { return nil }
         let scale = min(1, 160.0 / Double(max(image.width, image.height)))
         let width = max(1, Int((Double(image.width) * scale).rounded()))
         let height = max(1, Int((Double(image.height) * scale).rounded()))
@@ -38,6 +39,7 @@ enum PhotoAnalysis {
         var low = 0
         var high = 0
         for row in 0..<height {
+            guard !Task.isCancelled else { return nil }
             for column in 0..<width {
                 let point = pixels.advanced(by: row * context.bytesPerRow + column * 4)
                 let alpha = Int(point[3])
@@ -48,7 +50,9 @@ enum PhotoAnalysis {
                 red[redValue >> 2] += 1
                 green[greenValue >> 2] += 1
                 blue[blueValue >> 2] += 1
-                let lightness = (2126 * redValue + 7152 * greenValue + 722 * blueValue + 5000) / 10000
+                // 沿用预览亮度的计算顺序，先加权再消除预乘，避免半透明像素逐通道舍入后跨档。
+                let weighted = 2126 * Int(point[0]) + 7152 * Int(point[1]) + 722 * Int(point[2])
+                let lightness = min(255, (weighted * 255 + 5000 * alpha) / (10000 * alpha))
                 luma[lightness >> 2] += 1
                 visible += 1
                 if lightness <= 2 { low += 1 }
